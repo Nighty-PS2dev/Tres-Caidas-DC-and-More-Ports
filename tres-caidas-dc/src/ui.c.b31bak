@@ -1,0 +1,113 @@
+/* ------------------------------------------------------------------
+ * ui.c — primitivas de interfaz (F8). Todo se emite en la lista TR
+ * (la UI se dibuja al final, despues del 3D, con depth ALWAYS para
+ * que nunca la tape un luchador) y sin escribir profundidad.
+ * ------------------------------------------------------------------ */
+#include "ui.h"
+#include "font.h"
+#include <dc/pvr.h>
+#include <string.h>
+
+static pvr_poly_hdr_t hdr_ui;
+
+void ui_init(void) {
+    pvr_poly_cxt_t cxt;
+    pvr_poly_cxt_col(&cxt, PVR_LIST_TR_POLY);
+    cxt.gen.culling = PVR_CULLING_NONE;
+    cxt.gen.shading = PVR_SHADE_FLAT;
+    cxt.depth.write = PVR_DEPTHWRITE_DISABLE;
+    cxt.depth.comparison = PVR_DEPTHCMP_ALWAYS;   /* la UI siempre encima */
+    cxt.blend.src = PVR_BLEND_SRCALPHA;
+    cxt.blend.dst = PVR_BLEND_INVSRCALPHA;
+    pvr_poly_compile(&hdr_ui, &cxt);
+}
+
+void ui_quad(float x0, float y0, float x1, float y1, uint32_t argb) {
+    pvr_vertex_t q[4];
+    q[0].x = x0; q[0].y = y0;
+    q[1].x = x1; q[1].y = y0;
+    q[2].x = x1; q[2].y = y1;
+    q[3].x = x0; q[3].y = y1;
+    q[0].flags = q[1].flags = q[2].flags = PVR_CMD_VERTEX;
+    q[3].flags = PVR_CMD_VERTEX_EOL;
+    for (int j = 0; j < 4; j++) {
+        q[j].z = 48.0f; q[j].u = 0; q[j].v = 0;
+        q[j].argb = argb; q[j].oargb = 0;
+    }
+    pvr_prim(&hdr_ui, sizeof(hdr_ui));
+    pvr_prim(q, sizeof(q));
+}
+
+void ui_panel(float x, float y, float w, float h, uint32_t fill, uint32_t border) {
+    ui_quad(x, y, x + w, y + h, fill);
+    /* borde de 2 px en cuatro tiras */
+    ui_quad(x, y, x + w, y + 2, border);
+    ui_quad(x, y + h - 2, x + w, y + h, border);
+    ui_quad(x, y, x + 2, y + h, border);
+    ui_quad(x + w - 2, y, x + w, y + h, border);
+}
+
+void ui_slot(float x, float y, float w, float h, uint32_t fill) {
+    ui_quad(x, y, x + w, y + h, fill);
+}
+
+void ui_button(float x, float y, float w, float h, const char *label,
+               int sel, uint32_t base) {
+    uint32_t fill = sel ? UI_PANEL2 : UI_PANEL;
+    uint32_t bor  = sel ? UI_SEL : UI_BOR_DIM;
+    ui_panel(x, y, w, h, fill, bor);
+    if (sel) {
+        /* brillo interior: tira amarilla fina arriba */
+        ui_quad(x + 2, y + 2, x + w - 2, y + 5, 0x66ffc213);
+    } else {
+        ui_quad(x + 2, y + 2, x + w - 2, y + h - 2, base);
+    }
+    /* etiqueta centrada (con sombra) */
+    float tw = (float)strlen(label) * FONT_ADV_PX;
+    ui_text(x + (w - tw) * 0.5f, y + (h - FONT_H_PX) * 0.5f,
+            sel ? UI_SEL : UI_TXT, label);
+}
+
+void ui_bar(float x, float y, float w, float h, float frac,
+            uint32_t fg, uint32_t bg) {
+    if (frac < 0) frac = 0;
+    if (frac > 1) frac = 1;
+    ui_quad(x, y, x + w, y + h, bg);
+    if (frac > 0) ui_quad(x, y, x + w * frac, y + h, fg);
+    ui_quad(x, y, x + w, y + 1, UI_BOR_DIM);
+    ui_quad(x, y + h - 1, x + w, y + h, UI_BOR_DIM);
+    ui_quad(x, y, x + 1, y + h, UI_BOR_DIM);
+    ui_quad(x + w - 1, y, x + w, y + h, UI_BOR_DIM);
+}
+
+void ui_text(float x, float y, uint32_t argb, const char *s) {
+    /* sombra desplazada 2px (solo si no es texto diminuto) */
+    font_text(x + 1, y + 1, 0x80000000, s);
+    font_text(x, y, argb, s);
+}
+
+void ui_arrow(float x, float y, float size, uint32_t argb) {
+    /* triangulo: punta a la derecha */
+    pvr_vertex_t q[3];
+    q[0].x = x;          q[0].y = y;
+    q[1].x = x;          q[1].y = y + size;
+    q[2].x = x + size;   q[2].y = y + size * 0.5f;
+    q[0].flags = q[1].flags = PVR_CMD_VERTEX;
+    q[2].flags = PVR_CMD_VERTEX_EOL;
+    for (int j = 0; j < 3; j++) {
+        q[j].z = 48.0f; q[j].u = 0; q[j].v = 0;
+        q[j].argb = argb; q[j].oargb = 0;
+    }
+    pvr_prim(&hdr_ui, sizeof(hdr_ui));
+    pvr_prim(q, sizeof(q));
+}
+
+void ui_card(float x, float y, float w, float h, uint32_t col, int sel) {
+    uint32_t bor = sel ? UI_SEL : UI_BOR_DIM;
+    uint32_t fill = sel ? (col & 0xffffff) | 0xf0000000 : (col & 0xffffff) | 0xb0000000;
+    ui_panel(x, y, w, h, fill, bor);
+    if (sel) {
+        ui_quad(x + 2, y + 2, x + w - 2, y + 4, 0x88ffc213);
+        ui_quad(x + 2, y + h - 4, x + w - 2, y + h - 2, 0x88ffc213);
+    }
+}

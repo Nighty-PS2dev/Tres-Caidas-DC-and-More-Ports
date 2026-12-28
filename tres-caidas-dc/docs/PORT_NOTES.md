@@ -1,0 +1,1516 @@
+# Notas de port — Tres Caídas (web → Dreamcast)
+
+Referencia principal: `reference/tres-caidas_bundle_completo.js` (bundle des-minificado, 29.685 líneas).
+También: `reference/logica_del_juego.js` (cola del bundle desde el fin de Three.js).
+
+## Mapa del bundle (números de línea verificados)
+
+| Línea aprox. | Contenido |
+|---|---|
+| 1–8656 | Three.js r188 (renderer, materiales, geometrías) |
+| 8656 | `window.__THREE__ = "188"` — fin del núcleo de Three.js |
+| 19700–20580 | Cola de Three.js + BufferGeometryUtils (`mergeGeometries`) |
+| 20650–20740 | Builder de geometría del juego (helpers `we`, `Ge`, `fn`, `Ve`, `ua`, `so` — primitivas) |
+| 20737 | **`_t`** — datos de los 6 luchadores (nombre, colores, apodo, grito) |
+| 20877 | Modos de juego con reglas en texto ("Casi no hay gravedad: saltos altísimos…") |
+| 21535–21587 | Pintado procedural de la textura de la arena (Canvas 2D → hexágono/azotea) |
+| 23131 | Pintado del logo (LUCHA LIBRE / TRES CAÍDAS / SIN LÍMITE DE TIEMPO / DOMINGO 7 DE LA NOCHE) |
+| 26828+ | Helpers de DOM y wiring del menú |
+| 27728 | Selección de luchadores ("Elijan luchador", "Falta otro jugador"…) |
+| ~27700+ | API de debug `window.G` (expone `Sim`, `F`, `fx`, `spots`, `cam`, `MAPS`, `startMatch`, `toMenu`…) |
+
+## Los 6 luchadores (de `_t`, línea 20737)
+
+| Luchador | Color principal | Apodo | Grito |
+|---|---|---|---|
+| AJOLOTE | `#ff4b97` | El remolino de Xochimilco | ¡YUJU! |
+| NOPALÓN | `#17a34f` | La espina que no se dobla | ¡AJOA! |
+| TECOLOTE | `#2a4be0` | El ojo de la medianoche | ¡UUU! |
+| CATRINA | `#8b35d9` | La elegancia eterna | ¡OLÉ! |
+| JAGUAR | `#f79a14` | La garra de la selva | ¡GRRRR! |
+| TLACUACHE | `#14bdb4` | El muertito mentiroso | ¡TARÁN! |
+
+Colores globales de UI: `#1d0b1f` (fondo), `#f6ead0` (crema), `#ffc213` (amarillo), `#ff7417` (naranja), `#e31266` (fucsia), `#0c6f7c` (teal), `#d8202f` (rojo).
+
+## Cómo está hecho cada sistema → cómo portarlo
+
+### Personajes (el gran hallazgo)
+- Cada luchador es un **títere procedural de ~19 "huesos"** (array `this.b`, índices 0–18) montado con primitivas fusionadas (`mergeGeometries`).
+- La animación **no es un archivo de animación**: es código (`idle()`, `update()`, `face()`, `party()`) que setea rotaciones por hueso con lerp (`apply()`). Esto es directamente portable a C: matrices jerárquicas por hueso.
+- Tiene squash & stretch global (`sq`/`sqv`, `poke()`), rig facial (ojos, cejas, mandíbula) y props: cinturón (cinturón titular, `belt`) y silla (`chair`, cuando un jugador está "fuera").
+- Hay **mesh gemelo de contorno** (`this.line`) para el borde estilo cartoon → en DC: shell escalado con culling invertido, o contorno geometrizado.
+- Vestuario: `dress(id)` solo cambia **uniforms de color** (`uTo[4]`, `uFull`, `uPat` patrón) → en DC: paleta por vértice o textura 16-bit repintada al vuelo.
+
+### Física / gameplay
+- Estado por jugador: `vx, vy, vz, grounded, dashT, slam, knock, stun, flat, out, pu (power-up)`.
+- Acciones: `idle/run(vx 6.5)/dash/slam/jump(vy 5)/knock/fly/fall/bounce/kick`.
+- Sistema de **tiles del ring** (losas que se rompen/caen: `Nt`, estados, `tilesLeft`) y lógica de victoria (`bd()`, `em()`: el ganador y los "out").
+- Modos de juego (`rule:` texto por modo), al menos uno con "casi no hay gravedad".
+- Todo con floats → **portable 1:1 a C sin punto fijo** (el SH-4 tiene FPU con vectores fv4).
+
+### Render
+- Three.js r188 con toon shading custom (uniforms `uFr`, `uTo`, `uPat`, `uRim` rim-light, `uBC`, `uGh` fantasma), `uTime` global para shaders de arena (ondas) y público.
+- Sombras dinámicas PCF → **DC: modifier volumes** (stencil por hardware) o sombras blob.
+- Público: shader instanciado con ripple → DC: billboards con sprite batching.
+- Partículas (polvo, confetti, pétalos, plumas) con paletas de colores por evento.
+- Cámara con zoom/aspect dinámico, portraits renderizados off-screen a Canvas → DC: render-to-texture PVR directo.
+
+### Audio
+- WebAudio: osciladores + buffers de ruido, SFX generados en vivo (`$e("jump")`, `boom`, `tick`…).
+- DC: horneamos cada SFX a PCM 22 kHz al iniciar (el SH-4 puede sintetizar en carga) o los generamos offline a un romdisk, y reproducimos por AICA.
+
+### Datos / UI
+- Texturas pintadas con Canvas 2D (arena, logotipo, patrones de traje) → DC: mini-rasterizador en C (fillRect/arc/polygon) escribiendo VRAM en RGB565/ARGB4444.
+- Fuente League Gothic (woff2 en `asset_1.bin` del repo fuente) → DC: extraer glifos a bitmap (incluye `¡`, `Ó`, `Á` — usados en el texto).
+- localStorage (monedas, XP, coronas, trajes, config de teclas) → DC: VMU (1–2 bloques).
+- Menús HTML/CSS → DC: sistema de menús propio con la misma paleta y layout simplificado.
+
+## Presupuesto Dreamcast
+
+- SH-4 200 MHz (FPU fv4, `fsca` para sin/cos), 16 MB RAM, 8 MB VRAM, AICA 2 MB.
+- El juego entero es procedural: cabe en RAM al boot; GD-ROM solo para archivo.
+- Texturas 256×256 RGB565 = 128 KB c/u (~60 caben en VRAM junto a buffers).
+- Objetivo: 60 fps con 3 luchadores + ring + público; caer a 30 con efectos llenos es aceptable.
+
+## Orden de port propuesto
+
+1. **Fase 0 (hecho)**: toolchain + triángulo PVR + input + FPS.
+2. **Fase 1 (hecho)**: motor propio (math/mesh/rig/render), Ajolote + 5 luchadores más con idle() portada del original, arena con cuerdas, sombra blob, squash & stretch, parpadeo.
+3. **Fase 2 (hecho)**: gameplay completo — física portada de BT() (g=25, jump=9.2, dash 17 u/s / cut .42 / cd .72, coyote .1, buffers .12), slam con hang .13 → vy -25, losas hexagonales (91, dmg 2 rompe, shake .55s, restauración 3.2s), cuerdas en 3 lados (rebote min 7.5), orillas abiertas con empuje 30, out bajo y=-9, respawn (em()) con inv 2.6, conteo TRES CAÍDAS (goal 3), animador update() completo (run/jump/dash/slam/knock/flat/fly).
+
+### Constantes de física extraídas del original (hv/rv/PT/CT/IT/S3)
+| Nombre original | Valor | Significado |
+|---|---|---|
+| st.g | 25 | gravedad |
+| st.jump | 9.2 | impulso de salto |
+| st.goal | 3 | caídas para perder (¡Tres Caídas!) |
+| CT | 6.7 | velocidad objetivo de carrera |
+| IT | 17 | velocidad de dash |
+| rv | 0.2 | duración de dash |
+| PT | 0.72 | cooldown de dash |
+| to | 0.55 | radio de hitbox de empuje |
+| LT | -9 | y de caída → out |
+| ki | 5 | anillos del hex de losas (91 losas) |
+| Us | 8.35 | distancia de cuerdas (GL = Us/sqrt(3)) |
+| S3.run.vx | 6.5 | vel de pose run (para blend de anim) |
+2. **Fase 1**: GLdc; cámara perspectiva; builder de primitivas en C (port de `we/Ge/fn/Ve/ua`); un luchador quieto e idle con rig de 19 huesos.
+3. **Fase 2**: control de 1 jugador + física (run/jump/dash/slam) + tiles del ring.
+4. **Fase 3**: 3 mandos simultáneos, knock/slam/out, victoria, sombras modifier.
+5. **Fase 4**: arenas pintadas, público, partículas, audio AICA, VMU.
+6. **Fase 5**: menús, vestidor, modos de juego, .cdi final.
+
+## FASE 3 — modelos reales (BUILD 10)
+
+El original NO tiene archivos de modelo: los 6 luchadores son 100% código
+(`ry[0..5]` en el bundle, línea 25508). Port hecho por extracción directa:
+
+### Rig real (Mt/Ud/BE/kE, líneas 25228–25866)
+- `Mt` = mapa de 19 huesos: hip, torso, head, armL/R, legL/R, cape, eyeL/R,
+  pupL/R, brow, jaw, earL/R, tail, foreL/R. `Ud` = padres, `BE` = posiciones
+  base (8), `kE(i)` extiende a 19 con ojos/cara. `xt=1.42` = altura cabeza,
+  `Od=.52` = radio de cabeza chibi.
+- Nodos DC (22): root(squash) → hip(.6) → torso(1.02) → head(1.42); ojos/
+  pupilas/ceja/jaw/orejas bajo head; armL/R (±.44) → foreL/R → manos;
+  legL/R (.5) → pies. L=−x, R=+x (convención del bundle).
+- Joints animados = `HE` del original: hip, torso, head, armL, armR, legL,
+  legR, cape, foreL, foreR (10). Pose tables = port exacto de update()
+  re-enrutado al orden nuevo (old S(1..7) → legL/legR/armR/armL/foreR/foreL/head).
+
+### Geometría (port de Pl/Ll/kE → fighter.c)
+- `mesh.c` nuevas primitivas: `mesh_uv_sphere` (we), `mesh_seg_tube` (Hi,
+  tubo entre 2 puntos con tapas), `mesh_lathe` (so, revolución de perfil).
+  Winding verificado: normal afuera con orden (i,j)(i,j+1)(i+1,j+1)(i+1,j).
+- Cuerpo: pelvis en lathe sobre cadera, torso lathe (abs .62–1.16), pectorales
+  esfera achatada, tubito axila→cadera, brazo = hombro+tubo+codo+muñeca+
+  antebrazo+cuff+guante+3 nudillos+pulgar, pierna = muslo(main)+rodilla+
+  media(soft)+bota lathe+cuff+dedito+suela(gt)+3 agujetas.
+- Cabeza: bola-mascara lathe centrada (±.445 max), ojos blancos r .16 sobre
+  la superficie (ángulos ay.eye por luchador), pupilas r .09, ceja 5 bolitas,
+  mejillas soft. Extras por luchador: AJOLOTE boca+lengua+3 agallas/lado con
+  frills #ff86b8+manchas; GALLO cresta+pico acc+papada; CHIVO hocico+6 cuernos
+  acc; VACA hocico rosa+fosas+2 cuernos+cinturón 12 esferas; AGUILA pico deep
+  +capucha 9 bolitas; CARnero cuernos espiral+cola.
+- Paletas reales (_t/DressData): AJOLOTE f59fc0/fde7f3/cd6091/ffe8d6,
+  GALLO fff3d6/bde3d9/1e8fa0/eee3c8, CHIVO efe6d8/f8f4ec/3a3546/e8d9be,
+  VACA f7f1e6/c7cfdd/39394a/2b2320, AGUILA 1b1f26/3c4552/e8c15c/ffe3c2,
+  CARnero 4a4e69/c3cadb/28282e/f3d9c0.
+
+### Toon look (aproximación fixed-function)
+- `r_draw_outline()`: cada cara TRASERA se dibuja como quad expandido desde
+  el pivote de la parte (silueta sobrevive al z-test) → contorno oscuro.
+- `Part.tint`: multiplicador RGB por parte (preparado para dress()/uFr→uTo).
+- Sombreado: plano por cara 0.60+0.40·lam (ya existente).
+
+### Presupuesto (verificado en host, test 9)
+- Segmentation reducida: esferas 8×5 (64 tris), tubos 6 seg, lathes 20–24 seg.
+- AJOLOTE 102 partes/4228 caras (el más pesado); resto 3600–3800.
+- Mesh más grande 226 verts < MAX_SCRATCH 420. F_PART_COUNT=F_MESH_COUNT=120.
+- Contorno agrega ~45% de caras del luchador como quads de 3 verts.
+
+## FASE 3.1 fix — BUILD 11 (streaks + fighter hecho papilla en BUILD 10)
+
+Diagnostico: el BUILD 10 rompia por (a) OPB overflow del TA — ~3000 tris
+opacos apilados sobre los mismos tiles del luchador (sintoma canonico:
+triangulos estirados negros por toda la pantalla + geometria garbled),
+(b) contorno toon que duplicaba los tris, (c) bugs de doble-offset (usaba
+coords absolutas del bundle en partes relativas a nodos), (d) pivotes de
+rig equivocados (torso .62 y head 1.08 son los pivotes BE reales; 1.42 es
+el CENTRO de la bola-cabeza, no el pivote).
+
+Soluciones BUILD 11:
+- STRIPS de TA: mesh_uv_sphere/mesh_seg_tube/mesh_lathe emiten strips
+  (1 prim por banda, winding convencion GL = GLdc mapea 1:1). Luchador:
+  ~2100 tris en ~190 prims (antes 1800 tris en 1800 prims).
+- Sombra toon por strip: shade = .66 + .34 * dot(dir(banda->centro), luz).
+- Rig verbatim: BIND = BE/kE (head 1.08, fore +-545/.77, jaw por luchador
+  de kE: chivo [0,1.30,.50], jaguar [0,1.18,.42], tlacuache [0,1.16,.48],
+  resto lr(0,jaw,1)), part_abs() convierte abs -> local del nodo.
+- update() VERBATIM (lineas 26090+): set(k) usa slots = huesos Mt; cape
+  (7) recibe pose pero no tiene malla; forearms 17/18 = 0 en gameplay;
+  grounded: torso (.06+c*.08, ph*.22c, 0), head (-c*.16, -ph*.16c, ph*.05c);
+  Euler Rx*Ry*Rz verificado = three.js XYZ del bundle.
+- Lu (ojos): socket soft + rim gt en head, blanco en eye bone (escala
+  blink), pupila gt + brillo blanco en pup bone (angulos ay.eye).
+- Contorno toon: ELIMINADO del frame (causa del overflow). Rel(drop-out)
+  en render.c queda para reintentar con culling de hardware.
+- opb_overflow 4 -> 8 (margen extra de OPB por tile).
+- Presupuesto verificado: AJOLOTE 58 partes/191 prims/2142 tris max mesh
+  100 verts; resto 50-55 partes / ~2000 tris. Test host 9/9 PASS.
+- Paletas: las _t base (ff4b97...) son remapeadas por el shader GE
+  (uFr->uTo); usamos los colores remapeados (f59fc0...) como aprox del
+  color final en pantalla. Nombres reales confirmados: AJOLOTE, NOPALON,
+  TECOLOTE, CATRINA, JAGUAR, TLACUACHE + apodos y gritos (!YUJU!, !AJUA!,
+  !UUU!, !OLE!, !GRRRR!).
+
+## FASE 3.1 fix 2 — BUILD 12 (root cause encontrado con rasterizador host)
+
+HERRAMIENTA NUEVA (clave para el resto del proyecto): test/dump_render.c =
+rasterizador de software en host que reproduce EXACTAMENTE lo que dibuja
+render.c (mismo mat4/proyeccion/strips via gancho en pvr_prim del stub).
+Genera PNGs en debug/ (cara/frente/lado/atras/3q/correr/dash/slam). Con
+esto se VE el bug sin probar en el emulador: el BUILD 11 reproducia el
+mismo garabateo en la PC.
+
+ROOT CAUSE del BUILD 11 (y 10): en el path de strips de r_draw_parts se
+usaba st->off (offset dentro del array de INDICES m->sidx) como indice de
+VERTICE directo -> se leian posiciones del buffer equivocado: prims con
+vertices mezclados de toda la malla (el "preso hecho papilla"). Las
+mallas eran correctas (verificado con find_broken.c: max edge local OK).
+
+Fix: indexar SIEMPRE via m->sidx[st->off + k] (una linea, 3 usos).
+Verificado en host con el rasterizador: Ajolote correcto en las 8 vistas
+(cara con ojos/pupila/brillo/boca/agallas, cuerpo con torso/botas/guantes,
+poses idle/correr/dash/slam coherentes). Test host 9/9 PASS.
+BUILD 12 = fix + marcador. md5 67ea2c161acbc5e33c0b5d4f019e7971.
+
+## FASE 3.2 — la plataforma real (BUILD 14)
+
+Colores oficiales del escenario "arena" (Ln[0], linea 20809): mat
+lona #f6ead0, hex #0c6f7c, puntos #ffd253, side #d8202f/#f6ead0, cielo
+sky #ffc213/#ff7417/#e31266. La lona del original es un CANVAS 2048
+(Cv, linea 21494) mapeado por POSICION MUNDIAL (uv = wp/20.4 + .5):
+dibuja hex teal 12, hex blanco 6.82, hex crema 6.6, puntos amarillos
+grid hex (fade 6.2->3.4), circulo rojo 3.05 + anillo crema 2.82, y las
+JUNTURAS oscurecen el borde de cada losa (hx > .952 * (0.42,.25,.3)).
+
+Port DC: lona procedural 256x256 RGB565 NONTWIDDLED (g_lona en tiles.c,
+lona_generate(), escala 20.4 = 2*Lv), r_set_lona() compila el header
+texturizado, Part.texmap=1 en los tops -> r_draw_parts llena UVs por
+mundo. Faldon alto port de Nv (perfil hasta -1.05, 2 bandas: side
+0..-.62 alternando por anillo par/impar + oscuro -.62..-1) SOLO en los
+3 lados con cuerda (r=-5, q=-5, s=-5; las 3 orillas abiertas).
+Grietas: mesh separada (3 zigzags radiales + centro) con yaw por losa.
+Cielo: r_draw_sky() = port del shader Iv (bandas pantalla-fija
+c->mix(b,a)->v, z=0.02 depthwrite off, ALWAYS). Piso decorativo
+reducido a 18x18 (antes tapaba el cielo en vistas bajas).
+
+BUGS CULPABLES del BUILD 13 (encontrados con dump_render + DBGPRIM):
+1) quads en orden cyclic como strip de 4 = cuena sin dibujar
+   (bandas del cielo con hueco) -> TODOS los quads van en orden Z
+   (LT,RT,LB,RB; diagonal v1-v2). 2) MI edit del Z-reorder BORRO el
+   emit_vert del 4o vertice: batch[3] con basura -> el smear del
+   luchador y del ring. (El rasterizador del dump triangulaba
+   triplets: lo alinee a (k,k+1,k+2) como el PVR.)
+STRIPS ELIMINADAS: los strips con vertices compartidos a ras de
+horizonte hacen huecos (el TA parte los strips por tiles); todo va
+por caras 1-prim (losas incluidas). Luchador ~1000 prims, ring
+~1100 prims, presupuesto OK y 60fps reales medidos por el usuario
+en BUILD 11 (peor caso) -> BUILD 14 igual o mejor.
+
+## FIX BUILD 15 — UVs de la lona NORMALIZADAS (tu captura BUILD 14)
+
+La captura mostraba el patron de la lona hecho trizas + streaks: mandaba
+las UVs en TEXELS (0..255) y el PVR espera NORMALIZADAS (0..1) — la misma
+convencion de la fuente (fix BUILD 9). Cada texel se interpretaba como
+255 vueltas de textura -> piso revuelto. Fix: uv = wp/20.4 + .5 sin
+multiplicar por 255. Dump host ajustado a la misma convencion.
+md5 2503ec34e2718e6782c817fd6e9c60ae. Entregable: tres-caidas-BUILD15.cdi.gz.
+
+## BUILD 16 — piso 100% GEOMETRÍA (sin lona texturizada)
+
+La textura de lona quedó apartada (BUILDs 14/15: trizada en hardware, causa
+no confirmada). El piso ahora replica el diseño con geometría:
+
+- `mesh_hex_top`/`mesh_hex_skirt`: hexágonos **pointy-top (30°+60k)** — CRÍTICO:
+  el primer intento los puso a 0°+60k (rotados 30° respecto al grid) y dejaban
+  huecos diamante entre losas por donde se veía el cielo ("triángulos negros").
+  `mesh_hex_tile` de F2 ya usaba 30°+60k y por eso se veía bien.
+- Juntura por GEOMETRÍA con hexágono-base oscuro (#0d0608, tamaño completo
+  ×1.0152, y−0.035) bajo cada losa: línea fina oscura entre losas, y pozo
+  oscuro cuando una losa se rompe (losas rotas no emiten top, sí base).
+- Anillos por color: crema #f6ead0 (rings 0–3), blanco #fffaf0 (ring 4),
+  teal #0c6f7c (ring 5). Disco rojo `mesh_disc` r=3.05 #d8202f en la losa
+  central; puntos amarillos `mesh_dots` 0.13 en rings 2–3 (rotación por i).
+- Faldón solo en los 3 lados con cuerda (r=−5 / q=−5 / s=−5), como ca[].
+- Buffer de partes de tiles_draw: TILE_COUNT×5+16 (base+top+dots+skirt+grietas).
+- render.c: eliminado el path de textura de piso (Part.texmap, hdr_tile,
+  r_set_lona, UVs). Todo opaco, color por cara.
+- **Near-clipping CPU**: caras que cruzan el plano near (R_NEAR=0.12, igual al
+  proyector) se recortan y se emiten como fan de tris — un vértice tras la
+  cámara proyectaba fuera de pantalla (smear rosa/streaks del BUILD 15).
+- tile hex_top = fan de 6 mesh_tri (sin quads degenerados, sin Z-reorder).
+- Fix menor: buffer de parts era ×2 y desbordaba con las capas nuevas.
+
+test_host 9/9 PASS · md5 baaea153548a0115df42c870e5a19332 · HUD "BUILD 16".
+
+## BUILD 17 — FIX EOL (smear rosa) + cielo con header por banda
+
+Root cause del smear rosa / streaks confirmado leyendo el parser TA de
+Flycast (ta.cpp/ta_vtx.cpp): si una strip no termina en PVR_CMD_VERTEX_EOL,
+el parser sigue interpretando el SIGUIENTE header como vértice del polígono.
+El luchador emite miles de caras triangulares (esfera/conos/lathe) y el piso
+hex_top es fan de 6 tris — todas sin EOL → tras cada cara el header siguiente
+se leía como vértice → triángulos gigantes basura desde la esquina superior
+izquierda (garbanzos) = el smear. Apareció en BUILD 13 cuando el piso pasó a
+triángulos. El hardware real también lo exige (spec TA).
+
+- render.c r_draw_parts: batch[2].flags = PVR_CMD_VERTEX_EOL en caras de 3.
+- render.c r_draw_sky: un header por banda (antes 1 header para 24 quads —
+  también violaba la spec; el que venía después definía el polígono real,
+  por eso funcionaba "de casualidad" hasta BUILD 12 sin cielo).
+- El HUD garabateado era el mismo smear cruzando el texto, no un bug propio.
+
+test_host 9/9 PASS · dumps limpios · md5 26f280ef11e470b5aa44372ac9baa3e9.
+
+## BUILD 18 — EOL REAL (el 17 no salió) + oráculo TA en el dump
+
+El fix EOL del BUILD 17 tenía un bug de orden: `batch[2] = vt` pisaba el
+flag PVR_CMD_VERTEX_EOL asignado en la línea anterior → el EOL NUNCA salía
+en el stream y el smear persistió. Corregido: copiar primero, flag después.
+
+Validación nueva: el dump host ahora incluye un ORÁCULO del parser TA de
+Flycast (decodifica ParaType bits 29-31 y EndOfStrip bit 28 de cada palabra
+de 32B; simula strips exactamente como ta_poly_data: header con strip
+abierta = se interpreta como vértice). Con SIMNOEOL=1 reproduce el bug
+(270-312 strips huérfanas por frame); con el fix: 0 en todas las vistas.
+El rasterizador viejo reiniciaba por prim y por eso nunca mostró el smear.
+
+test_host 9/9 PASS · md5 44844609bef695137bdbf7c72551f2a6 · HUD "BUILD 18".
+
+## BUILD 19 — cuerdas con color + rebote gelatinoso + header por strip (HUD)
+
+1. **Color de cuerdas (bug visible desde BUILD 14)**: las partes de la
+   arena quedaban con tint=0 y el render multiplica el color por el tint
+   → rojo/amarillo/teal × 0 = negro. Fix: tint=0xffffff en arena.c.
+2. **Cuerdas dinámicas**: cada cuerda es una polilínea Verlet de 9 puntos
+   (extremos pineados a los postes, XZ plano) dibujada con 8 segmentos de
+   tubo cada uno con su dirección local. arena_rope_impact() empuja los
+   puntos con peso campana al chocar el jugador (hook sim_rope_hook desde
+   sim.c); resorte hacia la recta de reposo (0.08) garantiza retorno.
+   Calibración: impacto power=9 → desplaz 0.9u, vuelve a 0.1 en 40 frames.
+   +864 tris (8 segs × 12 tris × 9 cuerdas); presupuesto total ~3.1k tris.
+3. **Header por strip (la causa real del HUD garabateado)**: font_text
+   emitía todos los glifos tras UN header → del glifo 2 en adelante el
+   parser crea un polígono nuevo con TSP/TCW en cero = textura inválida
+   = letras garabateadas. Fix: header por glifo. Igual en r_draw_parts:
+   header por cara (antes 1 por parte, caras 2+ con ISP en cero).
+4. **Oráculo TA corregido**: el dump ahora llama r_init() (los headers
+   antes salían en cero = ParaType 0), el stub genera headers realistas
+   (ParaType=4, 32B) y la lógica header_pending solo se limpia al cerrar
+   strip. Resultado: 0 strips sin header / 0 huérfanas en las 10 vistas;
+   con SIMNOEOL reproduce el bug (1545-1867 huérfanas por frame).
+5. Fix de build: rope_hook usa el arena global (GCC 15 de KOS rechaza
+   static local de main referenciado fuera).
+
+test_host 9/9 PASS · md5 246c553d17fdf966fb7d566c12b591fa · HUD "BUILD 19".
+
+## F3.2 / BUILD 20 — MENU DE SELECCION DE LUCHADOR
+
+Port de la pantalla de seleccion (region 29302 + roster _t 20735 + idle
+26064-26082 + fest "brazos" 24954):
+
+- Datos del roster extraidos verbatim: nombres, apodos, main color y
+  gritos por luchador (iYUJU! / iAJUA! / iUUU! / iOLE! / iGRRRR! /
+  iTARAN!). FIGHTER_GRITOS/FIGHTER_MAIN en fighter.c.
+- fighter_menu(): animador de menu, port de idle(e, t, "menu") con las
+  6 poses por indice verbatim (AJOLOTE brazo arriba, NOPALON cruzado,
+  TECOLOTE giro de cabeza, CATRINA elegante, JAGUAR garras, TLACUACHE
+  jugarreta) + respiracion sin(t*2.6+i*1.7) + cola b16 z=s*.25 +
+  lookAt camara con desvio .2. celebrate=1 = festejo "brazos" win
+  (brazos arriba r*.16, brinco g=.6+|r|*.2). Cola comun reutilizada
+  (apply/hip/squash/face).
+- Estados en main: mode 0 menu / 1 juego. Menu: D-pad cicla (con poke
+  gelatinoso), A/Start celebra 2.3s (grito en pantalla) y entra al
+  ring. En juego: Start vuelve al menu; 3 caidas -> menu.
+- Los 6 preconstruidos (fs[6]), se dibuja solo el elegido.
+- Camara de menu: retrato orbitando lento (r 5.2, y 1.55, fovy 34).
+- HUD menu: "ELIGE TU LUCHADOR", roster 3x2 con color main del
+  elegido + "> <", nombre + apodo abajo, grito amarillo al confirmar.
+- test_host 10/10 (nuevo: menu estable idle+celebration, sin NaN).
+- Dump: vistas menu/menuconf — pose y celebracion verificadas.
+
+md5 63a197ccce784f6cb89a72800071fd7d · HUD "BUILD 20".
+
+## F4 / BUILD 21 — LOBBY 3 JUGADORES + SELECCION (personaje/skin/festejo)
+
+Flujo: LOBBY -> CHARSEL -> GAME -> LOBBY.
+
+1. LOBBY: hasta 3 mandos (maple_enum_type(0..2)). Cada mando mueve su
+   cursor 1/2/3 con D-pad; A reclama un slot libre y abre CHARSEL;
+   B suelta su slot; START (con slot) entra al juego. Slots J1/J2/J3
+   con personaje/skin/festejo propios; PERSONAJES SIN REPETIR entre
+   slots (ch_step salta los tomados). Mando desconectado libera slot.
+2. CHARSEL (del mando editor): D-pad L/R personaje, B cicla skin
+   (9 trajes de Fr del original), X/Y festejo (6 de Or), A confirma
+   (reconstruye el luchador del slot con la skin). Preview 3D a la
+   izquierda que REPRODUCE el festejo elegido en vivo.
+3. Datos verbatim del bundle: skins Fr 24878 (ORIGINAL/RAYO/DONA/
+   SARAPE/TALAVERA/MEDIANOCHE/FLAMAS/ALEBRIJE/ORO MACIZO con c[3],
+   full, m) y festejos Or 24954 (BRAZOS ARRIBA/CUMBIA/FORZUDO/
+   TROMPO/LAGARTIJAS/MAROMA).
+4. fighter_build_ext(f, ch, skin): repinta la paleta (full: todo;
+   no-full: main+deep) ANTES de generar mallas. Fix: build_body/
+   build_head recibian PALS[k] literal (JAGUAR oro no repintaba la
+   cabeza) — ahora reciben la paleta efectiva.
+5. fighter_party(f, dt, fest, camYaw): port de party() 26071 — cumbia
+   (cadera/hombros alternando), forzudo (doble biceps 3 fases), trompo
+   (giro directo cur+tgt + brazos T), lagartijas (flexiones), maroma
+   (salto mortal con giro directo y salto sin(t)*1.05). Rate 9, face
+   win (ceja 1, jaw .75). brazos sigue en fighter_menu(celebrate=1).
+6. Lobby 3D: luchadores de los slots en fila (x = -3.4/0/3.4), camara
+   orbitando; ring completo (tiles_reset en menus).
+7. GAME: solo el mando dueno del personaje controla; Start -> lobby;
+   3 caidas -> lobby.
+8. test_host 11/11: nuevo test 6 festejos x 6 luchadores + 9 skins
+   (estabilidad + pivotes + presupuesto).
+9. Dump: vistas charsel (JAGUAR+alebrije+trompo), lobby (3 con skins
+   alebrije/sarape/oro) — skins verificadas visualmente.
+
+md5 f0bede34a2340f0d81644ca90838a88d · HUD "BUILD 21" · BUILD 20 borrada.
+
+## F5 / BUILD 22 — DOS MODOS: VS AI y VS OP (3 luchadores en el ring)
+
+1. MODOSEL: tras START en el lobby, el mando dueño del slot elige modo
+   (D-pad alterna, A juega, B vuelve). VS AI = starter humano + 2 CPU;
+   VS OP = todos los slots reclamados, cada uno con su mando.
+2. start_game(): Ply[3] = {Sim, Fighter*, slot, ctrl(-1=CPU), ch, elim}.
+   Spawns = centros de losa exactos (-3.464,3) (5.196,0) (-1.732,6).
+   CPU toma slots no reclamados con personaje libre aleatorio (sin
+   repetir) y skin aleatoria (reconstruye fs[ch] con fighter_build_ext).
+3. IA (ai_input): persigue al rival vivo mas cercano con ruido de rumbo
+   (wob ±0.55 rad), dash si dist<3.6 y cd listo (p~1.4/s), salto
+   aleatorio (p~0.9/s); no actua aturdida o cayendo.
+4. sim_pair_pass() = port de io() del bundle: atacante = dash o plancha
+   cayendo (vy<-5); victima con knock dir*d, vy 4.5, stun .22, ioIv .75
+   (sin recibir otro golpe), safe respeta respawn; atacante frena x0.45
+   y corta dash/slam. Limpio: separacion suave (mitad por lado).
+5. Regla TRES CAIDAS: caidas>=3 = eliminado (sin respawn); gana el
+   ultimo en pie (banner "iP# GANA!" + grito del luchador; los vivos
+   celebran su festejo del slot durante el banner); empate si caen todos
+   juntas. Tras 4.5s vuelve al lobby.
+6. Render: 3 luchadores (~5.3k tris) + sombra por jugador; camara sigue
+   el promedio de los vivos (+2.5 de radio con 3); HUD: barra de
+   jugadores (P1/P2/P3 + [CPU] + caidas x/3, gris si eliminado) y
+   tags "P#" sobre la cabeza con r_project() (port de s.tags).
+7. test_host 12/12: nuevo — dash conecta (victima stun>0 e ioIv>0.7),
+   separacion (dist>0.5), 3 salidas por la orilla abierta +z = 3
+   caidas, sin NaN.
+8. Fix spawns: los anteriores caian fuera de losa al aparecer.
+
+md5 cc61b8649ec8e47f5d6fbcdc48baeacd · HUD "BUILD 22" · BUILD 21 borrada.
+
+## FASE 6 — BUILD 23: audio (musica + SFX), sol de cartel y reflectores
+
+1. **Audio completo** (`src/audio.c/h`, nuevo): port verbatim del bundle.
+   - Secuenciador QE: tema del juego a 98 bpm (percusion bp+sub, bajo
+     tri JE_BASS, acordes sq JE, melodia saw KE con octava en rep 3,
+     swing .94/1.06), programado por muestra dentro de audio_mix.
+   - SFX: jump/dash/hit (pitch por luchador ba[])/slam/land/rope/crack/
+     tile/fall/bell/join/tick/cae/boom/fanfare.
+   - Publico (audio_crowd) 0.8 en partida, 0 en menus.
+   - Salida: snd_stream PCM 22050 Hz mono int16, callback <=512 samples;
+     audio_frame() por frame (snd_stream_poll). Host: todo no-op.
+   - Fix `yn` -> colision con Bessel de libm: la noise SVF ahora es
+     `nzv()`. AU_ON usa `__DREAMCAST__` (no _ARCH_PDC, que no existe).
+2. Hooks de eventos en main.c: sim_hit_hook (nuevo en sim.c/h) dispara
+   A_HIT con el pitch de la victima; A_ROPE en rope_hook; A_JUMP/A_DASH
+   en humano y CPU (por edge); A_TICK al mover cursor; A_JOIN al
+   reclamar slot; A_BELL al empezar ronda; A_CAE al eliminar;
+   A_FANFARE/A_BOOM al ganar/empatar.
+3. **Menus llamativos** (port del shader del lobby 21355-21400):
+   - r_set_sky_mode(): 0 partida, 1 lobby/modos, 2 charsel.
+   - Modo 1: sol de cartel octogonal OPACO arriba (nucleo crema + 3
+     anillos naranja/rojo/morado, z 0.030-0.033 delante del cielo) +
+     flash expansivo aditivo fract(t*.22) + 4 reflectores TR aditivos
+     barriendo (r_draw_beams).
+   - Modo 2: 4 bandas octogonales aditivas que se abren (uRing,
+     colores yu/Fe/ro/morado).
+   - Nuevo hdr_glow: TR con blend ONE/ONE; la intensidad va en el RGB
+     del vertice (con src=ONE el alpha no modula). Dump: lista TR
+     aditiva real (ListType TA de TR = 2, no 6; raster_tr suma).
+4. **Cartelera**: 6 postes-totem (#2a1030, mesh_taper .17/.22/2.3) con
+   bombilla uv_sphere #ffd9a0 a y 2.42 en r=9.4 (arena.h: nodos/parts
+   90->96). Las esquinas de lona/pantallas de cartel del original quedan
+   para F7 si el usuario las pide (los totems ya dan el look).
+5. test_host 13/13: nuevo test 13 — audio_selftest(): 40 s de musica
+   programada por bloques, voces finitas (f0/f1/t/dur/gain), seq_step
+   ~131 a 98 bpm, sin overflow de seq_acc.
+6. Dump: nuevas vistas menu (sol+reflectores) y menuconf (anillos)
+   verificadas visualmente en PNG.
+
+md5 320e886c7032893974354634cd208557 · HUD "BUILD 23" · BUILD 22 borrada.
+
+## FIX BUILD 24 — audio corado + vigas gigantes (feedback B23)
+
+1. **Audio corado/pitido**: el callback de snd_stream recibe y devuelve
+   BYTES, no samples (mono 16-bit = 2 B/sample). Se trató como samples
+   (512) y el driver solo contaba 512 B -> ring de AICA a mitad de
+   velocidad, la cabeza de lectura entraba en bytes sin escribir (el
+   pitido). Fix: au_cb llena TODO el pedido en trozos de 512 samples,
+   buffer ring de 32768 B alineado a 32 (~1.5 s), y resync del
+   secuenciador si seq_acc cae a -8 pasos (frame con estiron).
+2. **Vigas gigantes / texto doble**: el flash del sol y los anillos del
+   charsel emitian headers de lista TR (hdr_glow) DENTRO de la lista
+   OP; en hardware el TA los interpreta como vertices basura (el dump
+   host ignora el tipo de lista y no lo detectaba). Fix: r_draw_sky
+   SOLO lista OP (sol octagonal estatico); TODO el glow vive en
+   r_draw_beams() (se llama al abrir la lista TR): reflectores + flash
+   del sol (modo 1) y anillos (modo 2).
+3. Dump: vistas menu/menuconf/lobby re-verificadas; test_host 13/13.
+4. Leccion: el oraculo del dump ahora distingue OP/TR por ListType del
+   header (0=OP, 2=TR); un header con lista erronea sigue sin poder
+   detectarse automaticamente en host — revisar tipos a mano.
+
+md5 c7744ed8bed3c3b48bf287bcfa8a214b · HUD "BUILD 24" · BUILD 23 borrada.
+
+5. Verificacion byte a byte del fix en el binario (objdump): au_cb con
+   cap 0x4000 B + mascara &~3 + trozos 0x400 (BYTES, no samples) y
+   r_draw_sky SIN referencias a hdr_glow. Clean rebuild completo (11
+   objetos) -> mismo codigo; md5 cambia solo por el timestamp ISO que
+   mkdcdisc incrusta. md5 nuevo: dbfdcbae6bb241689ed5d8ab88abcf50.
+   Si el HUD dice "BUILD 23" = el jugador esta cargando el .cdi viejo
+   extraido antes (borrar y re-extraer el .gz nuevo).
+
+## BUILD 25 — a prueba de confusion de discos (feedback "no se aplico")
+
+1. El usuario reporto los sintomas EXACTOS de B23 (vigas + pitido) tras
+   entregar B24; el objdump de B24 probo que los fixes estaban en el
+   binario. Diagnostico: Flycast sigue abriendo el .cdi viejo extraido
+   (mismo nombre de archivo "tres-caidas.cdi" en Descargas).
+2. Anti-confusion: el disco ahora se entrega como
+   tres-caidas-f6-BUILD25.cdi.gz (al extraer crea
+   tres-caidas-f6-BUILD25.cdi — nombre distinto al viejo).
+3. HUD con "BUILD 25" en LOBBY, CHARSEL, MODESEL (nuevo) y GAME.
+4. Audio blindado por si hay estirones reales: ring de 65536 B (~3 s);
+   el driver llena ondas de buffer/2 = 0.74 s sin rellenar -> tolera
+   stalls de ~0.7 s sin underrun.
+5. test_host 13/13 tras el cambio.
+
+md5 1abeb30f060ac8ab4bd94e238645b9eb · HUD "BUILD 25" en 4 pantallas ·
+BUILD 23/24 .gz borradas.
+
+## BUILD 26 — FIFO de audio: adios rafagas y pitido (feedback B25)
+
+Feedback: congelamientos MAS notorios y pitido "un poco menos". Causa:
+el callback de snd_stream llego a pedir 16384 samples de golpe
+(ring 65536); mezclarlos en una llamada cuesta ~20 ms de SH4 = el
+frame se congela cada ~0.7 s. Y si el pedido no se cubria, la cabeza
+de lectura de AICA loopeaba bytes viejos = pitido.
+
+Arquitectura nueva (src/audio.c):
+1. FIFO de salida (4096 samples, nivel objetivo 1536): audio_frame()
+   produce <=2048 samples/frame (~2 ms SH4 peor caso, repartido) y el
+   callback SOLO copia de la FIFO (cero mezcla en la llamada).
+2. El callback SIEMPRE devuelve el pedido completo; si la FIFO va
+   corta, rellena con silencio -> underrun = silencio breve, JAMAS
+   bytes viejos = JAMAS pitido.
+3. Ring del driver vuelve a 4096 B (2048 samples, ~93 ms): un ring
+   grande NO da estabilidad, solo latencia y rafagas. Latencia total
+   ~160 ms.
+4. audio_selftest (test 13) ahora valida la FIFO: callback siempre
+   lleno (5), nivel acotado (6), drenado total (7/8) y underrun lleno
+   de silencio (9). test_host 13/13.
+
+md5 33094dd9b8b54dc9f33efc5e0174c994 · HUD "BUILD 26" en 4 pantallas ·
+BUILD 25 borrada.
+
+## FASE 7 (BUILD 27) — particulas, embestidas gelatinosas, KO vertical + 60 fps
+
+1. **Particulas (src/fx.c/h, nuevo):** pool fijo 220, quads TR
+   billboarded con alpha por vertice (nuevo header TR con
+   SRCALPHA/INVSRCALPHA = hdr_fx). Recetas: confetti, estrellas,
+   nieve/puff, fuego, gotas. Culling por distancia a camara.
+2. **Embestida gelatinosa:** el hook de impacto ahora recibe
+   agresor y victima (sim_hit_hook(atk,vic,power)) y hace
+   fx_splat del color del agresor + gelatina: la victima se aplasta
+   (poke -4.5-p*2) y el agresor se estira (+2.5). El dash tambien
+   estira al arrancar (Ply.stretch, poke +3.2). El resorte sq/sqv ya
+   existia del original (fighter_poke).
+3. **KO vertical estilo Smash:** al llegar a la 3ª caida el cuerpo
+   sale disparado hacia arriba (vy=19, girando, poke degelatina) con
+   estallido de 16 estrellas + 2 columnas de chispas (fx_ko_burst) y
+   sonido A_CAE + A_BOOM; a los .9 s se elimina. Mientras vuela,
+   pair_pass y sombra lo ignoran (sim.out) y no pasa por la fisica.
+4. **Confetti** de celebracion en la victoria (fx_confetti x2/frame).
+5. **Rendimiento 60 fps:**
+   - culling por esfera CONTRA EL FRUSTUM en r_draw_parts (bounds por
+     malla cacheados en mesh_bound); corta las partes fuera de vista
+     (clave en el lobby con 6 luchadores completos).
+   - presupuesto de 4000 vertices/frame (r_budget_begin) que deja de
+     emitir si se agota (prioriza lo que ya entro).
+   - sim.i ahora SI se asigna (antes el hook recibia siempre 0).
+   - HUD "NN FPS" en partida (verde >=55, rojo si baja).
+6. test_host 13/13 (selftest de audio con FIFO) · dump host menu/lobby
+   verificados cuantitativamente (80 colores en el luchador, cielo
+   intacto) · sin cambios visuales de FE.
+
+md5 d12e29259dd8668b6c34eab65614526a · HUD "BUILD 27" · BUILD 26 borrada.
+
+## FIX BUILD 28 — el "juego muy bugueado" de B27 era el PRESUPUESTO
+
+Post-mortem medido (dump host instrumentado con r_faces_total):
+- Las vistas usan ~1964 caras / ~2768 tris / ~8000 vertices por frame.
+- El presupuesto de B27 era 4000 VERTICES (= 1000 caras): cortaba la
+  MITAD de la escena (172350 pixeles de diferencia vs sin limite:
+  luchadores/arena mutilados en TODAS las vistas). De ahi el
+  "muy bugueado".
+- Culling por frustum: 0 pixeles de diferencia en 8 vistas (inocuo
+  con camaras de cerca; sigue como red para lejos).
+- Fix: presupuesto 30000 (red amplia; el PVR aguanta ~100k) y default
+  tambien 30000. Stats instrumentadas (r_faces_total/r_tris_total) y
+  print en dump_render.
+- Ademas: z de las particulas = K/distancia real (antes 2.0 fija = a
+  lo lejos, no se mezclaban) y fuera el HUD fps redundante (queda el
+  "FPS: n caras: n cpu: nms" de abajo).
+- Verificacion: diff de pixeles inf-vs-30000 = 231 en 8 vistas (ruido
+  float) -> completo. test_host 13/13.
+
+md5 972e7e2d6d57abe078889c3abfa69904 · HUD "BUILD 28" · BUILD 27 borrada.
+
+## FASE 8 (BUILD 29) — interfaz de verdad (UI con paneles y botones)
+
+Feedback: "haz lo menos mas estetico, con interfaz de verdad y no puro
+texto, con botones mas vistoso" (antes del sistema de ataque).
+
+1. **Modulo nuevo src/ui.c/h:** primitivas en la lista TR con depth
+   ALWAYS y sin escribir profundidad (la UI siempre encima, como la
+   fuente): ui_quad, ui_panel (borde 2px), ui_button (seleccionado:
+   borde amarillo + brillo), ui_bar, ui_card (carta de color),
+   ui_arrow (triangulo cursor), ui_text (sombra 2px via font_text).
+   Paleta del bundle: panel #1d0b1f, crema #f6ead0, amarillo #ffc213,
+   teal #0c6f7c, naranja #ff7417, magenta #e31266.
+2. **Lobby:** barra de titulo, panel de instrucciones y 3 tarjetas de
+   slot ABAJO (y=338: los luchadores ocupan y~165-330, verificado con
+   el dump) con tira de color del luchador, skin/festejo y etiqueta
+   "MANDO n" del mando cuyo cursor esta en el slot.
+3. **Charsel:** panel derecho (x=356) con rejilla 2x3 de cartas de
+   color (placa oscura con el nombre, flecha si es el actual, "OCUP"
+   si otro slot lo tiene), filas SKIN/FESTEJO con barra de progreso,
+   ayudas y cartel con el apodo bajo la vista 3D. La camara se
+   desplaza sobre el vector right (offset .95) para dejar al
+   luchador a la izquierda (x~177, verificado por proyeccion) y no
+   taparlo con el panel.
+4. **Modesel:** panel centrado con dos botones grandes VS AI / VS OP
+   (base teal/magenta), flecha de seleccion y tu luchador.
+5. **Game:** tarjetas superiores por jugador (chip de color, P#,
+   CPU/HUM, nombre y 3 pips de caidas), chip "BUILD 29", panel de
+   ayuda abajo, banner de victoria en panel centrado y tags sobre
+   la cabeza con fondo oscuro. FPS con sombra en y=454 (antes 476:
+   el glifo de 24px se cortaba).
+6. **INCIDENTE (documentado):** el primer splice de los bloques de
+   dibujo uso el primer "else if (M_CHARSEL/MODESEL)" del archivo —
+   que es la rama de INPUT, no la de dibujo — y borro input+update+
+   camara+render de main.c (~260 lineas). Se reconstruyo la zona
+   completa desde los fragmentos verificados de la sesion y las APIs
+   de sim.c (input con sim_input/sim_update/sim_pair_pass por copia
+   de Sim[3] por el stride, KO vertical, stretch de dash, ganador y
+   confeti), reutilizando intactos los bloques UI ya escritos. CC
+   limpio + test_host 13/13. LECCION: buscar anclas por contenido
+   UNICO (incluir lineas vecinas del bloque correcto), nunca por el
+   primer match de una rama repetida. Quedo respaldo src/main.c.f8bak.
+
+md5 eb103b770803a1c3206c2ee49dbc7553 · HUD "BUILD 29" · BUILD 28 borrada.
+
+## FIX BUILD 30 — el menu de B29 se veia mal (feedback con captura)
+
+Analisis de la captura del usuario (Flycast, lobby): los paneles
+superiores se veian, pero las TARJETAS de slot (y=338) y la linea FPS
+(y=454) NO aparecian. Patron exacto: todo lo que va sobre el CIELO
+(sin depth escrito) se dibuja; todo lo que va sobre el SUELO 3D
+(depth escrito por las losas OP) desaparece. El header de UI/fuente
+lleva DEPTHCMP_ALWAYS, pero en la practica los quads con z=1.5/2.0
+quedan detras del suelo (z=64/dist ~8) y el test los descarta.
+Fix: z=300 (primer plano, como el clamp del pipeline 3D) en ui.c
+(quad y flecha) y en font.c (glifos). Extra de seguridad: con z=300
+la UI ademas ordena de ultimo en la lista TR.
+
+De paso, otros dos defectos visibles en la misma captura:
+1. **Vigas gigantes oscuras en el lobby:** los reflectores de
+   r_draw_beams se emitian con hdr_tr (blend normal, alpha 255 =
+   bandas marrones OPACAS). Cambiado a hdr_glow (aditivo ONE/ONE,
+   el que usa el flash del sol) y color premultiplicado mas suave
+   (0xff2a1808). En el dump host se veian bien porque el raster TR
+   del dump es aditivo — otra divergencia host/hardware.
+2. **Cilindro negro tumbado en el ring:** un totem de fondo. Los
+   totems estaban a radio 9.4 y la camara del lobby orbita a 8.2:
+   al alinearse, el poste pasaba a ~1 unidad y se veia enorme y
+   cruzado. Radio de totems 9.4 -> 11.8 (arena.c).
+3. Paddings: panel de titulo h34->40 (texto y13->15), instrucciones
+   h54->60 (lineas y56/80 -> 62/86: la 2a linea cruzaba el borde
+   inferior), charsel ph384->398 (la ayuda desbordaba abajo),
+   tarjetas de partida h30->34 con texto/pips re-centrados.
+4. "BUILD 30" tambien en MODESEL (abajo a la derecha del panel).
+
+test_host 13/13 · CC limpio. OJO: la UI no se puede verificar con el
+dump host (dump_render no ejecuta main ni la UI) — la verificacion
+real es la captura en Flycast del usuario.
+
+md5 106b4cfad3827c4260c47f7169750dd7 · HUD "BUILD 30" · BUILD 29 borrada.
+
+## FIX BUILD 31 — menus deformados (z=300) + musica del repo
+
+Feedback B30 (captura en partida, banner "P3 GANA"): ya se veia toda
+la UI (tarjetas, FPS, banner), pero los quads salian DEFORMADOS en
+cuna (triangulos con apice al centro-izquierda, texto estirado). Solo
+se diferencia de B29 en la z de UI/fuente: 300. Evidencia acumulada:
+z=0.02 cielo perfecto · z=1.5 paneles perfectos sobre cielo pero
+invisibles sobre el suelo · z=2 texto legible sobre cielo/invisible
+sobre suelo · z=300 visible en todas partes pero deformado. La
+profundidad efectiva en Flycast se comporta como "gana el mayor
+invW" (el ALWAYS del header no basta sobre geometria), y la
+deformacion crece con invW. Punto dulce elegido: invW=48 (mayor que
+todo el 3D: luchadores a distancia >=2 dan invW<=32; suelo <=~21) sin
+llegar al extremo deformante. SI EN B31 SIGUE DEFORMADO: bajar a 32;
+si desaparece sobre el suelo: subir a 64.
+
+Otros arreglos de la misma captura:
+- Totems del fondo flotando en el aire junto al ring (se veian como
+  cilindros sueltos): la malla baja a -h desde el local, asi que el
+  local y=1.15 dejaba la base a -1.15 bajo el plano. Local y=2.3:
+  base en el plano del ring, lampara (2.42) justo arriba.
+- El FPS de la captura (40, cpu 18ms) era en el banner con confeti;
+  vigilar en B31 si rinde a 60 en partida normal.
+
+MUSICA DEL REPO (pedido del usuario): music.mp3 del repo
+Tres-Caidas-Dreamcast-Port (3.3 MB, 192 kbps) -> assets/music.mp3.
+Conversion offline: decode a PCM 22050 mono (miniaudio), ganancia a
+pico 0.92, recorte de silencios (1.06s ini / 2.38s fin) = 3036591
+samples (~137.7s), codificado a ADPCM IMA propio por bloques de 512
+(header int16+uint8, 256B nibbles) = 1542060 B, SNR medido 26.7 dB.
+Incrustado con .incbin (src/music_data.c). OJO con dos trampas ya
+pagadas: (1) las etiquetas asm llevan prefijo _ del ABI SH
+(_music_adpcm) o el linker no resuelve; (2) referencia weak = el
+linker descarta la seccion y GCC pliega el chequeo de NULL: en DC la
+referencia es FUERTE, weak solo en host (sin enlazar music_data.o).
+Reproductor en audio.c (mus_next, fundido 0.25s en el loop) mezclado
+en audio_mix a ganancia 0.7; audio_music() ahora enciende el ADPCM y
+apaga el secuenciador sintetico (SFX intactos). Verificado decodificando
+el .adpcm con la misma logica: rmse 386 vs RMS 8366.
+
+test_host 13/13.
+
+md5 f9a313296bd00bfc4a2263e1361092f2 · HUD "BUILD 31" · BUILD 30 borrada.
+
+## FIX BUILD 32 — menus: paneles a la OP y fuente a la PT (fin de la z)
+
+B31 (z=48) seguia deformado igual que B30 (z=300): las tarjetas ya
+se veian pero torcidas, el texto estirado. Barrido empirico de z en
+TR: 1.5 perfecto sobre cielo/invisible sobre suelo, 2 texto ok sobre
+cielo, 48 y 300 deformados. La lista TR de Flycast (sorting/OIT por
+invW) es el problema; no se arregla con ningun z. Solucion de raiz,
+usando los dos patrones PROBADOS en este codebase:
+
+1. **Paneles/botones/tarjetas/barras/flechas -> lista OPACA**, con el
+   mismo patron del cielo (hdr OP, z=0.02, depth ALWAYS, sin escribir
+   profundidad), emitidos AL FINAL de la fase OP (despintan sobre el
+   3D). Sólidos: la OP ignora alpha (los colores ya eran casi opacos;
+   los fondos alpha .4-.66 quedan solidos oscuros, aceptable).
+2. **Fuente -> lista PUNCH-THRU** (alpha-test; el bin PT ya estaba
+   habilitado en pvr_params[4]=32 — el orden es OP,OP_MOD,TR,TR_MOD,PT
+   — sin tocar bins): mismo z=0.02. PT no pasa por el sorting TR.
+3. Mecanica: la cadena de UI de main.c se extrajo VERBATIM a
+   draw_ui(line, pass) — pasada 0 (paneles, texto apagado) se llama
+   en la OP; pasada 1 (textos, quads apagados) en la PT tras
+   font_begin(). Guardas ui_set_quad_enabled/ui_set_text_enabled en
+   ui.c (ui_quad/ui_arrow/ui_text). El FPS quedo en la pasada PT.
+   La TR conserva beams/sombras/particulas.
+   Respaldo previo: src/main.c.b31bak / ui.c.b31bak / font.c.b31bak.
+
+Si B32 aun falla: (a) texto invisible sobre el suelo -> el alpha-test
+PT no esta tomando el ALWAYS (revisar bits de alpha en el header de
+fuente); (b) paneles detras del 3D -> la OP no respeta el orden de
+emision en ese Flycast (revisar autosort). Medir con captura.
+
+test_host 13/13 (la UI no entra en el test host; verificacion real
+= captura del usuario en Flycast).
+
+md5 e8e09862bd5eaca48a77dc6021407c96 · HUD "BUILD 32" · BUILD 31 borrada.
+
+## FIX BUILD 33 — CAUSA RAIZ de las cuñas: orden de vertices de la strip
+
+B32 (paneles a OP + fuente a PT, z=0.02) REGRESION: los luchadores
+del lobby desaparecieron (la OP ya va justa con la escena 3D;
+meter ~200 quads de UI la satura y Flycast pierde geometria) y el
+texto de las tarjetas no se veia. Experimento revertido.
+
+CAUSA RAIZ (la verdadera, por fin medida): el ORDEN de los 4
+vertices de cada quad de UI/fuente. Una strip PVR forma triangulos
+(v0,v1,v2) y (v1,v2,v3): en orden PERIMETRAL (TL,TR,BR,BL) ambos
+triangulos comparten el borde TR-BR y se solapan en el centro,
+dejando una CUÑA sin dibujar del lado opuesto ({TL,BL,centro}).
+En orden Z (TL,TR,BL,BR) comparten la diagonal TR-BL y cubren el
+quad completo. El cielo ya lo sabia (render.c:206: "en orden
+cyclic las 2 triangulaciones dejan una cuña sin dibujar") y la
+sombra tambien (:412), pero ui.c/font.c (F8) se escribieron en
+orden perimetral. Verificado por escaneo PIL de B32: en la fila
+central de la tarjeta P1 el relleno oscuro existe solo de x=112
+(centro) a 208; de 16 a 104 se ve el suelo crema a traves del
+hueco — exactamente el triangulo predicho. La cuña era IDENTICA
+en TR/opaca a cualquier z (B29..B32): por eso ninguna z ni lista
+la arreglaba. Las teorias de profundidad e "incompatibilidad de
+Flycast" quedan REFUTADAS.
+
+Correcciones (orden Z en todas partes):
+- ui.c ui_quad: TL,TR,BL,BR.
+- font.c glifos: TL,TR,BL,BR con sus UV (antes TL,BL,BR,TR:
+  cuña arriba en cada glifo = texto ilegible en tarjetas).
+- fx.c particulas: BL,BR,TL,TR (antes perimetral: hoyo en cada
+  particula, invisible por tamaño).
+- render.c octagon_ring (anillos del sol: cuña por segmento,
+  visible en B32 como muescas oscuras) y r_draw_beams (vigas).
+  El cielo y las sombras ya estaban en Z.
+
+Estructura B33 = la de B31 (todo UI en TR, z=48: visibilidad y
+luchadores probados buenos en B31), solo cambia el orden de
+vertices + "BUILD 33". main.c restaurado de src/main.c.b31bak.
+La musica ADPCM de B31+ sigue incluida (sin confirmar aun).
+
+test_host 13/13.
+
+md5 ad3b76b55610d1a2ef65984cca5f48c2 · HUD "BUILD 33" · BUILD 32 borrada.
+
+## F8 CERRADA — BUILD 33 validada por el usuario ("perfecto funciona")
+
+Captura B33: titulo/instrucciones/tarjetas completos y legibles,
+anillos del sol enteros, FPS 59 en lobby. La causa raiz era el
+orden de vertices de las strips (perimetral -> cuña), no la z ni
+la lista. F8 (interfaz) queda cerrada.
+
+## F9 (ultima fase) — modos del original + quitar sonido de choque
+
+Del JS original (reference/logica_del_juego.js, array Ci) hay 5
+modos con opciones:
+- RONDAS (1/3/5 rondas ganadas, sin respawn en la ronda).
+- CONTRARRELOJ (1/2/3/5 min, respawn): tumbar a alguien +1 pto,
+  caerte -1; gana el mayor al sonar la campana.
+- VIDAS (3/5/7, respawn): caes = pierdes una vida; ultimo con vidas.
+- CINTURON (20/30/60 s, respawn): ponte el cinturon para sumar
+  segundos; un golpe o una plancha te lo quitan.
+- TIEMPO INFINITO (sin final, respawn): caes y regresas; pausa ->
+  "Terminar lucha" cierra la cuenta por puntos.
+Sonido de choque a quitar: hit_hook en main.c toca A_HIT al
+conectar un golpe (se mantiene el splat visual).
+
+## F9 — modos del original (Ci) + fuera el sonido de choque (BUILD 34)
+
+Reglas extraidas de reference/logica_del_juego.js (array Ci, HT, io,
+Qp, bd, vv): 5 modos con opciones y defectos del original.
+
+- RONDAS (opts 1/3/5 ganadas, def 3): sin respawn en la ronda; una
+  caida = fuera de la ronda (el contador de rondas ganadas vive en
+  el campo caidas del original; en el port: Ply.wins). Al quedar
+  uno: banner de ronda 2.4 s y reset de posiciones (el original
+  colapsa el ring entre rondas; aqui reset directo con tiles_reset).
+- CONTRARRELOJ (1/2/3/5 min, def 2): respawn; si te tumban (lastHit
+  vigente, ventana 5 s) el agresor +1; caida propia -1. Al llegar
+  el reloj a 0 gana el maximo unico (Qp); empate -> PUNTO DE ORO
+  (el proximo cambio de puntos decide). Campana A_BELL al acabar.
+- VIDAS (3/5/7, def 3): cada caida -1 vida y respawn; a 0, KO y
+  eliminado; ultimo con vidas gana.
+- CINTURON (20/30/60 s, def 30): el cinturon cae del cielo sobre
+  una losa viva interior (belt_in .6 s, caida g=16, aterriza a
+  y=.8); recogerlo = proximidad .75+.55*escala y |y+.6-cint| < 1.5.
+  El portador suma segundos (pts) y se mueve x0.93. Un golpe
+  conectado (hit_hook) o tumbarlo lo pasa al agresor; si cae solo,
+  se reinicia (vv). Borde y barra dorados en su placa. Dibujo:
+  r_draw_belt (render.c): anillo OP de 8 segmentos con invW real
+  (nueva r_project_ex).
+- TIEMPO INFINITO: puntos como contrarreloj, reloj hacia arriba;
+  START pausa (panel A: Terminar lucha / B: seguir); al terminar
+  gana el maximo unico o EMPATE.
+
+HUD por modo: rondas/vidas = pips (ganadas/restantes hasta goal);
+cinturon = barra de segundos + etiqueta; tiempo/infinito = puntos
+con signo (+3/-2) y reloj arriba a la derecha (sustituye el
+distintivo BUILD en esos modos; golden = "PUNTO DE ORO" dorado).
+
+MODESEL rediseñada: 5 filas de modo con su opcion (I/D cambia,
+valores del original), descripcion literal recortada, y fila
+RIVAL (VS AI / VS OP) como seleccionaba antes. A juega; el modo
+elegido se fija al pulsar A.
+
+Sonido de choque eliminado: hit_hook ya no toca A_HIT (solo
+queda el comentario). El splat/gelatina siguen. hit_hook ahora
+anota lastHit/lastHitT=5 en la victima (lo consume HT) y roba el
+cinturon en modo cinturon.
+
+Respaldos: src/{main,render}.{c,h}.b33bak; main.c.b31bak sigue.
+test_host 13/13. Pendiente de validacion del usuario en Flycast:
+los 5 modos, el cinturon visible, la pausa de infinito y que el
+choque ya no suena.
+
+md5 b8def566190f972b5ae28bc844d8ac9e · HUD "BUILD 34" · BUILD 33 borrada.
+
+## BUILD 35 — musica mas baja, batching PVR y START para eliminados
+
+1. Volumen de la musica a la mitad: 0.7 -> 0.35 en mus_next (audio.c).
+2. Rendimiento (batching de primitivas): ui.c acumula quads/flechas
+   en ui_buf[2048] y los envia con UN pvr_prim (ui_flush; ui_text
+   vacia antes de pintar texto para no alterar el orden panel/texto;
+   main llama ui_flush tras fx_draw y antes de cerrar la TR).
+   font.c acumula los glifos (header+strip por glifo dentro del
+   buffer fbuf[1024]) en vez de 5 pvr_prim por glifo. fx.c agrupa
+   las particulas igual (fxbuf). Stream TA identico; el coste de
+   miles de pvr_prim diminutos por frame cae a unas decenas de
+   envios grandes. Verificar con el contador cpu de la captura.
+3. START al lobby tambien para eliminados: el chequeo de START
+   salio del bucle por ply (que saltaba a los elim) al nivel del
+   mando conectado. P1 (o cualquiera) vuelve al lobby aunque haya
+   perdido; en INFINITO con partida viva sigue abriendo la pausa.
+
+test_host 13/13. md5 en el mensaje de entrega · HUD "BUILD 35".
+
+## BUILD 36 — bug: el vestidor siempre editaba la primera casilla del mando
+
+Reporte: no se podian elegir los personajes de los 3 jugadores;
+siempre salian los mismos 3 y no el elegido. Causa: CHARSEL resolvia
+la casilla a editar con slot_of(editor_ctrl) = PRIMERA casilla
+reclamada por ese mando. Con un solo mando reclamando varias
+casillas, el editor siempre abria la casilla 1: las demas quedaban
+con sus valores por defecto (0/1/4) para siempre.
+
+Fix: editor_slot guarda la casilla exacta elegida al entrar al
+vestidor (input, vista previa y dibujo usan editor_slot validada
+contra claimed == editor_ctrl). Relacionados:
+- START en el lobby sale desde la casilla del cursor si es tuya
+  (fallback: primera tuya) -> eliges que casilla es el titular.
+- B suelta la casilla bajo el cursor (antes la primera tuya).
+- Desconectar un mando libera TODAS sus casillas (antes solo una).
+- srand() sembrado con el reloj al arrancar: sin esto, rand() era
+  determinista y los CPU sin reclamar eran los mismos en cada
+  arranque (parte del "siempre los mismos 3").
+
+Nota de diseno (sin cambio): un personaje ya elegido por otra
+casilla reclamada se muestra OCUP y no se puede repetir (las
+mallas fs[] son por personaje, compartidas; repetir con distinto
+skin exigiria mallas por jugador).
+
+md5 en el mensaje de entrega · HUD "BUILD 36" · BUILD 35 borrada.
+
+## BUILD 37 — el titular (P1) seguia al cursor y salia el de la casilla 3
+
+Reporte: "elegi ajolote para jugador 1 y me dieron el tlacuache que
+era del jugador 3". Causa: el cambio de B36 (START desde la casilla
+del cursor). Al terminar de editar la casilla 3 el cursor quedaba
+ahi; al pulsar START, starter_slot=3 y el humano (P1) recibia el
+personaje de la casilla 3. Las mallas fs[] estan bien (init
+fighter_build(&fs[i], i)); el editor por casilla de B36 si funciona.
+
+Fix: START vuelve a slot_of(c) = primera casilla reclamada por el
+mando (la de mas a la izquierda = "Jugador 1"), determinista. El
+cursor solo decide que casilla se reclama (A), edita (A en lobby) y
+suelta (B). Verificado el mapeo fs[i]=personaje i en el init.
+
+md5 en el mensaje de entrega · HUD "BUILD 37" · BUILD 36 borrada.
+
+## BUILD 38 — Ajolote fiel a la referencia (solo traje ORIGINAL)
+Redibujo del Ajolote en `src/fighter.c` siguiendo la captura del original:
+- branquias: 3 abanicos por lado (tallo `deep` + 2 petalos alargados rosas
+  0xff6fa8/0xff8fbd + punta), en nodos ear; antes 3 tubitos con punta.
+- torso/piernas: piel cafe 0x9c6b40 solo si main==0xf59fc0 (clasico);
+  guantes en `main` (rosa) en vez de `soft`; pectorales un poco mayores.
+- cinturon negro (lathe en N_HIP) + hebilla rosa al frente.
+- hocico rosado claro 0xf8c6da + fosas + sonrisa (2 tubos en N_JAW).
+- ojos 1.16x y base del ojo en rosa de cabeza (sin parche palido).
+Las skins alternativas no cambian (condicion `mainc==0xf59fc0`; `skin` de
+PALS no se toca porque las skins no lo sobrescriben). `fighter.c.b37bak` =
+respaldo pre-Ajolote. Verificado con dump_render (host) + test_host 13/13.
+Pendiente: captura del usuario en Flycast.
+
+## BUILD 39 — Tlacuache fiel a la referencia (solo traje ORIGINAL)
+Mismo procedimiento que el Ajolote (B38), con captura del vestidor original:
+- `PALS[5]`: main 0x4a4e69 -> 0x14bdb4 (teal) y deep -> 0x0d7a74; solo afecta
+  al ORIGINAL (las skins sobrescriben main/deep).
+- Cabeza: mascara facial blanca al frente de la bola teal, base del ojo en
+  negro (antifaz), ojos 1.22x, hocico blanco, nariz rosada 0xef6f9f, 3 bigotes
+  por lado, sonrisa + dientes en N_JAW, orejas redondas negras con interior
+  rosado (en vez de los cuernitos naranjas) y mechoncito en la coronilla.
+  Cola rosada 0xc79aa2. Los trajes alternativos conservan los cuernos espiral.
+- Cuerpo: torso gris 0xb9bdc7 (`skin` condicional, no se toca PALS.skin),
+  guantes en `main` teal, sin flecos de pecho (solo alternativos), cinturon
+  teal oscuro con hebilla blanca y centro teal.
+- `fighter.c.b38bak` = respaldo pre-Tlacuache. dump_render acepta idx por
+  argv[3] (uso: `dump_render pref -1 5`; ojo: argv[2]=0 dibuja solo la
+  parte 0). Verificado con dump_render + test_host 13/13 + KOS.
+  Pendiente: captura del usuario en Flycast.
+
+## BUILD 40 — Jaguar fiel a la referencia (solo traje ORIGINAL)
+- `PALS[4]`: main 0x1b1f26 (negro) -> 0xf79a14 (naranja, FIGHTER_MAIN) y
+  deep 0xe8c15c (dorado) -> 0x6e421c (cafe); solo afecta al ORIGINAL.
+- Cabeza: orejas redondas naranjas con interior claro, marca de flama en la
+  frente (3 elipsoides cafes), 5 manchas cafes por lado, cejas fieras
+  (tubos), ojos VERDES 0x62d840 (condicional sobre el blanco generico) 1.18x
+  con base en naranja, hocico crema, nariz negra, boca abierta en N_JAW
+  (interior oscuro + lengua roja + dientes + 2 colmillos blancos).
+  Trajes alternativos conservan pico dorado + capucha de bolitas.
+- Cuerpo: pelaje 0xc07f30 (`skin` condicional), guantes en `main`, calzas
+  cafes 0x7a4a1f (variable `pantsc` en pelvis/muslo/rodilla, = mainc en el
+  resto), cinturon cafe con hebilla dorada 0xe8c15c, botas en `deep` cafe;
+  las manchas de brazo k==4 heredan el cafe de `deep`.
+- `fighter.c.b39bak` = respaldo pre-Jaguar. Verificado con dump_render
+  (idx 4) + test_host 13/13 + KOS. Pendiente: captura del usuario en Flycast.
+- Roster clasico ya fieles: Ajolote (B38), Tlacuache (B39), Jaguar (B40).
+  Restan: Nopalón, Tecolote y Catrina con el mismo tratamiento.
+
+## BUILD 41 — Catrina fiel a la referencia (solo traje ORIGINAL)
+- `PALS[3]`: main 0xf7f1e6 (crema) -> 0x8b35d9 (morado) y deep -> 0x5b21b6.
+- Cabeza: mascara de calavera blanca sobre la capucha morada, cuencas negras
+  (base del ojo 0x14101c, bolita blanca .088 y pupila), anillo de 6 flores
+  de colores por ojo (posicionadas sobre el elipsoide de la mascara),
+  corona de 7 flores con centro claro + hojas verdes laterales, cavidad
+  nasal negra y sonrisa con dientes en N_JAW. Alternativos: hocico rosa y
+  cuernos crema de antes.
+- Cuerpo: torso del traje en `main` (variable `torsoc`; `skin`=tan solo para
+  los brazos descubiertos), costillas blancas (3 barras + esterno) en
+  N_TORSO, capa rosa 0xe7549c detras, guantes morados, calzas moradas
+  (main), cinturon de esferas soft/deep existente (ahora palido/morado =
+  rayado como el original), botas moradas con 2 franjas blancas por pierna.
+- `fighter.c.b40bak` = respaldo pre-Catrina. Verificado con dump_render
+  (idx 3, frente/atras/3-4) + test_host 13/13 + KOS. Ojo: `make disc` puede
+  morir si /tmp esta lleno — usar `TMPDIR=/home/user/tmpbuild make disc`.
+  Pendiente: captura del usuario en Flycast.
+- Roster clasico fieles: Ajolote (B38), Tlacuache (B39), Jaguar (B40),
+  Catrina (B41). Restan: Nopalón y Tecolote.
+
+## BUILD 42 — Tecolote fiel a la referencia (solo traje ORIGINAL)
+- `PALS[2]`: main 0xefe6d8 (crema) -> 0x2a4be0 (azul royal, FIGHTER_MAIN);
+  deep intacto (botas oscuras).
+- Cabeza: disco facial claro 0xe3ecfa, penachos de orejas como conos azules
+  con interior celeste (en nodos ear), plumon de mejilla, cejas fieras
+  oscuras en V (tubos gruesos), pico naranja 0xf5821f cono hacia abajo +
+  base. Alternativos: hocico oscuro + abanico turquesa de antes.
+- Ojos: dorados 0xffc21f (condicional como el verde del Jaguar) a 1.25x.
+- Cuerpo: pecho descubierto tan 0xd9b48f (`skin` condicional), guantes en
+  `main` azul, calzas azules (main via pantsc), cinturon oscuro 0x1c2440
+  con hebilla clara y centro azul, botas en `deep`.
+- `fighter.c.b41bak` = respaldo pre-Tecolote. Verificado con dump_render
+  (idx 2) + test_host 13/13 + KOS (disco con TMPDIR=/home/user/tmpbuild).
+  Pendiente: captura del usuario en Flycast.
+- Roster clasico fieles: Ajolote (B38), Tlacuache (B39), Jaguar (B40),
+  Catrina (B41), Tecolote (B42). Resta solo: Nopalón.
+
+## BUILD 43 — Nopalon fiel a la referencia (solo traje ORIGINAL)
+La captura del usuario traia puesto el traje Rayo; se aplico el diseno al
+ORIGINAL siguiendo el patron de los otros cinco.
+- `PALS[1]`: main 0xfff3d6 (crema) -> 0x17a34f (verde, FIGHTER_MAIN) y
+  deep 0x1e8fa0 (teal) -> 0x43284e (morado oscuro, botas como la captura).
+- Cabeza: palas de nopal laterales (elipsoides achatadas inclinadas en
+  nodos ear) con tuna rosa 0xe63b6e en cada punta, pala central oscura en
+  `deep` con su tuna, retoño de mejilla, cejas fieras oscuras y BIGOTAZO
+  negro handlebar (volumen central + 2 tubos por lado con la punta hacia
+  arriba). Alternativos: cresta + pico + papada de antes.
+- Ojos: base en `main` (sin parche palido) a 1.2x.
+- Cuerpo: `skin` = mainc (todo el cuerpo nopal verde, incl. pectorales),
+  guantes verdes, franja blanca en antebrazo y en la pierna sobre la bota,
+  cinturon negro con hebilla clara y centro verde, botas en `deep` morado.
+- `fighter.c.b42bak` = respaldo pre-Nopalon. Verificado con dump_render
+  (idx 1) + test_host 13/13 + KOS. Pendiente: captura del usuario.
+- ROSTER CLASICO COMPLETO fiel a la referencia: Ajolote B38, Tlacuache
+  B39, Jaguar B40, Catrina B41, Tecolote B42, Nopalon B43. Todos los
+  redibujos solo afectan al traje ORIGINAL (condiciones por color main);
+  las 8 skins alternativas conservan el diseno previo.
+
+## BUILD 44 — Trajes alternativos del Ajolote fieles (11 trajes en total)
+Capturas del vestidor ORIGINAL (Trajes): Rayo, Dona, Sarape, Talavera,
+Medianoche, Flamas, Alebrije, Cempasúchil y Panteón Real.
+- Nuevas skins 9 y 10: CEMPASÚCHIL {0x7b2d8e, 0xffcf3f, 0x0a8f97} y
+  PANTEÓN REAL {0x26201c, 0xffc21f, 0xe7549c} (full=1). Conteo 9 -> 11 en
+  fighter.h/.c (arrays + guarda skin<11) y main.c (rand % 11, ciclo B % 11
+  y barra de progreso /11.0f). Total: Original + 10 alternativos.
+- Mapeo de paleta solo para el Ajolote (idx 0), segun las capturas:
+  * `P.skin = P.main` en build_ext para skins != Sarape (3): el traje
+    tiñe torso y brazos (Rayo verde, Dona chocolate, Talavera blanco,
+    Medianoche azul, Flamas oscuro, Alebrije rosa, Oro, Cempasúchil
+    morado, Panteón negro). Sarape conserva el torso descubierto.
+  * Guantes en `main` para todo el Ajolote (condicion `k == 0`).
+  * Branqúias siempre rosas 0xff6fa8/0xff8fbd (antes mainc en alternativos).
+  El hocico sigue en `soft` (crema/palido en las capturas ✓) y el cinturon
+  negro con hebilla en main (de B38) calza con todos.
+- Los estampados impresos del original (sprinkles de Dona, llamas de
+  Flamas, estrellas de Medianoche, patrones de Talavera) no se replican:
+  son texturas; quedan los colores planos por pieza, que es lo que el
+  modelo lowpoly del puerto puede expresar.
+- `fighter.c.b43bak` / `main.c.b43bak` = respaldos pre-B44. dump_render
+  acepta skin por argv[4]. Verificado: Rayo/Dona/Cempasúchil/Panteón por
+  dump_render + test_host 13/13 + KOS. Pendiente: captura del usuario.
+
+## BUILD 45 — Correccion Nopalon: Original (rediseño) vs Rayo (base)
+Aclaracion del usuario: la PRIMERA captura Nopalon es su traje principal
+(rediseño); las demas son alternativos, y el Rayo es el diseño base que
+ya teniamos en B43/B44. Se corrige la lectura anterior de B43:
+- ORIGINAL (skin 0): cabeza/palas verdes con tunas rosas, TORSO Y BRAZOS
+  CAFES descubiertos 0xb26a35, guantes/calzas/botas verdes (PALS[1].deep
+  -> 0x1e7a3c verde oscuro), cinturon negro con hebilla verde y centro
+  blanco. (Antes B43 lo dejaba todo verde = eso era el Rayo.)
+- RAYO (skin 1): traje verde completo (skin=main 0x1fc26a), botas y pala
+  central moradas (deep 0x43163c), hebilla blanca con centro verde.
+- La geometria del rediseño (palas+tunas, bigote, cejas, franjas blancas,
+  cinturon) ahora aplica a TODOS los trajes del Nopalon, teñida por la
+  paleta de cada skin: `P.skin = P.main` tambien para idx 1 (excepto
+  Sarape, torso tan descubierto 0xc98f5f), guantes en main para k==1,
+  franjas/cinturon para k==1, base del ojo en main y es=1.2 para k==1.
+  El caso 1 de build_head ya no distingue trajes (sin rama else).
+- Verificado con dump_render: skins 0/1/3/10 del Nopalon + test_host 13/13.
+  Pendiente: captura del usuario en Flycast.
+
+## BUILD 46 — Trajes de la Catrina fieles (mismo criterio que Ajolote/Nopalon)
+Capturas del vestidor ORIGINAL (Trajes de Catrina): Rayo, Dona, Sarape,
+Panteon Real, Talavera, Medianoche, Flamas, Alebrije y Cempasuchil.
+- La calavera completa (mascara, cuencas negras con bolita blanca, flores
+  alrededor de los ojos, corona floral, hojas verdes, cavidad nasal y
+  sonrisa) ahora aplica a TODOS los trajes de la Catrina; la mascara es
+  blanca en el Original y en el `soft` de la skin en los alternativos
+  (menta en Rayo, crema en Dona, dorada en Cempasuchil/Panteon).
+- Capa rosa y costillas en todos los trajes (k==3); color de costilla:
+  cobalt en Talavera (deep), dorado en Panteon (soft), blanco en el resto.
+- `P.skin = P.main` tambien para idx 3 (excepto Sarape): torso/brazos
+  del color del traje; Sarape con torso tan 0xc98f5f descubierto.
+  Guantes en main (k==3) y franjas blancas de botas en todos los trajes.
+  El cinturon de esferas soft/deep ya calza con cada paleta (rayado).
+- Verificado con dump_render: Catrina skins 0/1/3/10 + test_host 13/13.
+  Pendiente: captura del usuario en Flycast.
+- Patron ya aplicado a Ajolote (B44), Nopalon (B45) y Catrina (B46).
+  Restan Tlacuache, Jaguar y Tecolote con sus trajes si el usuario
+  manda capturas.
+
+## BUILD 47 — Trajes del Jaguar fieles
+Mismo patron que Ajolote/Nopalon/Catrina, con las capturas de sus 9 skins:
+- El diseño del Original (manchas, flama en la frente, orejas, ojos verdes,
+  hocico claro, nariz negra, colmillos/lengua) aplica a TODOS los trajes;
+  se borro el pico dorado/capucha de bolitas de los alternativos.
+  Manchas en `deep` de la skin (moradas en Rayo, cobalt en Talavera,
+  rosas en Panteon, teal en Alebrije); en Medianoche van en `soft`
+  (doradas, como las estrellas de la captura). Cejas siempre oscuras.
+  Hocico en `soft` salvo Original/Flamas (crema fijo).
+- `P.skin = P.main` tambien para idx 4 (excepto Sarape: torso tan
+  0xd9a06a). Guantes en main (k==4). Calzas cafes solo en el Original
+  (`pantsc` ya lo hacia); en los demas trajes van en main.
+- Cinturon en todos los trajes del Jaguar: cafe con hebilla dorada en el
+  Original; en los demas, banda en `deep` y hebilla en `soft` (roja en
+  Flamas, donde soft no se remapea por full=0), centro en main.
+- Ojos verdes y base en main para todo el Jaguar (sin parche palido).
+- Verificado con dump_render: Jaguar skins 0/1/3/10 + test_host 13/13.
+  Pendiente: captura del usuario en Flycast.
+- Patron aplicado a Ajolote (B44), Nopalon (B45), Catrina (B46) y Jaguar
+  (B47). Restan Tlacuache y Tecolote con sus trajes.
+
+## BUILD 48 — Trajes del Tlacuache fieles
+Mismo patron que Ajolote/Nopalon/Catrina/Jaguar, con las capturas de sus 9 skins:
+- El diseño del Original (cara blanca con antifaz negro, ojos grandes,
+  orejas negras con interior rosado, nariz rosa, bigotes, sonrisa con
+  dientes, mechoncito y cola rosada) aplica a TODOS los trajes; se
+  borraron los cuernos espiral y los flecos de pecho de los alternativos.
+  La cara/hocico van en blanco en el Original y en el `soft` de la skin
+  en los demas (menta en Rayo, crema en Dona, dorada en Cempasuchil/
+  Medianoche/Panteon; crema fijo en Flamas, cuyo soft no se remapea).
+- `P.skin = P.main` tambien para idx 5 (excepto Sarape: pelaje gris
+  0xb9bdc7 y guantes dorados 0xf0a71c). Guantes en main (k==5) con
+  pectoral grande como el Original; calzas y botas ya iban por paleta.
+- Cinturon en todos los trajes del Tlacuache: banda en `deep`; hebilla
+  blanca en el Original, dorada en Sarape/Panteon/Medianoche (`soft`),
+  centro en main (rosa en Panteon).
+- Verificado con dump_render: Tlacuache skins 0/1/3/10 + test_host 13/13.
+  Pendiente: captura del usuario en Flycast.
+- Patron aplicado a Ajolote (B44), Nopalon (B45), Catrina (B46), Jaguar
+  (B47) y Tlacuache (B48). Resta solo el Tecolote con sus trajes.
+
+## BUILD 49 — Trajes del Tecolote fieles (cierra el roster)
+Mismo patron que los demas, con las capturas de sus 9 skins:
+- El diseño del Original (disco facial claro, penachos puntiagudos con
+  interior claro, cejas fieras, pico naranja y ojos dorados enormes)
+  aplica a TODOS los trajes; se borraron el hocico oscuro y el abanico
+  turquesa de los alternativos. Disco e interior de penacho en el
+  `soft` de la skin (dorados en Medianoche/Panteon/Cempasuchil).
+  Cejas en `deep` de la skin: rosas en Panteon, teal en Alebrije/
+  Cempasuchil, rojas en Flamas, azul en Talavera (navy fijo en el
+  Original). Pico naranja fijo en todos.
+- `P.skin = P.main` tambien para idx 2 (excepto Sarape: pecho tan
+  0xd9b48f). Guantes en main (k==2) con pectoral grande; las plumas
+  de ala del brazo (k==2) ya iban en todos los trajes.
+- Cinturon en todos los trajes del Tecolote: banda en `deep` (navy
+  fijo en el Original), hebilla clara en el Original, dorada en
+  Sarape y en `soft` en el resto; centro en main (rosa/rojo en
+  Panteon/Flamas).
+- Verificado con dump_render: Tecolote skins 0/1/3/10 + test_host 13/13.
+  Pendiente: captura del usuario en Flycast.
+- Con esto, los 6 luchadores tienen sus 11 trajes fieles a capturas:
+  Ajolote (B44), Nopalon (B45), Catrina (B46), Jaguar (B47), Tlacuache
+  (B48) y Tecolote (B49).
+
+## BUILD 50 — Espectadores planos + camara fija (inicio de mejoras de mapas)
+- Espectadores en `arena.c`: persona plana gris repetida, sin detalles
+  (cuerpo + barra de brazos + cabeza, cajas delgadas de 0.07-0.08 de
+  grosor), en 2 tonos de gris alternados. 24 en total (13 + 11) en dos
+  filas en arco detras del ring (radios 12.7 y 14.9, segunda fila
+  elevada 0.75) mirando al centro; nada entre la camara y el ring.
+  A_NODE_COUNT 96->128 y A_PART_COUNT 96->192 para alojarlos.
+- Camara de juego FIJA al frente (yaw 0.7): se quito la rotacion
+  automatica y el zoom con D-pad arriba/abajo; el foco solo sigue
+  suave al grupo (factor 0.45). Radio 13.5 (16 con 3 jugadores),
+  altura 0.78*radio y fovy 48 para encuadrar toda la arena.
+- Controles humanos ahora relativos a la pantalla: arriba = alejarse
+  de la camara, derecha = derecha de la pantalla (rotacion por el
+  yaw fijo). La IA sigue en coordenadas de mundo.
+- Fix de paso: `arena_update` reponia las cuerdas en partes[7..] pero
+  desde que existen los totems las cuerdas empiezan en la parte 19;
+  corregido (los totems ya no se movian con las cuerdas y los ultimos
+  segmentos si se actualizan).
+- Verificado con dump_render (frente/cenital con espectadores tras las
+  cuerdas) + test_host 13/13. Pendiente: captura del usuario en
+  Flycast para validar encuadre de la camara fija.
+
+## BUILD 51 — Segundo mapa: LA LUNA (azar al empezar la partida)
+- `start_game` elige mapa con `rand() & 1`: 0 = arena de lucha,
+  1 = luna. Al salir al lobby se restaura el mapa de lucha.
+- Luna en `arena.c` (`arena_set_map`, toggle por escala de nodo de
+  los rangos tote0/sp0/alm0/moon0..1; ambos entornos conviven):
+  - Superficie: disco blanco lavanda (r18) a y=-1.42 bajo el ring.
+  - 10 crateres: discos redondos mas oscuros que el fondo (borde
+    0xc3c8e2 + centro 0xa9aed0) a y=-1.38, radios 1.5-3.0.
+  - Bandera de Mexico visible desde la camara fija: palo de 5.0 en
+    (4.2,-1.4,-10.8) mirando a la camara (yaw 0.7), franjas verticales
+    verde/blanco/rojo de 0.62x1.05 y escudo (cajita cafe) en el centro.
+  - Espectadores ALIEN: misma persona plana + 2 antenitas con bola
+    (stem conico inclinado + esferita), en grises lavanda palidos,
+    sobre la superficie lunar. En la luna se ocultan los totems y
+    los espectadores de tierra.
+- Baldosas (`tiles_set_moon`): en la luna faltan 3 losas permanentes
+  (axial (-1,-3), (2,1), (0,4)): sin top, sin base, sin piso y sin
+  regenerar entre rondas. Al volver a lucha se restauran todas.
+- Cielo modo 3 en render.c: gradiente blanco lavanda (sin el
+  atardecer naranja). La mecanica "sin gravedad" de la captura NO se
+  implemento (solo lo pedido: fondo, crateres, bandera, aliens y
+  huecos).
+- `tiles` paso a global en main.c (start_game la necesita para
+  elegir el mapa). A_NODE_COUNT 160, A_PART_COUNT 384.
+- Verificado con dump_render MOON=1 (frente: bandera y aliens;
+  cenital: hueco de baldosa) + test_host 13/13 + KOS. El test host
+  NO compila main.c: la eleccion al azar se valida en Flycast
+  (jugar varias partidas seguidas y ver que alterna los mapas).
+
+## BUILD 52 — Tercer mapa: TRAJINERIA (agua texturizada animada)
+Ahora el azar elige entre 3 mapas (lucha/luna/trajinera).
+- AGUA CON TEXTURA (primera textura del port): el GIF (400x300, 59f a
+  30 ms) se redujo a 20 fotogramas de 128x128 RGB565 lineal
+  (`src/water_data.c`, generado con PIL, -calidad a proposito-). En
+  `r_init` se copian a VRAM (`pvr_txr_load`) y se compila un header
+  PVR por fotograma (no-twiddled, bilinear, UV espejado). `r_draw_water(t)`
+  dibuja una rejilla 8x8 a y=-1.4 (UV cada 6 unidades, tile sin
+  costuras por el espejo) y avanza el fotograma a ~11 fps. Se llama
+  desde main solo en partida con cur_map==2, tras el cielo (lista OP).
+- Trajineras (`arena.c`, rango tj0..tj1, solo mapa 2): 5 barcos en
+  arco alrededor del ring (casco de color + deck crema + techo con
+  4 postes) con 3 personitas grises normales a bordo de cada uno
+  (mallas de la persona plana de tierra). Los arcos de espectadores
+  de tierra/luna y los totems se ocultan en este mapa.
+- Arboles EN el agua: figura 2D plana (tronco + 4 pisos de caja
+  delgada verde) con yaw fijo 0.7 = siempre de cara a la camara fija;
+  7 arboles en el agua a radios 12-14.5.
+- Baldosas (`tiles_set_map` reemplaza a tiles_set_moon): en la
+  trajinera faltan 15 losas en 3 triangulos (oeste axial (-2..-4,0..1),
+  este (1..3,-1..-2) y sur (-1..1,3..4)) permanentes. La luna conserva
+  sus 3 huecos simples (mapa 1).
+- Cielo modo 4: gradiente teal. A_NODE_COUNT 192, A_PART_COUNT 512.
+  OBJ: src/water_data.o nuevo en el Makefile.
+- OJO comando test_host/dump_render: ahora hay que compilar tambien
+  `src/water_data.c` (render.c referencia water_frames fuerte).
+- Verificado con dump_render TRAJI=1 (el rasterizador de host ahora
+  muestra la textura con espejo: agua, huecos triangulares, barco con
+  personitas, arbol) + test_host 13/13 + KOS. PENDIENTE Flycast:
+  validar la textura en hardware (headers PVR), que el agua se
+  anime y que el azar rote los 3 mapas.
+
+## BUILD 53 — Cuarto mapa: LA AZOTEA (azar entre 4 mapas)
+- `cur_map = rand() % 4`: 0 lucha, 1 luna, 2 trajinera, 3 azotea.
+- Edificios (`arena.c`, rango az0..az1, solo mapa 3): 11 edificios en
+  arco detras/lateral (azimut 105..335 grados, radios 15-19, sin el
+  sector de la camara), cajas de colores con losa de techo terracota
+  y 6 ventanas en la cara al centro (crema encendida / oscura).
+  Alturas de techo entre y=0 y y=2.8 sobre una calle oscura a y=-7
+  (disco 0x241636 r24).
+- Props de techo por edificio (ciclo de 4): antena de TV plana
+  (mastil + 3 barras, como los arboles de la trajinera), tendero
+  (2 postes + cuerda + 4 planos de ropa de colores inclinados),
+  tinaco (cilindro oscuro con tapa sobre base gris) o vacio.
+- Personitas: 2 sobre cada azotea cercana (radio <=16.5, 10 en total,
+  mallas de la persona plana) + 6 en la calle entre edificios.
+- La arena va COMPLETA en este mapa (sin baldosas faltantes).
+  Cielo modo 5: atardecer violeta. A_NODE_COUNT 224, A_PART_COUNT 768.
+- Verificado con dump_render AZOTEA=1 (edificios, tendero, antena,
+  tinaco visibles; cenital sin huecos) + test_host 13/13 + KOS.
+  Pendiente Flycast: que rote entre los 4 mapas y encuadre.
+
+## BUILD 54 — Quinto mapa: DIA DE MUERTOS + esqueleto jugable
+Azar entre 5 mapas. Entorno (`arena.c`, rango dm0..dm1):
+- Disco de suelo oscuro 0x1d1033 (r24) a y=-1.42 con 14 petalos
+  naranjas elipticos (discos escalados) repartidos.
+- 6 pinos planos (misma tecnica 2D que trajineria/azotea), 8 lapidas
+  grises con tope redondeado, 3 sartas de papel picado (2 mastiles +
+  8 rectangulos de colores), 4 ramos de cempasuchil (tallo verde +
+  esferas naranja/amarilla) y 12 personitas grises con tint naranja
+  (cantidad reducida como pidio el usuario).
+- Arena: baldosas OSCURAS (top 0x241236) con borde NARANJA (base
+  0xe07820 escalada 1.0152 bajo el top; mesh_top[4]/[5] nuevos) y
+  6 huecos permanentes en los bordes (axial (5,-2),(4,-4),(-5,2),
+  (-4,3),(0,5),(1,4)). Cielo modo 6: noche violeta.
+ESQUELETO (`skel_update` en main.c, solo mapa 4):
+- A los 10 s de empezar la partida emerge una lapida en una baldosa
+  cercana al centro (4 puntos posibles al azar); el esqueleto es la
+  malla calavera de la Catrina parada junto a ella.
+- Mira siempre al luchador mas cercano; cada 2.2 s, si hay alguien a
+  menos de ~2.3 uds, da un golpe que manda volando (vx/vz 8.5, vy 5.5,
+  knock .5, stun .35, splat blanco) — empuja hacia la caida.
+- Si un luchador lo toca a velocidad (dash/plancha o rapidez >4.5)
+  el esqueleto SE TUMBA 4 s (acostado, la lapida se hunde) y vuelve
+  a emerger a los 9-13 s en otro punto. Sin recompensa de puntos.
+A_NODE_COUNT 256, A_PART_COUNT 896.
+Verificado: dump_render MUERTOS=1 (entorno y baldosas oscuras/naranjas
+con huecos de borde) + test_host 13/13. El test host NO compila
+main.c: el comportamento del esqueleto (emerger/golpear/tumbarse)
+solo se valida en Flycast.
+
+## BUILD 55 — Sexto mapa: VOLCAN (lava + meteoros)
+Azar entre 6 mapas.
+LAVA (`render.c`): los 20 fotogramas del agua convertidos a GRIS en
+r_init (luminancia 299/587/114, contraste estirado (lum-45)*255/130,
++655 KB de VRAM) y teñidos naranja por vertice (0xffffa030) en un
+plano comun `draw_tex_plane(hdr, frame, argb)` (el agua usa el mismo
+plano con tint blanco). Animacion LENTA: ~4 fps (la trajineria va a
+~11). El rasterizador host emula gris->tint cuando el vertice no es
+blanco. Cielo modo 7: humo oscuro -> resplandor rojo/naranja.
+Entorno (`arena.c`, rango lv0..lv1): disco de costra oscura bajo la
+lava, 16 picos filosos (mesh_taper de 6 lados inclinados, 1.8-4.7 de
+alto), 8 rocas semisumergidas y 3 conos volcanicos lejanos al fondo.
+Arena: crater central (7 baldosas: centro + anillo) por donde se ve la
+lava hirviendo; anillo exterior basalto rojo (mesh_top[6] 0x57182b).
+Spawns a dist 4.6-6.2: ninguno cae en el hueco.
+ROCAS FLOTANTES (`lava_update` en main.c): 6 rocas oscuras sobre la
+lava avanzando hacia la camara (eje yaw 0.7) a 1.5-2.3 uds/s con
+balanceo; al pasar la camara desaparecen y reaparecen atras con otro
+offset lateral (|offset| 4.5-11.5, nunca cruzan el ring).
+METEOROS (`lava_update`): cada 4-8 s (el primero a los 6 s) elige un
+punto cerca de un luchador vivo (radio <=6, nunca a <3 del centro):
+aviso = disco rojo pulsante (r~2) en el suelo 1.5 s con tick; luego
+el meteoro cae en 0.38 s acelerando en diagonal y explota: a quien
+este a <2.1 uds lo manda volando (vx/vz 11, vy 8, knock .6, stun .4,
+credito lastHit=-1) con splat naranja y boom. Sin dano a losas.
+A_NODE_COUNT 288, A_PART_COUNT 960. Verificado: dump_render LAVA=1
+(lava naranja, crater central con lava, basalto exterior, picos) +
+test_host 13/13. Rocas/meteoros solo se validan en Flycast (el test
+host no compila main.c).
+
+## BUILD 56 — Septimo y ultimo mapa: NEVADO (simple)
+Azar entre 7 mapas. Sin peligros, sin huecos: mapa simple como pidio
+el usuario.
+Terreno uniforme en 4 niveles de nieve escalonados (discos r24/19/
+15.5/12.5 a y=-1.48/-1.24/-1.0/-0.8, colores de mas azul a casi blanco
+para que se note el escalon) + 10 dunas elipticas a la altura de su
+nivel. Cada prop se apoya en la altura de su nivel segun el radio.
+PINOS (rango sn0..sn1 en arena.c): 7 pinos ALTOS planos (yaw fijo
+0.7, la estrategia de siempre) de ~3-4 uds: tronco + 4 pisos verdes
+decrecientes + polvo de nieve (franjas blancas sobre 2 pisos) +
+capita blanca en la punta. PERSONITAS: 16 planas grises con tint
+celeste en 2 filas en arco abajo (r=11.8 y 14.2).
+Arena completa con baldosas nevadas (mesh_top[7] 0xe6f3fb en rings
+0-3, blanco en 4-5, sin puntos amarillos). Cielo modo 8: dia
+invernal palido (azul -> blanco).
+A_NODE_COUNT 320, A_PART_COUNT 1088. Verificado: dump_render
+NIEVE=1 (pinos con nieve, niveles, personitas, arena blanca) +
+test_host 13/13. Roster de mapas cerrado en 7: lucha, luna,
+trajinera, azotea, dia de muertos, volcan, nevado.
+
+## BUILD 57 — Fix luchador fantasma en partida + particulas de meteoro
+- BUG: el preview del vestidor (`pv`) se dibujaba en M_GAME por un
+  `else` generico del bloque de dibujo de menus (su estado quedaba
+  congelado en el centro de la arena, parado sobre el disco rojo, en
+  todos los mapas; y pisaba el contador `caras` con `=` en vez de
+  `+=`). Fix: dibujarlo solo con `else if (mode == M_CHARSEL)` y
+  acumular con `+=`. El test host no compila main.c: validar en
+  Flycast que en partida solo esten los luchadores de verdad.
+- Meteoro del volcan: al impactar suma `fx_burst(FX_BOOM, 26)` —
+  chispas radiales naranja/rojas/crema — al splat que ya habia.
+
+## BUILD 58 — Sombras planas + optimizacion global del renderer
+SOMBRAS (`draw_shadow` en main.c): copia del modelo del jugador con
+la raiz aplastada en Y (x0.03, x/z x1.05), tint negro total, fijo a
+y=0.05 sobre las baldosas siguiendo x/z del luchador (si salta, la
+sombra queda en el suelo y cambia con la pose). Se dibuja para cada
+jugador vivo en partida (no eliminados, no fuera) y para el
+esqueleto activo del mapa muertos. Copia nodos+partes del Fighter
+cada frame (19 nodos / <=120 partes) y tiñe shp[] de negro.
+OPTIMIZACION de `r_draw_parts` (el costo grande estaba ahi):
+1. Nodos con escala 0 (decoracion de los otros 6 mapas, ~700 partes)
+   se saltan sin matrices ni transforms (antes se transformaba todo
+   y se descartaba recien en el backface).
+2. Culling por esfera contra frustum para TODAS las partes (antes
+   solo mallas >24 verts: ninguna caja de 24 verts entraba).
+3. Un solo transform por vertice (al clip): se eliminan los verts
+   al mundo. La luz usa la normal local de la cara precalculada en
+   `mesh_bound` (campo nuevo nx/ny/nz en MFace) rotada por la 3x3
+   de la parte; el backface usa el signo del area en clip
+   (determinante homogeneo, sin divisiones ni crosses).
+4. fx_draw reusa la distancia al cuadrado del culling (1 sqrt menos
+   por particula).
+Verificado: previews host identicas al renderer anterior (MUERTOS
+frente/tresquartos) + preview SOMBRA=1 con la silueta del Tecolote
+en el suelo + test_host 13/13. El FPS real (objetivo 30-40 desde
+12-21) solo se puede medir en Flycast: mirar el contador cpu:ms y
+caras: del HUD (caras ahora es el total real tras el fix de B57).
+
+## BUILD 59 — Fix parpadeo + pausa universal + desempate total
+PARPADEO DE CARAS (regresion de B58): el culling por esfera en clip
+usaba el radio LOCAL de la malla sin escalar por el mundo ->
+partes grandes/cercanas (vestidor en primer plano) mal cortadas en
+los bordes, prendian/apagaban al moverse. Fix: culling contra los
+4 planos laterales del frustum en mundo (Gribb-Hartmann, calculados
+en r_set_camera) con radio escalado por la norma de Frobenius de la
+3x3 del mundo (conservador). De paso la luz usa la matriz de
+cofactores de la parte (normales correctas con squash/escala no
+uniforme) en vez de mat4_dir directo.
+PAUSA UNIVERSAL: START en partida (todos los modos, cualquier
+jugador conectado) abre el menu PAUSA con REANUDAR / SALIR DE LA
+LUCHA (D-pad elige, A confirma, B/START reanuda). Reemplaza la
+pausa solo-infinito de B34 (`paused_inf` -> `paused`/`pause_sel`);
+la escena se congela via la misma via `frozen` (sim/rondas/relojes)
+y el menu se dibuja sobre la escena. SALIR vuelve al lobby ya.
+Ojo: en INFINITO salir ya no corona al lider (antes "Terminar
+lucha" lo hacia); es el comportamiento pedido (reanudar/salir).
+DESEMPATE TOTAL: si todos pierden a la vez el juego elige uno de
+los eliminados al azar. RONDAS: el chequeo `ec == nply-1` nunca
+cerraba la ronda si caian todos (softlock) -> nuevo caso
+`ec == nply` con ganador de ronda al azar (suma su ronda). VIDAS:
+el ganador ya no se decide en on_fall al instante (el ultimo en
+procesar podia cortarse como "superviviente" aunque tambien
+cayera); se resuelve tras todas las caidas del frame: 1 vivo ->
+ese; 0 vivos -> al azar entre elim/ko. TIEMPO ya tenia punto de
+oro y CINTURON termina por reloj del portador, sin cambio.
+Verificado: previews host (MUERTOS Tecolote, LAVA Tlacuache skin3)
+identicas sin cortes + test_host 13/13 + KOS OK. Pausa/parpadeo/
+desempate se validan en Flycast (el test host no compila main.c).
+Nota: el usuario reporto en B58 Flycast a 59-60 FPS (cpu 12-16ms
+en vestidor) — la optimizacion supero el objetivo 30-40.
+
+## BUILD 60 — Brisa en la azotea + hielo que se rompe en el nevado
+AZOTEA (mapa 3, `azotea_update` en main.c): cada 8-13 s (la primera
+a los 7 s) viene una rafaga en direccion al azar. Aviso 1.2 s con
+24 lineas de brisa (cajas finas celestes) cruzando la arena en esa
+direccion; despues 1.5 s de empuje real (aceleracion 9.5 uds/s^2
+sobre luchadores vivos no eliminados) con las lineas mas rapidas.
+Sirve para sacar a alguien por el borde hacia donde sopla (o para
+que te saquen a vos si no te anticipas al aviso).
+NEVADO (mapa 6, tiles.c): 6 baldosas de hielo celeste (axial
+(0,2),(-2,0),(2,-2),(4,1),(-1,-3),(1,4); ninguna es spawn). Al
+pisarlas (luchador grounded sobre ellas, tambien CPU) entran en
+temblor 0.55 s (estado T_LS existente, con sonido A_CRACK) y caen;
+al terminar de caer quedan como hueco permanente (hole=1): NO se
+regeneran entre rondas de la misma partida (tiles_reset respeta
+hole); una partida nueva (tiles_set_map) las restaura. Top propio
+mesh_top[8] 0x8fd4ee para reconocerlas. La ultima baldosa viva
+nunca se rompe (guarda tiles_left>1, como tiles_crack).
+Verificado: dump NIEVE=1 cenital (hielos celestes visibles) +
+test_host 13/13 + KOS OK. Viento y rotura solo se validan en
+Flycast (el test host no compila main.c; tiles_ice_touch si
+compila en host pero nadie la ejercita ahi).
+
+## BUILD 61 — El viento de la azotea ahora SI empuja
+Bug de B60: el empuje sumaba velocidad directa a vx/vz, pero el
+servo de control normal de la sim (accel 62 suelo/27 aire hacia la
+velocidad objetivo) la cancelaba en 1-2 pasos: en Flycast se veia
+la brisa pero no movia a nadie en el suelo.
+Fix: el viento vive en la sim como velocidad objetivo extra
+(sim_wind_vx/vz, sim.h/c): el servo apunta a input*6.7 + viento, y
+en knock/stun suma aceleracion 2.5*viento. main.c mantiene una
+RAMPA: en la rafaga el viento sube a 14 uds/s^2 hasta 9 uds/s
+(mas que correr en contra 6.7: hay que dashear o buscar refugio
+del lado de barlovento) y amaina a 18 uds/s al terminar (tambien
+en la calma). El aviso sigue siendo solo visual 1.2 s.
+Verificado: test_host 13/13 (con viento=0 la sim se comporta igual
+que siempre) + KOS OK. La sensacion del empuje se valida en Flycast.
+
+## BUILD 62 — Coziyote, Calariachi y golpe normal con X
+
+Roster 6 -> 8 luchadores (indices 6 y 7), ambos con los 11 trajes:
+- COZIYOTE ("La cola que nunca falla", grito iAUUU!): antifaz teal sobre
+  mascara naranja, orejas puntiagudas, hocico claro con colmillos, pecho
+  de pelaje tan, vendas crema, cinturon dorado grande y cola enorme que
+  se curva hacia arriba (punta crema; nodo tail, sigue el wag).
+- CALARIACHI ("La serenata mortal", grito iAYAYAY!): calavera con flores
+  de colores en las cuencas, ojos brillantes (purpura izq / verde der),
+  bigote y sonrisa dentada, sombrero enorme con ribete dorado y 14
+  pompones de colores, moño rojo, torso de hueso con costillas marcadas
+  y hombreras de chaqueta, botones dorados, cinturon con calavera y
+  bandas doradas en las botas.
+
+Golpe normal con X (todos los modos, tambien la CPU):
+- Sim: campos punchT/punchCd/punchDur/punchDone (sim.h); main.c los
+  dispara con el borde de X (0.50 s de recarga); ventana de impacto
+  25%-92% del golpe; al conectar usa sim_hit_hook (FX + credito de
+  ultimo golpe + robo del cinturon) y A_HIT.
+- Normales: puñetazo alterno con las manos (rot.x del brazo + antebrazo,
+  giro de torso), rango 1.45, potencia 8.0, recarga 0.50 s.
+- Coziyote: la COLA gira vuelta y media (nodo tail rot.y) azotando a
+  cualquier lado, rango 1.75, potencia 9.5, recarga 0.62 s.
+- Calariachi: GUITARRAZO. La guitarra vive en dos grupos de partes
+  (espalda en torso / mano en antebrazo derecho, gtr_vis en fighter.c)
+  y se alternan por escala: en la mano solo mientras punchT > 0;
+  en dash, salto, movimiento, menu y festejos va a la espalda.
+  Rango 1.85, potencia 11.5, recarga 0.68 s.
+
+Plomeria de roster: FIGHTER_*[8], PALS[8], fs[8], ch_step %8, CPU
+rand()%8, grid CHARSEL 2x4 (tarjetas h44 paso 48), F_PART_COUNT/
+F_MESH_COUNT 120 -> 160 (Calariachi ~120 partes). El bug de etiqueta
+SKIN "%d/9" quedo corregido a /11. Respaldo .b61bak de fighter.c/h,
+main.c, sim.h/c y dump_render.c (que gano vistas golpe/golpe_lat).
+Verificado host: renders frente/atras/lado/menu/golpe de idx 6, 7
+(mitad del golpe: guitarra en mano y cola girada visibles) +
+test_host 13/13 + KOS OK. md5 .gz b5884a35eade4a8527233c1f077b8836.
+Pendiente de validacion en Flycast: sensacion de los 3 golpes.
+
+## BUILD 63 — puños/cola/guitarra gigantes (estilo Mario 64) + más empuje
+
+Al extender el golpe X, el arma del luchador CRECE con la extensión
+(curva sin^2 = pop al final), escalando el nodo del antebrazo (puño o
+guitarra) o de la cola (Coziyote gira con la cola a ~2.2x):
+- Puño (antebrazo que pega, alterno): hasta 1.85x. La pose se bajó a
+  altura de pecho (pitch -1.35, antebrazo casi recto, menos giro de
+  torso) para que el puño crecido no tape la cara.
+- Guitarra (foreR): hasta 2.0x. Cola (nodo tail): hasta 2.2x.
+La escala se repone a 1 cada frame y en menu/party.
+Empuje mayor: puño pw 8->11 (vy 5.0, stun .28, knock .45), cola
+9.5->13 (vy 5.5, .34, .50), guitarra 11.5->15 (vy 6.5, .42, .58).
+Nota: el bump de HUD ahora cuenta solo 4 textos entrecomillados
+"BUILD 62" (el resto de las menciones eran comentarios).
+Verificado host: renders golpe de Ajolote/Jaguar (puño grande al
+pecho), Calariachi (guitarra 2x sobre la cabeza) y Coziyote (cola
+enorme girando) + test_host 13/13 + KOS OK.
+md5 .gz 9d7761811bebcbf98cc6b274f59683fc.

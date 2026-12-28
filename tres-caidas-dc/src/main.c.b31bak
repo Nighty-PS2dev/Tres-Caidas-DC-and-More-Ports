@@ -1,0 +1,758 @@
+/*
+ * Tres Caídas — Dreamcast
+ * FASE 5: DOS MODOS DE JUEGO con 3 luchadores en el ring.
+ *
+ *   VS AI — 1 humano + 2 CPU (persiguen al mas cercano: saltan, pegan
+ *           dash y se atacan entre ellos, port del io del original).
+ *   VS OP — hasta 3 humanos, cada uno con su mando (controles 1/2/3).
+ *
+ * Flujo: LOBBY (reclamar J1/J2/J3) -> CHARSEL (personaje/skin/festejo)
+ * -> MODOSEL (VS AI / VS OP) -> GAME -> LOBBY. Golpe entre luchadores:
+ * io() del bundle (stun .22 / inv .75). TRES CAIDAS = eliminacion;
+ * gana el ultimo en pie.
+ */
+#include <kos.h>
+#include <dc/pvr.h>
+#include <dc/video.h>
+#include <dc/maple.h>
+#include <dc/maple/controller.h>
+#include <arch/timer.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "render.h"
+#include "fighter.h"
+#include "arena.h"
+#include "tiles.h"
+#include "font.h"
+#include "sim.h"
+#include "audio.h"
+#include "fx.h"
+#include "ui.h"
+
+static pvr_init_params_t pvr_params = {
+    /* OJO: la API solo acepta 0/8/16/32 (assert en pvr_buffers.c). El
+       margen de OPB se pide en el penultimo parametro (8: F3+ trae
+       ~5k tris con 3 luchadores y el overflow daba streaks). */
+    { PVR_BINSIZE_32, PVR_BINSIZE_0, PVR_BINSIZE_32, PVR_BINSIZE_0, PVR_BINSIZE_32 },
+    1024 * 1024, 0, 0, 0, 8, 0
+};
+
+static Arena arena;   /* global: el hook de cuerdas lo necesita */
+
+static void rope_hook(int u, float x, float z, float nx, float nz, float power) {
+    arena_rope_impact(&arena, u, x, z, nx, nz, power);
+    audio_sfx(A_ROPE, 0, 0);
+}
+
+/* ---- estado F4/F5 ---- */
+enum { M_LOBBY = 0, M_CHARSEL, M_MODESEL, M_GAME };
+
+typedef struct {
+    int claimed;        /* mando que reclama el slot (-1 = libre) */
+    int ch, skin, fest;
+} Slot;
+static Slot slots[3] = { { -1, 0, 0, 0 }, { -1, 1, 0, 0 }, { -1, 4, 0, 0 } };
+
+typedef struct {
+    int connected;
+    uint32_t prev;
+    int cur;
+} Ctrl;
+static Ctrl ctrls[3];
+
+static int mode = M_LOBBY;
+static int editor_ctrl = -1;
+static int starter_ctrl = -1, starter_slot = -1;
+static int mode_vs_ai = 1;
+
+/* jugadores de la ronda (F5) */
+typedef struct {
+    Sim sim;
+    Fighter *f;
+    int slot, ctrl;     /* ctrl = -1 para CPU */
+    int ch, elim;
+    float aiT;
+    int stretch;        /* dash en curso (gelatina) */
+    int ko;             /* KO vertical en curso */
+    float ko_t;
+} Ply;
+static Ply plys[3];
+
+/* impacto de embestida: salpicadura del color del agresor + gelatina
+   (la victima se aplasta, el agresor rebota estirado) */
+static void hit_hook(int atk_i, int vic_i, float power) {
+    audio_sfx(A_HIT, vic_i, 0.9f);
+    Sim *vs = &plys[vic_i].sim;
+    Sim *as = &plys[atk_i].sim;
+    float dx = vs->x - as->x, dz = vs->z - as->z;
+    float d = sqrtf(dx * dx + dz * dz) + 1e-5f;
+    uint32_t col = FIGHTER_MAIN[plys[atk_i].ch];
+    fx_splat(vs->x, vs->y + 1.0f, vs->z, dx / d, dz / d, col,
+             power, (int)(vs->x * 91 + vs->z * 57 + power * 13));
+    fighter_poke(plys[vic_i].f, -4.5f - power * 2.0f);   /* aplastar */
+    fighter_poke(plys[atk_i].f, 2.5f);                   /* estirar */
+}
+static int nply = 0;
+static int winner = -1;   /* indice de plys que gana; -2 empate total */
+
+/* los 6 luchadores preconstruidos (skin original); los slots CPU pueden
+   reconstruir el suyo con la skin elegida/aleatoria */
+static Fighter fs[6];
+static Fighter pv;
+
+/* acumulador de fisica y banner de fin de ronda (start_game los reinicia) */
+static float acc = 0.0f;
+static float banner_t = 0.0f;
+
+static int slot_of(int c) {
+    for (int i = 0; i < 3; i++)
+        if (slots[i].claimed == c) return i;
+    return -1;
+}
+
+static int ch_taken_by_other(int ch, int myslot) {
+    for (int i = 0; i < 3; i++)
+        if (i != myslot && slots[i].claimed >= 0 && slots[i].ch == ch) return 1;
+    return 0;
+}
+
+static int ch_step(int ch, int dir, int myslot) {
+    for (int k = 0; k < 6; k++) {
+        ch = (ch + dir + 6) % 6;
+        if (!ch_taken_by_other(ch, myslot)) return ch;
+    }
+    return ch;
+}
+
+/* IA de los 2 CPU: persigue al rival vivo mas cercano; salta y pega
+   dash con probabilidades por segundo; no actua mientras cae. */
+static void ai_input(Ply *P, float dt, float *ix, float *iz, int *jump, int *dash) {
+    Sim *S = &P->sim;
+    *ix = *iz = 0; *jump = *dash = 0;
+    if (S->out || S->stun > 0) return;
+
+    /* objetivo: rival vivo mas cercano */
+    int tgt = -1;
+    float bd = 1e9f;
+    for (int i = 0; i < nply; i++) {
+        if (&plys[i] == P || plys[i].elim || plys[i].sim.out) continue;
+        float dx = plys[i].sim.x - S->x, dz = plys[i].sim.z - S->z;
+        float d = dx * dx + dz * dz;
+        if (d < bd) { bd = d; tgt = i; }
+    }
+    if (tgt < 0) return;
+    float dx = plys[tgt].sim.x - S->x, dz = plys[tgt].sim.z - S->z;
+    float dist = sqrtf(dx * dx + dz * dz);
+    if (dist < 1e-3f) dist = 1e-3f;
+    float nx = dx / dist, nz = dz / dist;
+
+    /* ruido de rumbo (que no sea un misil perfecto) */
+    float wob = ((rand() % 1000) / 1000.0f - 0.5f) * 1.1f;
+    float c = cosf(wob), s2 = sinf(wob);
+    float mx = nx * c - nz * s2, mz = nx * s2 + nz * c;
+
+    *ix = mx; *iz = mz;
+    if (dist < 3.6f && S->dashCd <= 0 && (rand() % 1000) < 1400.0f * dt)
+        *dash = 1;
+    if ((rand() % 1000) < 900.0f * dt)
+        *jump = 1;
+}
+
+/* armar la ronda segun el modo elegido */
+static int ch_dup(int ch, int upto) {
+    for (int q = 0; q < upto; q++)
+        if (plys[q].ch == ch) return 1;
+    return 0;
+}
+
+static void start_game(int vs_ai) {
+    static const float SPAWN[3][2] = { { -3.464f, 3.0f }, { 5.196f, 0 }, { -1.732f, 6.0f } };
+    nply = 0;
+    winner = -1;
+    banner_t = 0;
+    acc = 0.0f;
+    if (vs_ai) {
+        /* humano = starter primero; los otros 2 slots son CPU (con el
+           personaje/skin de su slot si estaban reclamados; si no, uno
+           aleatorio libre) */
+        int order[3];
+        int no = 0;
+        order[no++] = starter_slot;
+        for (int s = 0; s < 3; s++)
+            if (s != starter_slot) order[no++] = s;
+        for (int k = 0; k < no; k++) {
+            int s = order[k];
+            Ply *P = &plys[nply++];
+            memset(P, 0, sizeof(Ply));
+            P->slot = s;
+            P->ch = slots[s].ch;
+            if (s == starter_slot) {
+                P->ctrl = starter_ctrl;
+            } else {
+                P->ctrl = -1;
+                if (slots[s].claimed < 0) {
+                    int ok = 0;
+                    for (int tries = 0; tries < 12 && !ok; tries++) {
+                        P->ch = rand() % 6;
+                        ok = !ch_dup(P->ch, nply - 1) && P->ch != slots[starter_slot].ch;
+                    }
+                    if (!ok) {
+                        for (P->ch = 0; P->ch < 6; P->ch++)
+                            if (!ch_dup(P->ch, nply - 1) && P->ch != slots[starter_slot].ch)
+                                break;
+                    }
+                    slots[s].ch = P->ch;
+                    slots[s].skin = rand() % 9;
+                    fighter_build_ext(&fs[P->ch], P->ch, slots[s].skin);
+                }
+            }
+            P->f = &fs[P->ch];
+            sim_reset(&P->sim, SPAWN[nply - 1][0], SPAWN[nply - 1][1]);
+            P->sim.i = nply - 1;
+        }
+    } else {
+        for (int s = 0; s < 3; s++) {
+            if (slots[s].claimed < 0) continue;
+            Ply *P = &plys[nply++];
+            memset(P, 0, sizeof(Ply));
+            P->slot = s;
+            P->ch = slots[s].ch;
+            P->ctrl = slots[s].claimed;
+            P->f = &fs[P->ch];
+            sim_reset(&P->sim, SPAWN[nply - 1][0], SPAWN[nply - 1][1]);
+            P->sim.i = nply - 1;
+        }
+    }
+    mode = M_GAME;
+    audio_sfx(A_BELL, 0, 0);
+}
+
+int main(int argc, char **argv) {
+    (void)argc; (void)argv;
+
+    maple_device_t *cont;
+    cont_state_t *st;
+    int finished = 0;
+    uint64_t last_ms = timer_ms_gettime64();
+    uint64_t fps_t0 = last_ms;
+    int fps_frames = 0, fps_show = 0;
+    char line[112];
+    uint32_t prev_btn[3] = { 0, 0, 0 };
+
+    vid_set_mode(DM_640x480, PM_RGB565);
+    pvr_init(&pvr_params);
+    pvr_set_bg_color(0.114f, 0.043f, 0.122f);
+    r_init();
+    font_init();
+    audio_init();
+    fx_init();
+    ui_init();
+    audio_music(1, 98.0f);          /* el tema del juego (QE del original) */
+    sim_hit_hook = hit_hook;
+
+    arena_build(&arena);
+    sim_rope_hook = rope_hook;
+
+    Tiles tiles;
+    tiles_build(&tiles);
+
+    for (int i = 0; i < 6; i++)
+        fighter_build(&fs[i], i);
+
+    int pv_ch = -1, pv_skin = -1;
+
+    float cam_yaw = 0.7f, cam_radius = 11.5f;
+    V3 cam_look = v3(0, 0.75f, 0);
+
+    const float FIXED_DT = 1.0f / 60.0f;
+    int caras = 0;
+    int cpu_ms = 0;
+    float myaw = 0;
+
+    while (!finished) {
+        audio_frame();
+        uint64_t now = timer_ms_gettime64();
+        float frame_dt = (now - last_ms) / 1000.0f;
+        last_ms = now;
+        if (frame_dt > 0.1f) frame_dt = 0.1f;
+        if (frame_dt <= 0.0f) frame_dt = FIXED_DT;
+        myaw = (float)(now % 10000000) * 0.001f * 0.22f;
+
+        /* --- input de los 3 mandos --- */
+        int in_jump[3] = { 0, 0, 0 }, in_dash[3] = { 0, 0, 0 };
+        float in_ix[3] = { 0, 0, 0 }, in_iz[3] = { 0, 0, 0 };
+        for (int c = 0; c < 3; c++) {
+            cont = maple_enum_type(c, MAPLE_FUNC_CONTROLLER);
+            uint32_t btn = 0;
+            st = NULL;
+            if (cont != NULL) {
+                st = (cont_state_t *)maple_dev_status(cont);
+                if (st != NULL) btn = st->buttons;
+            }
+            ctrls[c].connected = (cont != NULL && st != NULL);
+            uint32_t press = btn & ~prev_btn[c];
+
+            if (mode == M_LOBBY) {
+                if (!ctrls[c].connected) {
+                    int s = slot_of(c);
+                    if (s >= 0) slots[s].claimed = -1;
+                    prev_btn[c] = btn;
+                    continue;
+                }
+                if (press & (CONT_DPAD_LEFT | CONT_DPAD_UP))
+                    { ctrls[c].cur = (ctrls[c].cur + 2) % 3; audio_sfx(A_TICK, 0, 0); }
+                if (press & (CONT_DPAD_RIGHT | CONT_DPAD_DOWN))
+                    { ctrls[c].cur = (ctrls[c].cur + 1) % 3; audio_sfx(A_TICK, 0, 0); }
+                if (press & CONT_A) {
+                    int s = ctrls[c].cur;
+                    if (slots[s].claimed == c || slots[s].claimed == -1) {
+                        slots[s].claimed = c;
+                        editor_ctrl = c;
+                        mode = M_CHARSEL;
+                        audio_sfx(A_JOIN, s, 0);
+                    }
+                }
+                if (press & CONT_B) {
+                    int s = slot_of(c);
+                    if (s >= 0) slots[s].claimed = -1;
+                }
+                if (press & CONT_START) {
+                    int s = slot_of(c);
+                    if (s >= 0) {
+                        starter_ctrl = c;
+                        starter_slot = s;
+                        mode = M_MODESEL;
+                    }
+                }
+                } else if (mode == M_CHARSEL) {
+                if (c != editor_ctrl || !ctrls[c].connected) {
+                    if (c == editor_ctrl && !ctrls[c].connected) {
+                        editor_ctrl = -1;
+                        mode = M_LOBBY;
+                    }
+                    prev_btn[c] = btn;
+                    continue;
+                }
+                int s = slot_of(c);
+                if (s < 0) { editor_ctrl = -1; mode = M_LOBBY; prev_btn[c] = btn; continue; }
+                if (press & (CONT_DPAD_LEFT | CONT_DPAD_UP))
+                    slots[s].ch = ch_step(slots[s].ch, -1, s);
+                if (press & (CONT_DPAD_RIGHT | CONT_DPAD_DOWN))
+                    slots[s].ch = ch_step(slots[s].ch, 1, s);
+                if (press & CONT_X)  slots[s].fest = (slots[s].fest + 1) % 6;
+                if (press & CONT_Y)  slots[s].fest = (slots[s].fest + 5) % 6;
+                if (press & CONT_B) slots[s].skin = (slots[s].skin + 1) % 9;
+                if (press & CONT_A) {
+                    fighter_build_ext(&fs[slots[s].ch], slots[s].ch, slots[s].skin);
+                    editor_ctrl = -1;
+                    mode = M_LOBBY;
+                }
+            } else if (mode == M_MODESEL) {
+                if (c != starter_ctrl || !ctrls[c].connected) {
+                    prev_btn[c] = btn;
+                    continue;
+                }
+                if (press & (CONT_DPAD_LEFT | CONT_DPAD_RIGHT |
+                             CONT_DPAD_UP | CONT_DPAD_DOWN))
+                    mode_vs_ai = !mode_vs_ai;
+                if (press & CONT_A) start_game(mode_vs_ai);
+                if (press & CONT_B) mode = M_LOBBY;
+            } else if (mode == M_GAME && ctrls[c].connected) {
+                for (int p = 0; p < nply; p++) {
+                    if (plys[p].ctrl != c || plys[p].elim) continue;
+                    if (press & CONT_START) {
+                        mode = M_LOBBY;
+                        tiles_reset(&tiles);
+                        banner_t = 0;
+                    }
+                    if ((btn & CONT_A) && !(prev_btn[c] & CONT_A)) {
+                        in_jump[p] = 1;
+                        audio_sfx(A_JUMP, plys[p].ch, 0);
+                    }
+                    if ((btn & CONT_B) && !(prev_btn[c] & CONT_B)) {
+                        in_dash[p] = 1;
+                        audio_sfx(A_DASH, plys[p].ch, 0);
+                    }
+                    if (btn & CONT_DPAD_LEFT)  in_ix[p] -= 1;
+                    if (btn & CONT_DPAD_RIGHT) in_ix[p] += 1;
+                    if (btn & CONT_DPAD_UP)    in_iz[p] -= 1;
+                    if (btn & CONT_DPAD_DOWN)  in_iz[p] += 1;
+                    if (st->joyx > 40 || st->joyx < -40) in_ix[p] += st->joyx / 126.0f;
+                    if (st->joyy > 40 || st->joyy < -40) in_iz[p] += st->joyy / 126.0f;
+                    if (btn & CONT_DPAD_UP)    cam_radius -= frame_dt * 6.0f;
+                    if (btn & CONT_DPAD_DOWN)  cam_radius += frame_dt * 6.0f;
+                    cam_radius = clampf(cam_radius, 8.0f, 18.0f);
+                }
+            }
+            prev_btn[c] = btn;
+        }
+
+        /* --- actualizacion por modo --- */
+        acc += frame_dt;
+        float alive = 0;
+        for (int p = 0; p < nply; p++)
+            if (!plys[p].elim) alive += 1;
+
+        if (mode == M_GAME) {
+            for (int p = 0; p < nply; p++) {
+                Ply *P = &plys[p];
+                if (!P->ko) continue;
+                P->ko_t += frame_dt;
+                P->sim.y += P->sim.vy * frame_dt;
+                P->sim.vy *= expf(-1.1f * frame_dt);
+                P->sim.yaw += 7.0f * frame_dt;
+                if ((int)(P->ko_t * 12.0f) & 1) fighter_poke(P->f, -3.0f);
+                if (P->ko_t > 0.9f) {
+                    P->ko = 0;
+                    P->elim = 1;
+                    P->sim.active = 0;
+                }
+            }
+            for (int p = 0; p < nply; p++)
+                if (plys[p].ctrl < 0 && !plys[p].elim) {
+                    int j0 = in_jump[p], d0 = in_dash[p];
+                    ai_input(&plys[p], frame_dt, &in_ix[p], &in_iz[p],
+                             &in_jump[p], &in_dash[p]);
+                    if (in_jump[p] && !j0) audio_sfx(A_JUMP, plys[p].ch, 0);
+                    if (in_dash[p] && !d0) audio_sfx(A_DASH, plys[p].ch, 0);
+                }
+            for (int p = 0; p < nply; p++) {
+                Ply *P = &plys[p];
+                if (P->elim || P->ko) continue;
+                sim_input(&P->sim, in_ix[p], in_iz[p], in_jump[p], in_dash[p]);
+            }
+            while (acc >= FIXED_DT) {
+                acc -= FIXED_DT;
+                for (int p = 0; p < nply; p++) {
+                    Ply *P = &plys[p];
+                    if (P->elim || P->ko) continue;
+                    sim_update(&P->sim, FIXED_DT, &tiles);
+                }
+                {
+                    Sim all[3];
+                    for (int p = 0; p < nply; p++) all[p] = plys[p].sim;
+                    sim_pair_pass(all, nply, FIXED_DT);
+                    for (int p = 0; p < nply; p++) plys[p].sim = all[p];
+                }
+            }
+            tiles_update(&tiles, frame_dt);
+            arena_update(&arena, frame_dt);
+            for (int p = 0; p < nply; p++) {
+                Ply *P = &plys[p];
+                if (P->elim) continue;
+                if (!P->ko && P->sim.caidas >= GOAL_FALLS) {
+                    P->ko = 1;
+                    P->ko_t = 0;
+                    P->sim.out = 1;
+                    P->sim.vy = 19.0f;
+                    fx_ko_burst(P->sim.x, 1.2f, P->sim.z,
+                                (int)(P->sim.x * 91 + P->sim.z * 57));
+                    audio_sfx(A_CAE, P->ch, 0);
+                    audio_sfx(A_BOOM, P->ch, 0);
+                }
+                if (P->sim.dashT > 0 && !P->stretch) {
+                    fighter_poke(P->f, 3.2f);
+                    P->stretch = 1;
+                }
+                if (P->sim.dashT <= 0) P->stretch = 0;
+                fighter_animate(P->f, &P->sim, frame_dt);
+            }
+            {
+                int alive_n = 0, last = -1;
+                for (int p = 0; p < nply; p++)
+                    if (!plys[p].elim) { alive_n++; last = p; }
+                if (alive_n == 1) winner = last;
+                else if (alive_n == 0) winner = -2;
+                if (winner != -1) {
+                    banner_t += frame_dt;
+                    if (winner >= 0 && banner_t > 0.8f && banner_t < 5.0f) {
+                        fx_confetti();
+                        fx_confetti();
+                    }
+                }
+            }
+        } else {
+            tiles_reset(&tiles);
+            arena_update(&arena, frame_dt);
+
+            if (mode == M_LOBBY || mode == M_MODESEL) {
+                for (int s = 0; s < 3; s++) {
+                    if (slots[s].claimed < 0) continue;
+                    Fighter *lf = &fs[slots[s].ch];
+                    fighter_menu(lf, frame_dt, 0, myaw);
+                    lf->nodes[N_ROOT].pos.x = (s - 1) * 3.4f;
+                    rig_update(lf->nodes, F_NODE_COUNT);
+                }
+            } else if (mode == M_CHARSEL) {
+                int s = slot_of(editor_ctrl);
+                if (s >= 0) {
+                    if (pv_ch != slots[s].ch || pv_skin != slots[s].skin) {
+                        pv_ch = slots[s].ch;
+                        pv_skin = slots[s].skin;
+                        fighter_build_ext(&pv, pv_ch, pv_skin);
+                    }
+                    if (slots[s].fest == 0)
+                        fighter_menu(&pv, frame_dt, 1, myaw);
+                    else
+                        fighter_party(&pv, frame_dt, slots[s].fest, myaw);
+                } else {
+                    editor_ctrl = -1;
+                    mode = M_LOBBY;
+                }
+            }
+        }
+
+        /* --- camara --- */
+        Camera cam;
+        if (mode == M_GAME) {
+            V3 target = v3(0, 0.75f, 0);
+            if (alive > 0) {
+                float ax = 0, az = 0;
+                for (int p = 0; p < nply; p++)
+                    if (!plys[p].elim) { ax += plys[p].sim.x; az += plys[p].sim.z; }
+                target = v3(ax / alive * 0.55f, 0.75f, az / alive * 0.55f);
+            }
+            float ck = 1.0f - expf(-4.0f * frame_dt);
+            cam_look = v3(cam_look.x + (target.x - cam_look.x) * ck,
+                          cam_look.y,
+                          cam_look.z + (target.z - cam_look.z) * ck);
+            cam_yaw += frame_dt * 0.18f;
+            cam.center = cam_look;
+            cam.fovy = 45.0f * (float)M_PI / 180.0f;
+            float rad = nply >= 3 ? cam_radius + 2.5f : cam_radius;
+            cam.eye = v3(cam_look.x + sinf(cam_yaw) * rad,
+                         cam_look.y + rad * 0.55f,
+                         cam_look.z + cosf(cam_yaw) * rad);
+        } else if (mode == M_LOBBY) {
+            cam.center = v3(0, 1.15f, 0);
+            cam.fovy = 40.0f * (float)M_PI / 180.0f;
+            cam.eye = v3(sinf(myaw) * 8.2f, 2.3f, cosf(myaw) * 8.2f);
+        } else {
+            cam.center = v3(cosf(myaw) * 0.95f, 1.05f, -sinf(myaw) * 0.95f);
+            cam.fovy = 34.0f * (float)M_PI / 180.0f;
+            cam.eye = v3(sinf(myaw) * 5.2f, 1.55f, cosf(myaw) * 5.2f);
+        }
+        r_set_camera(&cam);
+        r_set_sky_mode(mode == M_LOBBY || mode == M_MODESEL ? 1
+                       : (mode == M_CHARSEL ? 2 : 0));
+        audio_crowd(mode == M_GAME ? 0.8f : 0.0f);
+
+        fx_update(frame_dt);
+
+        uint64_t cpu_t0 = timer_ms_gettime64();
+        pvr_wait_ready();
+        r_budget_begin(30000);
+        pvr_scene_begin();
+        pvr_list_begin(PVR_LIST_OP_POLY);
+        r_draw_sky();
+        pvr_prim(r_hdr_op(), sizeof(pvr_poly_hdr_t));
+        r_draw_parts(arena.nodes, arena.parts, arena.nparts);
+        tiles_draw(&tiles);
+        caras = 0;
+        if (mode == M_GAME) {
+            for (int p = 0; p < nply; p++)
+                if (!plys[p].elim)
+                    caras += r_draw_parts(plys[p].f->nodes, plys[p].f->parts,
+                                          plys[p].f->nparts);
+        } else if (mode == M_LOBBY || mode == M_MODESEL) {
+            for (int s = 0; s < 3; s++) {
+                if (slots[s].claimed < 0) continue;
+                Fighter *lf = &fs[slots[s].ch];
+                caras += r_draw_parts(lf->nodes, lf->parts, lf->nparts);
+            }
+        } else {
+            caras = (pv_ch >= 0) ? r_draw_parts(pv.nodes, pv.parts, pv.nparts) : 0;
+        }
+        pvr_list_finish();
+
+        pvr_list_begin(PVR_LIST_TR_POLY);
+        pvr_prim(r_hdr_tr(), sizeof(pvr_poly_hdr_t));
+        r_draw_beams((float)(now % 10000000) * 0.001f);
+        if (mode == M_GAME) {
+            for (int p = 0; p < nply; p++) {
+                Ply *P = &plys[p];
+                if (P->elim || P->sim.out) continue;
+                if (tiles_floor(&tiles, P->sim.x, P->sim.z, 0.36f * P->sim.scale))
+                    r_draw_shadow(P->f->nodes, 0, 0.40f, 0x46);
+            }
+        }
+        font_begin();
+        if (mode == M_LOBBY) {
+            ui_panel(16, 8, 608, 40, UI_PANEL, UI_BOR);
+            ui_text(30, 15, UI_SEL, "TRES CAIDAS");
+            ui_text(172, 15, UI_DIM, "BUILD 31");
+            ui_text(334, 15, UI_TXT, "LOBBY: ELIGE TU JUGADOR");
+            ui_panel(16, 56, 608, 60, UI_PANEL, UI_BOR_DIM);
+            ui_text(52, 62, UI_TXT, "D-pad: cursor    A: unirse/editar    B: soltar");
+            ui_text(118, 86, UI_DIM, "START (mando con slot): elegir modo");
+            for (int s = 0; s < 3; s++) {
+                float x = 16.0f + s * 208.0f, y = 338.0f, w = 192.0f, h = 112.0f;
+                int claimed = slots[s].claimed >= 0;
+                uint32_t col = claimed ? (0xff000000u | FIGHTER_MAIN[slots[s].ch])
+                                       : 0xff4a4455;
+                ui_panel(x, y, w, h, claimed ? UI_PANEL2 : UI_PANEL,
+                         claimed ? UI_SEL : UI_BOR_DIM);
+                ui_slot(x, y, w, 8, col);
+                snprintf(line, sizeof(line), "P%d", s + 1);
+                ui_text(x + 10, y + 12, claimed ? UI_SEL : UI_DIM, line);
+                if (claimed) {
+                    ui_text(x + 52, y + 12, UI_TXT, FIGHTER_NAMES[slots[s].ch]);
+                    snprintf(line, sizeof(line), "%s", SKIN_NAMES[slots[s].skin]);
+                    ui_text(x + 10, y + 36, UI_DIM, line);
+                    snprintf(line, sizeof(line), "%s", FEST_NAMES[slots[s].fest]);
+                    ui_text(x + 10, y + 60, UI_DIM, line);
+                } else {
+                    ui_text(x + 10, y + 40, UI_DIM, "(A para unirse)");
+                }
+                for (int c = 0; c < 3; c++) {
+                    if (!ctrls[c].connected || ctrls[c].cur != s) continue;
+                    ui_slot(x + w - 82, y + 84, 72, 22, 0xcc0c6f7c);
+                    snprintf(line, sizeof(line), "MANDO %d", c + 1);
+                    ui_text(x + w - 76, y + 84, UI_TXT, line);
+                }
+            }
+        } else if (mode == M_CHARSEL) {
+            int s = slot_of(editor_ctrl);
+            if (s >= 0) {
+                float px = 356.0f, py = 36.0f, pw = 276.0f, ph = 398.0f;
+                ui_panel(px, py, pw, ph, UI_PANEL, UI_BOR);
+                snprintf(line, sizeof(line), "JUGADOR %d", s + 1);
+                ui_text(px + 14, py + 10, UI_SEL, line);
+                ui_text(px + pw - 82, py + 10, UI_DIM, "BUILD 31");
+                ui_text(px + 14, py + 34, UI_TXT, "ELIGE LUCHADOR");
+                for (int i = 0; i < 6; i++) {
+                    int col = i % 2, row = i / 2;
+                    float x = px + 10.0f + col * 130.0f, y = py + 62.0f + row * 52.0f;
+                    float w = 122.0f, h = 46.0f;
+                    int taken = ch_taken_by_other(i, s);
+                    int sel = (i == slots[s].ch);
+                    ui_card(x, y, w, h, 0xff000000u | FIGHTER_MAIN[i], sel);
+                    ui_slot(x + 3, y + h - 24, w - 6, 21,
+                            taken ? 0xcc33222e : 0xcc1d0b1f);
+                    ui_text(x + 8, y + h - 22, taken ? UI_DIM : UI_TXT,
+                            FIGHTER_NAMES[i]);
+                    if (sel) ui_arrow(x + w - 20, y + 6, 12, UI_SEL);
+                    if (taken) ui_text(x + w - 52, y + 4, UI_AT, "OCUP");
+                }
+                float ry = py + 228.0f;
+                ui_text(px + 14, ry, UI_TXT, "SKIN");
+                snprintf(line, sizeof(line), "%d/9 %s",
+                         slots[s].skin + 1, SKIN_NAMES[slots[s].skin]);
+                ui_text(px + 78, ry, UI_RO, line);
+                ui_bar(px + 14, ry + 26, pw - 28, 9, (slots[s].skin + 1) / 9.0f,
+                       UI_RO, 0x661d0b1f);
+                ry += 46.0f;
+                ui_text(px + 14, ry, UI_TXT, "FESTEJO");
+                snprintf(line, sizeof(line), "%d/6 %s",
+                         slots[s].fest + 1, FEST_NAMES[slots[s].fest]);
+                ui_text(px + 106, ry, UI_TI, line);
+                ui_bar(px + 14, ry + 26, pw - 28, 9, (slots[s].fest + 1) / 6.0f,
+                       UI_TI, 0x661d0b1f);
+                ry += 48.0f;
+                ui_text(px + 14, ry, UI_DIM, "D-pad: luchador");
+                ui_text(px + 14, ry + 22, UI_DIM, "B skin / X/Y festejo");
+                ui_text(px + 14, ry + 44, UI_DIM, "A: listo");
+                /* cartel del luchador actual bajo la vista 3D */
+                ui_panel(16, 396, 336, 52, UI_PANEL, UI_BOR_DIM);
+                ui_text(28, 402, UI_SEL, FIGHTER_NAMES[slots[s].ch]);
+                ui_text(28, 424, UI_DIM, FIGHTER_NICKS[slots[s].ch]);
+            }
+        } else if (mode == M_MODESEL) {
+            int sch = starter_slot >= 0 ? slots[starter_slot].ch : 0;
+            float px = 140.0f, py = 116.0f, pw = 360.0f, ph = 246.0f;
+            ui_panel(px, py, pw, ph, UI_PANEL, UI_BOR);
+            ui_text(px + (pw - strlen("MODO DE JUEGO") * 12.0f) * 0.5f,
+                    py + 14, UI_SEL, "MODO DE JUEGO");
+            snprintf(line, sizeof(line), "P%d: %s", starter_slot + 1,
+                     FIGHTER_NAMES[sch]);
+            ui_text(px + (pw - strlen(line) * 12.0f) * 0.5f, py + 40, UI_DIM, line);
+            ui_button(px + 40, py + 72, pw - 80, 42, "VS AI - contra 2 CPU",
+                      mode_vs_ai, 0xcc0c6f7c);
+            ui_button(px + 40, py + 124, pw - 80, 42, "VS OP - 3 jugadores",
+                      !mode_vs_ai, 0xcce31266);
+            ui_arrow(px + 16, py + (mode_vs_ai ? 85.0f : 137.0f), 16, UI_SEL);
+            ui_text(px + (pw - strlen("D-pad elegir   A jugar   B volver") * 12.0f) * 0.5f,
+                    py + 186, UI_DIM, "D-pad elegir   A jugar   B volver");
+            ui_text(px + pw - 96, py + ph - 26, UI_DIM, "BUILD 31");
+            ui_text(320.0f - strlen("3 caidas y quedas eliminado - gana el ultimo") * 6.0f,
+                    374, 0xff9ad7cf, "3 caidas y quedas eliminado - gana el ultimo");
+        } else {
+            ui_panel(492, 12, 136, 30, UI_PANEL, UI_BOR_DIM);
+            ui_text(512, 15, UI_DIM, "BUILD 31");
+            for (int p = 0; p < nply; p++) {
+                float x = 12.0f, y = 12.0f + p * 36.0f, w = 330.0f, h = 34.0f;
+                uint32_t col = 0xff000000u | FIGHTER_MAIN[plys[p].ch];
+                ui_panel(x, y, w, h, UI_PANEL, plys[p].elim ? UI_BOR_DIM : col);
+                ui_slot(x + 6, y + 8, 18, 18, plys[p].elim ? 0xff4a4455 : col);
+                snprintf(line, sizeof(line), "P%d", p + 1);
+                ui_text(x + 34, y + 5, plys[p].elim ? UI_DIM : UI_SEL, line);
+                ui_text(x + 70, y + 5, UI_DIM, plys[p].ctrl < 0 ? "CPU" : "HUM");
+                ui_text(x + 120, y + 5, plys[p].elim ? UI_DIM : UI_TXT,
+                        FIGHTER_NAMES[plys[p].ch]);
+                for (int k = 0; k < GOAL_FALLS; k++) {
+                    float px2 = x + w - 78.0f + k * 24.0f;
+                    ui_quad(px2, y + 9, px2 + 17, y + 25,
+                            k < plys[p].sim.caidas ? UI_AT : 0x551d0b1f);
+                }
+            }
+            if (winner != -1) {
+                if (banner_t > 0.8f) {
+                    float bw = 300.0f, bh = 104.0f;
+                    float bx = (640.0f - bw) * 0.5f, by = 176.0f;
+                    ui_panel(bx, by, bw, bh, UI_PANEL, UI_SEL);
+                    if (winner >= 0) {
+                        snprintf(line, sizeof(line), "P%d GANA!", winner + 1);
+                        ui_text(bx + (bw - strlen(line) * 12.0f) * 0.5f, by + 14,
+                                UI_SEL, line);
+                        const char *gr = FIGHTER_GRITOS[plys[winner].ch];
+                        ui_text(bx + (bw - strlen(gr) * 12.0f) * 0.5f, by + 40,
+                                UI_TXT, gr);
+                    } else {
+                        ui_text(bx + (bw - strlen("EMPATE") * 12.0f) * 0.5f, by + 14,
+                                UI_TXT, "EMPATE");
+                    }
+                    ui_text(bx + (bw - strlen("START: volver al lobby") * 12.0f) * 0.5f,
+                            by + 70, UI_DIM, "START: volver al lobby");
+                }
+            } else {
+                ui_panel(12, 406, 420, 36, UI_PANEL, UI_BOR_DIM);
+                ui_text(24, 412, UI_TXT, "A: salto/slam   B: dash   START: lobby");
+            }
+            /* tags de nombre sobre la cabeza (s.tags del original) */
+            for (int p = 0; p < nply; p++) {
+                Ply *P = &plys[p];
+                if (P->elim || P->sim.out) continue;
+                float sx, sy;
+                float wx = P->f->nodes[N_ROOT].world.m[3];
+                float wy = P->f->nodes[N_ROOT].world.m[7];
+                float wz = P->f->nodes[N_ROOT].world.m[11];
+                if (r_project(wx, wy + 2.25f, wz, &sx, &sy)) {
+                    snprintf(line, sizeof(line), "P%d", p + 1);
+                    ui_quad(sx - 9, sy - 2, sx + 19, sy + 22, 0xaa1d0b1f);
+                    ui_text(sx - 6, sy, 0xff000000u | FIGHTER_MAIN[P->ch], line);
+                }
+            }
+        }
+        snprintf(line, sizeof(line), "FPS: %d  caras: %d  cpu: %dms", fps_show, caras, cpu_ms);
+        ui_text(16, 454, 0xff2ee66b, line);
+        fx_draw(cam.eye.x, cam.eye.y, cam.eye.z);
+        pvr_list_finish();
+        pvr_scene_finish();
+        cpu_ms = (int)(timer_ms_gettime64() - cpu_t0);
+
+        fps_frames++;
+        if (now - fps_t0 >= 1000) {
+            fps_show = (int)(fps_frames * 1000 / (now - fps_t0));
+            fps_frames = 0;
+            fps_t0 = now;
+        }
+    }
+
+    for (int i = 0; i < 6; i++) fighter_free(&fs[i]);
+    fighter_free(&pv);
+    audio_shutdown();
+    pvr_shutdown();
+    return 0;
+}
