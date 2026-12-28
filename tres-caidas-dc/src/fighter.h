@@ -67,7 +67,7 @@ typedef struct Fighter {
     float sq, sqv;
     float yaw, phase;
     float hipCur;
-    /* guitarra de Calariachi (idx 7): grupo 0 = espalda (torso),
+    /* guitarra de Mariachi (idx 7): grupo 0 = espalda (torso),
        grupo 1 = mano (foreR); se alternan por escala (BUILD 62) */
     int gtr_n[2];
     int gtr_idx[2][10];
@@ -75,6 +75,10 @@ typedef struct Fighter {
     /* golpe X: lado alterno del puñetazo y detección de borde */
     int punchSide;
     float punchPrev;
+    /* silla de metal en la mano derecha (BUILD 64): grupo alternable */
+    int ch_n;
+    int ch_idx[12];
+    float ch_pos[12][3], ch_rot[12][3], ch_scl[12][3];
 } Fighter;
 
 void fighter_build(Fighter *f, int idx);
@@ -84,6 +88,9 @@ void fighter_free(Fighter *f);
 /* festejo continuo (port de party() del original, para preview de menu):
    fest 0..5 (brazos lo maneja fighter_menu con celebrate) */
 void fighter_party(Fighter *f, float dt, int fest, float camYaw);
+/* pose cansado/triste (idle "sad" del original; BUILD 73 para los
+   perdedores del podio final) */
+void fighter_tired(Fighter *f, float dt, float camYaw);
 /* animador de gameplay: port de update()+apply()+face() del original */
 void fighter_animate(Fighter *f, Sim *s, float dt);
 void fighter_poke(Fighter *f, float e);

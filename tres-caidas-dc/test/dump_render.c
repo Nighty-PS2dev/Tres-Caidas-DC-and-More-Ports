@@ -477,5 +477,19 @@ int main(int argc, char **argv) {
     cam(v3(5.5f, 2.0f, 0), v3(0, 1.0f, 0));
     frame(&ar, &ti, &fg); save(pref, "golpe_lat");
 
+    /* pose silla (BUILD 64): en mano quieto y a mitad del sillazo */
+    memset(&sim, 0, sizeof(sim));
+    sim_reset(&sim, 0, 0);
+    sim.grounded = 1; sim.chair = 1;
+    for (int i = 0; i < 20; i++) fighter_animate(&fg, &sim, 1.0f / 60.0f);
+    cam(v3(0, 2.0f, -5.5f), v3(0, 1.0f, 0));
+    frame(&ar, &ti, &fg); save(pref, "silla");
+    sim.punchDur = 0.40f; sim.punchT = 0.40f;
+    for (int i = 0; i < 12; i++) {
+        fighter_animate(&fg, &sim, 1.0f / 60.0f);
+        sim.punchT -= 1.0f / 60.0f;
+    }
+    frame(&ar, &ti, &fg); save(pref, "silla_golpe");
+
     return 0;
 }

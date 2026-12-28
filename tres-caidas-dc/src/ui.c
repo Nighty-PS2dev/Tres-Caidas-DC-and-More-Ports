@@ -7,6 +7,7 @@
 #include "font.h"
 #include <dc/pvr.h>
 #include <string.h>
+#include <math.h>
 
 static pvr_poly_hdr_t hdr_ui;
 
@@ -122,6 +123,14 @@ void ui_text(float x, float y, uint32_t argb, const char *s) {
     font_text(x, y, argb, s);
 }
 
+void ui_text_s(float x, float y, uint32_t argb, const char *s, float scale) {
+    if (!ui_text_on) return;
+    ui_flush();
+    /* sombra desplazada segun la escala */
+    font_text_s(x + scale, y + scale, 0x80000000, s, scale);
+    font_text_s(x, y, argb, s, scale);
+}
+
 void ui_arrow(float x, float y, float size, uint32_t argb) {
     if (!ui_quad_on) return;
     /* triangulo: punta a la derecha */
@@ -136,6 +145,56 @@ void ui_arrow(float x, float y, float size, uint32_t argb) {
         q[j].argb = argb; q[j].oargb = 0;
     }
     ui_push(q, 3);   /* al lote (B35) */
+}
+
+/* --- primitivas extra (BUILD 67): triangulo / quad4 / linea / disco --- */
+static void ui_push_strip(const float *pts, int nv, uint32_t argb) {
+    /* pts: x,y por vertice en orden de strip (la diagonal une v1-v2) */
+    pvr_vertex_t q[4];
+    if (nv > 4) nv = 4;
+    for (int j = 0; j < nv; j++) {
+        q[j].x = pts[j * 2]; q[j].y = pts[j * 2 + 1];
+        q[j].z = 48.0f; q[j].u = 0; q[j].v = 0;
+        q[j].argb = argb; q[j].oargb = 0;
+        q[j].flags = (j == nv - 1) ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX;
+    }
+    ui_push(q, nv);
+}
+
+void ui_tri(float x0, float y0, float x1, float y1,
+            float x2, float y2, uint32_t argb) {
+    if (!ui_quad_on) return;
+    float pts[6] = { x0, y0, x1, y1, x2, y2 };
+    ui_push_strip(pts, 3, argb);
+}
+
+void ui_quad4(float x0, float y0, float x1, float y1,
+              float x2, float y2, float x3, float y3, uint32_t argb) {
+    if (!ui_quad_on) return;
+    float pts[8] = { x0, y0, x1, y1, x2, y2, x3, y3 };
+    ui_push_strip(pts, 4, argb);
+}
+
+void ui_line(float x0, float y0, float x1, float y1,
+             float w, uint32_t argb) {
+    if (!ui_quad_on) return;
+    float dx = x1 - x0, dy = y1 - y0;
+    float len = sqrtf(dx * dx + dy * dy);
+    if (len < 1e-4f) return;
+    float px = -dy / len * w * 0.5f, py = dx / len * w * 0.5f;
+    float pts[8] = { x0 - px, y0 - py, x1 - px, y1 - py,
+                     x0 + px, y0 + py, x1 + px, y1 + py };
+    ui_push_strip(pts, 4, argb);
+}
+
+void ui_disc(float cx, float cy, float r, uint32_t argb) {
+    if (!ui_quad_on) return;
+    for (int k = 0; k < 8; k++) {
+        float a0 = (float)k * (float)M_PI * 0.25f;
+        float a1 = (float)(k + 1) * (float)M_PI * 0.25f;
+        ui_tri(cx, cy, cx + cosf(a0) * r, cy + sinf(a0) * r,
+               cx + cosf(a1) * r, cy + sinf(a1) * r, argb);
+    }
 }
 
 void ui_card(float x, float y, float w, float h, uint32_t col, int sel) {

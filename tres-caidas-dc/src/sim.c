@@ -16,6 +16,7 @@
 void (*sim_rope_hook)(int u, float x, float z, float nx, float nz, float power) = 0;
 void (*sim_hit_hook)(int atk_i, int vic_i, float power) = 0;
 float sim_wind_vx = 0.0f, sim_wind_vz = 0.0f;   /* viento azotea (main) */
+int sim_ropes_on = 1;   /* BUILD 70: cuerdas arriba por defecto */
 
 /* ca[]: 3 normales de cuerdas a -90, 30, 150 grados (port exacto) */
 static const float CA[3][2] = {
@@ -52,6 +53,7 @@ void sim_update(Sim *n, float dt, Tiles *tiles) {
     n->px = n->x; n->py = n->y; n->pz = n->z;
     if (n->punchT > 0) n->punchT -= e;
     if (n->punchCd > 0) n->punchCd -= e;
+    if (n->boostT > 0) n->boostT -= e;
 
     if (n->out) {
         /* GT(): estado de caida */
@@ -62,21 +64,26 @@ void sim_update(Sim *n, float dt, Tiles *tiles) {
         n->x += n->vx * e;
         n->z += n->vz * e;
         if (n->outT > RESPAWN_T) {
-            /* em(): respawn en losa viva aleatoria */
-            int tries = 0;
+            /* em(): respawn en baldosa sana aleatoria (BUILD 78:
+               presente, intacta y sin hielo; si el azar falla, la
+               sana mas cercana al centro, nunca un hueco como el
+               crater del volcan que devolvia tiles_at(0,0)) */
             int pick = -1;
-            do {
-                pick = rand() % tiles->count;
-                tries++;
-            } while ((tiles->tiles[pick].state != T_XI) && tries < 40);
-            if (tiles->tiles[pick].state != T_XI) pick = tiles_at(tiles, 0, 0);
-            Tile *tl = &tiles->tiles[pick];
-            n->x = tl->x; n->z = tl->z; n->y = 2.2f;
-            n->vx = n->vz = 0; n->vy = 0;
-            n->yaw = atan2f(-n->x, -n->z);
-            n->out = 0; n->outT = 0;
-            n->inv = n->safe = INV_TIME;
-            n->grounded = 0;
+            for (int tries = 0; tries < 40 && pick < 0; tries++) {
+                int cand = rand() % tiles->count;
+                if (tiles_safe_idx(tiles, cand) >= 0) pick = cand;
+            }
+            if (pick < 0) pick = tiles_nearest_safe(tiles, 0, 0, 0, 0);
+            if (pick >= 0) {
+                Tile *tl = &tiles->tiles[pick];
+                n->x = tl->x; n->z = tl->z; n->y = 2.2f;
+                n->vx = n->vz = 0; n->vy = 0;
+                n->yaw = atan2f(-n->x, -n->z);
+                n->out = 0; n->outT = 0;
+                n->inv = n->safe = INV_TIME;
+                n->grounded = 0;
+            }
+            /* sin baldosa sana: sigue cayendo y se reintenta */
         }
         return;
     }
@@ -187,7 +194,7 @@ void sim_update(Sim *n, float dt, Tiles *tiles) {
     n->y += n->vy * e;
 
     /* cuerdas: 3 lados (20231) */
-    if (n->y < 1.35f && n->y > -0.3f) {
+    if (sim_ropes_on && n->y < 1.35f && n->y > -0.3f) {
         for (int u = 0; u < 3; u++) {
             float hx = CA[u][0], hz = CA[u][1];
             float f = n->x * hx + n->z * hz;

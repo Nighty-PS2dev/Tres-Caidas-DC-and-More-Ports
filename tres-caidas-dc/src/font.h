@@ -14,5 +14,8 @@ void font_init(void);
 void font_begin(void);
 /* Quads de texto en coordenadas de pantalla. color = 0xAARRGGBB. */
 void font_text(float x, float y, uint32_t argb, const char *s);
+/* Igual que font_text pero con escala (1 = normal; BUILD 73: titulos
+   grandes de pausa/campeon). */
+void font_text_s(float x, float y, uint32_t argb, const char *s, float scale);
 
 #endif

@@ -5,7 +5,7 @@
  * (la version texturizada quedo apartada: el hardware la mostraba
  * trizada y a distancia no se puede depurar). Losas hexagonales con
  * juntura por gap (0.93), color por anillo: crema (rings 0-3), blanco
- * (ring 4), teal (ring 5); disco rojo central (r 3.05) + cluster de
+ * (ring 4), teal (ring 5); baldosas centrales rojas (BUILD 77, sin disco) + cluster de
  * puntos amarillos en los anillos 2-3; faldon alto solo en los 3 lados
  * con cuerda; grietas de tinta al dano. Cielo atardecer en render.c.
  */
@@ -40,12 +40,12 @@ void tiles_build(Tiles *t) {
     mesh_hex_top(t->mesh_top[7], 0xe6f3fb);      /* nieve (rings 0-3 del mapa nevado) */
     t->mesh_top[8] = mesh_new();
     mesh_hex_top(t->mesh_top[8], 0x8fd4ee);      /* hielo del nevado (se rompe al pisarlo) */
+    t->mesh_top[9] = mesh_new();
+    mesh_hex_top(t->mesh_top[9], 0xd8202f);      /* rojo central (BUILD 77) */
     t->mesh_top[3] = mesh_new();
     mesh_hex_top(t->mesh_top[3], 0x0d0608);      /* base/juntura (tamanO completo) */      /* base/juntura (tamanO completo) */      /* base/juntura (tamanO completo) */
     t->mesh_dots = mesh_new();
     mesh_dots(t->mesh_dots, .13f, 0xffd253);     /* puntos amarillos */
-    t->mesh_disc = mesh_new();
-    mesh_disc(t->mesh_disc, 3.05f, 0xd8202f);    /* circulo rojo central */
     t->mesh_skirt[0] = mesh_new();
     mesh_hex_skirt(t->mesh_skirt[0], 0xf6ead0, 0x0d020d);
     t->mesh_skirt[1] = mesh_new();
@@ -53,7 +53,6 @@ void tiles_build(Tiles *t) {
     t->mesh_crk = mesh_new();
     mesh_cracks(t->mesh_crk);
 
-    t->center_node = -1;
     for (int r = -TILE_KI; r <= TILE_KI; r++) {
         for (int q = -TILE_KI; q <= TILE_KI; q++) {
             int s = -q - r;
@@ -66,7 +65,6 @@ void tiles_build(Tiles *t) {
             tl->state = T_XI;
             tl->y = 0;
             tl->node = n;
-            if (q == 0 && r == 0) t->center_node = n;
             rig_init(&t->nodes[n], -1, v3(tl->x, 0, tl->z));
             n++;
         }
@@ -78,7 +76,7 @@ void tiles_build(Tiles *t) {
 
 void tiles_set_map(Tiles *t, int map) {
     t->map = map;
-    for (int i = 0; i < t->count; i++) { t->tiles[i].hole = 0; t->tiles[i].ice = 0; }
+    for (int i = 0; i < t->count; i++) { t->tiles[i].hole = 0; t->tiles[i].ice = 0; t->tiles[i].norestore = 0; }
     static const int H1[3][2] = { { -1, -3 }, { 2, 1 }, { 0, 4 } };
     static const int H2[15][2] = {
         { -2, 0 }, { -3, 0 }, { -4, 0 }, { -3, 1 }, { -2, 1 },
@@ -113,6 +111,7 @@ void tiles_set_map(Tiles *t, int map) {
 void tiles_reset(Tiles *t) {
     for (int i = 0; i < t->count; i++) {
         Tile *tl = &t->tiles[i];
+        tl->norestore = 0;   /* la ronda nueva restaura la fase final */
         if (tl->hole) {   /* ausente permanente del mapa luna */
             tl->state = T_ML;
             tl->dmg = 0; tl->y = -26; tl->tilt = 0; tl->t = 0;
@@ -154,6 +153,23 @@ void tiles_crack(Tiles *t, float x, float z, float e) {
 
 /* pisada sobre baldosa de hielo: entra en temblor y cae (como
    tiles_crack al superar el danio, pero permanente al caer) */
+int tiles_phase_break(Tiles *t) {
+    /* fase final (BUILD 70): baldosa viva al azar que tiembla, cae y
+       NO regenera hasta el tiles_reset de la siguiente ronda */
+    if (t->tiles_left <= 5) return -1;   /* deja un minimo de ring jugable */
+    for (int tries = 0; tries < 48; tries++) {
+        int i = rand() % t->count;
+        Tile *tl = &t->tiles[i];
+        if (tl->hole || tl->state != T_XI) continue;
+        tl->norestore = 1;
+        tl->state = T_LS;
+        tl->t = 0.55f;
+        t->tiles_left--;
+        return i;
+    }
+    return -1;
+}
+
 int tiles_ice_touch(Tiles *t, int idx) {
     if (idx < 0 || idx >= t->count) return 0;
     Tile *tl = &t->tiles[idx];
@@ -207,6 +223,29 @@ int tiles_floor(Tiles *t, float x, float z, float r) {
     return 0;
 }
 
+int tiles_safe_idx(Tiles *t, int idx) {
+    if (idx < 0 || idx >= t->count) return -1;
+    Tile *tl = &t->tiles[idx];
+    if (tl->hole || tl->ice || tl->state != T_XI) return -1;
+    return idx;
+}
+
+int tiles_nearest_safe(Tiles *t, float x, float z, const int *taken, int ntaken) {
+    int best = -1;
+    float bd = 1e18f;
+    for (int i = 0; i < t->count; i++) {
+        if (tiles_safe_idx(t, i) != i) continue;
+        int dup = 0;
+        for (int q = 0; q < ntaken; q++)
+            if (taken && taken[q] == i) dup = 1;
+        if (dup) continue;
+        float dx = t->tiles[i].x - x, dz = t->tiles[i].z - z;
+        float d = dx * dx + dz * dz;
+        if (d < bd) { bd = d; best = i; }
+    }
+    return best;
+}
+
 void tiles_update(Tiles *t, float dt) {
     int dirty = 0;
     for (int i = 0; i < t->count; i++) {
@@ -243,6 +282,7 @@ void tiles_update(Tiles *t, float dt) {
             }
             break;
         case T_ML:
+            if (tl->norestore) break;   /* BUILD 70: vuelve al resetear la ronda */
             if (tl->t < 3.2f) {
                 tl->t += dt;
             } else {
@@ -277,14 +317,6 @@ void tiles_update(Tiles *t, float dt) {
 void tiles_draw(Tiles *t) {
     static Part parts[TILE_COUNT * 5 + 16];
     int n = 0;
-    /* disco rojo central (colgado de la losa central, estatico) */
-    if (t->center_node >= 0) {
-        parts[n].mesh = t->mesh_disc;
-        parts[n].node = t->center_node;
-        parts[n].tint = 0xffffff;
-        mat4_ident(&parts[n].local);
-        n++;
-    }
     for (int i = 0; i < t->count; i++) {
         Tile *tl = &t->tiles[i];
         int ring = (abs(tl->q) + abs(tl->r) + abs(tl->q + tl->r)) / 2;
@@ -301,6 +333,7 @@ void tiles_draw(Tiles *t) {
         if (tl->state == T_ML) continue;
 
         parts[n].mesh = (tl->ice) ? t->mesh_top[8]
+                        : (ring <= 1) ? t->mesh_top[9]  /* centro rojo (B77) */
                         : (t->map == 4) ? t->mesh_top[5]
                         : (t->map == 5 && ring >= 5) ? t->mesh_top[6]
                         : (t->map == 6) ? t->mesh_top[ring >= 4 ? 1 : 7]

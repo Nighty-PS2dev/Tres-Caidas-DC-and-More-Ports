@@ -895,7 +895,14 @@ void arena_set_map(Arena *a, int map) {
     for (int i = a->dm0; i < a->dm1; i++) node_vis(a, i, a->map == 4);
     for (int i = a->lv0; i < a->lv1; i++) node_vis(a, i, a->map == 5);
     for (int i = a->sn0; i < a->sn1; i++) node_vis(a, i, a->map == 6);
+    /* BUILD 70: el mapa luna no tiene cuerdas (nodos 16..87) */
+    for (int i = 16; i < 16 + A_ROPES * A_SEGS; i++)
+        node_vis(a, i, a->map != 1);
     rig_update(a->nodes, A_NODE_COUNT);
+}
+
+void arena_set_rope_drop(Arena *a, float f) {
+    a->rope_drop = clampf(f, 0.0f, 1.0f);
 }
 
 void arena_update(Arena *a, float dt) {
@@ -932,11 +939,22 @@ void arena_update(Arena *a, float dt) {
         /* reposicionar los segmentos de tubo: cada uno con SU direccion
            local (P[k] -> P[k+1]) para que el doblez se vea suave */
         int lvl = r % 3;
+        int uu = r / 3;
+        float drop = a->rope_drop;
+        float fy = (lvl == 0) ? 0.30f : (lvl == 1) ? 0.20f : 0.10f;
+        float yy = rope_h[lvl] + (fy - rope_h[lvl]) * drop;
         for (int k = 0; k < A_SEGS; k++) {
-            float dxk = a->rx[r][k + 1] - a->rx[r][k];
-            float dzk = a->rz[r][k + 1] - a->rz[r][k];
+            /* al caer, la cuerda se afloja hacia el centro del ring */
+            float sg0 = drop * 1.4f *
+                        sinf((float)M_PI * (float)k / (float)(A_RP - 1));
+            float sg1 = drop * 1.4f *
+                        sinf((float)M_PI * (float)(k + 1) / (float)(A_RP - 1));
+            float x0v = a->rx[r][k] - CA[uu][0] * sg0;
+            float z0v = a->rz[r][k] - CA[uu][1] * sg0;
+            float x1v = a->rx[r][k + 1] - CA[uu][0] * sg1;
+            float z1v = a->rz[r][k + 1] - CA[uu][1] * sg1;
             seg_pose(&a->parts[19 + r * A_SEGS + k],
-                     a->rx[r][k], rope_h[lvl], a->rz[r][k], dxk, dzk);
+                     x0v, yy, z0v, x1v - x0v, z1v - z0v);
         }
     }
 }

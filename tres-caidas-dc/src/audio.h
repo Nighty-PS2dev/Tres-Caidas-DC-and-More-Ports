@@ -19,5 +19,9 @@ void audio_music(int on, float tempo);
 void audio_crowd(float intensity);
 /* SFX verbatim con pitch por luchador (idx) e intensidad (hit/land) */
 void audio_sfx(int sfx, int idx, float intensity);
+/* BUILD 75 (ajustes): interruptores de sonido/musica */
+void audio_set_sfx(int on);
+int audio_sfx_on(void);
+int audio_music_on(void);
 
 #endif

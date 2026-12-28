@@ -261,7 +261,7 @@ __attribute__((unused)) static void audio_mix(int n, int16_t *out) {
             float lo = bed_l + F * bed_b;
             bed_b += F * (bn * 0.5f - bed_l - 0.72f * bed_b);
             bed_l = lo;
-            s += bed_b * bed_gain * 3.0f;
+            s += bed_b * bed_gain * 3.0f * (mus_on ? 1.0f : 0.0f);  /* B75 */
         }
 
         /* --- musica del repo (ADPCM en loop) --- */
@@ -441,8 +441,15 @@ void audio_crowd(float intensity) {
     if (bed_gain > 0.22f) bed_gain = 0.22f;
 }
 
+/* BUILD 75: interruptor de efectos (ajustes) */
+static int sfx_enabled = 1;
+void audio_set_sfx(int on) { sfx_enabled = on ? 1 : 0; }
+int audio_sfx_on(void) { return sfx_enabled; }
+int audio_music_on(void) { return mus_on; }
+
 /* ---- SFX (ZE verbatim; idx = luchador para el pitch ba[]) ---- */
 void audio_sfx(int sfx, int idx, float intensity) {
+    if (!sfx_enabled) return;
     float b = BA[idx >= 0 && idx < 6 ? idx : 2];
     switch (sfx) {
     case A_JUMP:  qt(2, 250 * b, 520 * b, 0.14f, 0.28f, 0); break;

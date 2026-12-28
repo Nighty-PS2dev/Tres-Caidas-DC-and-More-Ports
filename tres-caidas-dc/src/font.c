@@ -60,7 +60,7 @@ void font_begin(void) {
     pvr_prim(&hdr, sizeof(hdr));
 }
 
-void font_text(float x, float y, uint32_t argb, const char *s) {
+void font_text_s(float x, float y, uint32_t argb, const char *s, float scale) {
     /* B35: los glifos se acumulan en un buffer y se envian en bloques
        grandes (antes 5 pvr_prim por glifo). El stream TA es identico:
        header + strip por glifo, todo dentro del buffer. */
@@ -81,8 +81,8 @@ void font_text(float x, float y, uint32_t argb, const char *s) {
         float v0 = (float)((idx >> 4) * CELL_H) / (float)ATLAS_H;
         float du = (float)GLYPH_W / (float)ATLAS_W;
         float dv = (float)GLYPH_H / (float)ATLAS_H;
-        float x0 = x, x1 = x + GLYPH_W;
-        float y0 = y, y1 = y + GLYPH_H;
+        float x0 = x, x1 = x + GLYPH_W * scale;
+        float y0 = y, y1 = y + GLYPH_H * scale;
 
         if (fn + 5 > 1024) {
             pvr_prim(fbuf, (size_t)fn * sizeof(pvr_vertex_t));
@@ -102,4 +102,8 @@ void font_text(float x, float y, uint32_t argb, const char *s) {
         fbuf[fn++] = v;
     }
     if (fn) pvr_prim(fbuf, (size_t)fn * sizeof(pvr_vertex_t));
+}
+
+void font_text(float x, float y, uint32_t argb, const char *s) {
+    font_text_s(x, y, argb, s, 1.0f);
 }

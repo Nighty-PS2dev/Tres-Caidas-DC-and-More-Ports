@@ -25,7 +25,7 @@
 
 const char *FIGHTER_NAMES[8] = {
     "AJOLOTE", "NOPALON", "TECOLOTE", "CATRINA", "JAGUAR", "TLACUACHE",
-    "COZIYOTE", "CALARIACHI"
+    "COYOTE", "MARIACHI"
 };
 const char *FIGHTER_NICKS[8] = {
     "El remolino de Xochimilco",
@@ -328,7 +328,7 @@ static void build_body(int k, const Pal *P) {
               N_HIP, ZR, v(1.3f, .9f, .5f));
         sphp(.038f, 0, .565f, .335f, (mainc == 0x26201c ? deep : mainc), N_HIP);
     }
-    /* COZIYOTE: cola enorme que se curva hacia arriba (punta crema)
+    /* COYOTE: cola enorme que se curva hacia arriba (punta crema)
        y cinturon dorado de campeon */
     if (k == 6) {
         static const float TAILP[6][4] = {
@@ -346,7 +346,7 @@ static void build_body(int k, const Pal *P) {
         sph_a(.10f, 0, .565f, .305f, 0xe8c15c, N_HIP, ZR, v(1.7f, 1.05f, .5f));
         sphp(.042f, 0, .565f, .35f, 0x8a6a1f, N_HIP);
     }
-    /* CALAVERA MARIACHI: hombreras de chaqueta, costillas marcadas,
+    /* MARIACHI: hombreras de chaqueta, costillas marcadas,
        moño rojo, botones dorados y cinturon con calavera */
     if (k == 7) {
         for (int r = -1; r <= 1; r += 2) {
@@ -584,7 +584,7 @@ static void build_head(int k, const Pal *P) {
         break;
     }
     case 6: {
-        /* COZIYOTE (look de la imagen): antifaz teal/naranja de luchador,
+        /* COYOTE (look de la imagen): antifaz teal/naranja de luchador,
            orejas puntiagudas, hocico claro, colmillos y sonrisa abierta.
            Es la base de diseño de todos sus trajes; cambia la paleta. */
         uint32_t teal = 0x1593a8;
@@ -613,7 +613,7 @@ static void build_head(int k, const Pal *P) {
         break;
     }
     case 7: {
-        /* CALAVERA MARIACHI (look de la imagen): cara de calavera con
+        /* MARIACHI (look de la imagen): cara de calavera con
            flores en las cuencas y ojos brillantes, sombrero enorme con
            pompones de colores, bigote y sonrisa dentada. */
         uint32_t facec = (mainc == 0x23212b) ? 0xf5efdd : soft;
@@ -701,7 +701,7 @@ static void build_head(int k, const Pal *P) {
 }
 
 /* ------------------------------------------------------------ guitarra
-   Calariachi (BUILD 62): dos grupos de partes intercambiables por
+   Mariachi (BUILD 62): dos grupos de partes intercambiables por
    escala — 0: a la espalda (colgada del torso), 1: en la mano derecha
    (antebrazo). gtr_vis muestra uno y colapsa el otro. */
 static void gtr_reg(int node, V3 rot, V3 scl, float ax, float ay, float az) {
@@ -757,6 +757,53 @@ static void build_guitar(void) {
     gsph(.072f, .638f, .819f, .581f, hole, N_FORR, v(.9f, 0, -.1f), v(1, 1, .3f));
     gtub(.649f, .882f, .620f, .686f, 1.089f, .999f, .042f, .033f, woodd, N_FORR);
     gsph(.07f, .694f, 1.134f, 1.088f, woodd, N_FORR, v(.9f, 0, -.1f), v(.8f, 1.5f, .4f));
+}
+
+/* ------------------------------------------------------------ silla
+   Silla de metal plegable en la mano derecha (BUILD 64): grupo de
+   partes en foreR, visible solo cuando sim.chair (escala 0/1). */
+static void ch_reg(int node, V3 rot, V3 scl, float ax, float ay, float az) {
+    int n = B->ch_n;
+    if (n >= 12 || B->nparts <= 0) return;
+    B->ch_idx[n] = B->nparts - 1;
+    B->ch_pos[n][0] = ax - BIND[node][0];
+    B->ch_pos[n][1] = ay - BIND[node][1];
+    B->ch_pos[n][2] = az - BIND[node][2];
+    B->ch_rot[n][0] = rot.x; B->ch_rot[n][1] = rot.y; B->ch_rot[n][2] = rot.z;
+    B->ch_scl[n][0] = scl.x; B->ch_scl[n][1] = scl.y; B->ch_scl[n][2] = scl.z;
+    B->ch_n++;
+}
+static void chsph(float rad, float ax, float ay, float az, uint32_t rgb, V3 rot, V3 scl) {
+    sph_a(rad, ax, ay, az, rgb, N_FORR, rot, scl);
+    ch_reg(N_FORR, rot, scl, ax, ay, az);
+}
+static void chtub(float x0, float y0, float z0, float x1, float y1, float z1,
+                  float r0, float r1, uint32_t rgb) {
+    tub_a(x0, y0, z0, x1, y1, z1, r0, r1, rgb, N_FORR);
+    ch_reg(N_FORR, ZR, UN, BIND[N_FORR][0], BIND[N_FORR][1], BIND[N_FORR][2]);
+}
+static void ch_vis(Fighter *f, int held) {
+    float vis = held ? 1.0f : 0.0f;
+    for (int j = 0; j < f->ch_n; j++) {
+        int pi = f->ch_idx[j];
+        if (pi < 0 || pi >= f->nparts) continue;
+        float *pp = f->ch_pos[j], *rr = f->ch_rot[j], *ss = f->ch_scl[j];
+        mat4_compose(&f->parts[pi].local, v(pp[0], pp[1], pp[2]),
+                     v(rr[0], rr[1], rr[2]),
+                     v(ss[0] * vis, ss[1] * vis, ss[2] * vis));
+    }
+}
+static void build_chair_held(void) {
+    const uint32_t frame = 0x9fb2b8, panelc = 0xbcc9cd, seatc = 0xaebec3;
+    chsph(.16f, .62f, .80f, .18f, seatc, v(-.08f, 0, 0), v(1.15f, .22f, 1.05f));  /* asiento */
+    chsph(.17f, .62f, 1.08f, .06f, panelc, v(.16f, 0, 0), v(1.1f, 1.25f, .22f));  /* respaldo */
+    chtub(.50f, .78f, .08f, .50f, 1.04f, .02f, .022f, .022f, frame);   /* postes del respaldo */
+    chtub(.74f, .78f, .08f, .74f, 1.04f, .02f, .022f, .022f, frame);
+    chtub(.50f, .76f, .30f, .50f, .44f, .36f, .022f, .022f, frame);    /* patas delanteras */
+    chtub(.74f, .76f, .30f, .74f, .44f, .36f, .022f, .022f, frame);
+    chtub(.50f, .76f, .06f, .52f, .46f, -.02f, .022f, .022f, frame);   /* patas traseras */
+    chtub(.74f, .76f, .06f, .72f, .46f, -.02f, .022f, .022f, frame);
+    chtub(.50f, .52f, .345f, .74f, .52f, .345f, .016f, .016f, frame);  /* travesaño */
 }
 
 void fighter_free(Fighter *f) {
@@ -831,6 +878,8 @@ static void fighter_build_pal(Fighter *f, int idx, const Pal *P) {
     build_head(idx, P);
     if (idx == 7) build_guitar();
     gtr_vis(f, 0);   /* guitarra a la espalda por defecto */
+    build_chair_held();
+    ch_vis(f, 0);    /* silla oculta hasta recogerla */
 
     rig_update(f->nodes, F_NODE_COUNT);
     B = 0;
@@ -978,8 +1027,16 @@ void fighter_animate(Fighter *f, Sim *s, float dt) {
         if (s->punchT > f->punchPrev) f->punchSide ^= 1;
         int sd = f->punchSide ? 1 : -1;              /* brazo que pega */
         d = 42.0f;
-        if (i == 6) {
-            /* COZIYOTE: guardia baja y torso a punto de girar (la cola
+        if (s->chair) {
+            /* sillazo (BUILD 64): brazo derecho con la silla, como el
+               guitarrazo pero con cualquier luchador */
+            S(J_ARMR, -(0.35f + 1.25f * e), 0, -0.2f * e);
+            S(J_FORR, -0.3f * e, 0, 0);
+            S(J_ARML, -0.9f, 0, -0.5f);
+            S(J_TORSO, 0.1f + e * 0.2f, -e * 0.55f, 0);
+            S(J_HEAD, -0.15f, e * 0.3f, 0);
+        } else if (i == 6) {
+            /* COYOTE: guardia baja y torso a punto de girar (la cola
                gira en el apply, abajo) */
             S(J_HIP, 0.2f, -e * 0.4f, 0);
             S(J_TORSO, 0.15f + e * 0.15f, e * 0.5f, 0);
@@ -989,7 +1046,7 @@ void fighter_animate(Fighter *f, Sim *s, float dt) {
             S(J_LEGL, 0.3f, 0, -0.25f);
             S(J_LEGR, -0.2f, 0, 0.25f);
         } else if (i == 7) {
-            /* CALARIACHI: guitarrazo con la derecha (la guitarra pasa
+            /* MARIACHI: guitarrazo con la derecha (la guitarra pasa
                a la mano automáticamente, ver gtr_vis) */
             S(J_ARMR, -(0.35f + 1.25f * e), 0, -0.2f * e);
             S(J_FORR, -0.3f * e, 0, 0);
@@ -1007,6 +1064,8 @@ void fighter_animate(Fighter *f, Sim *s, float dt) {
             S(J_HEAD, -0.1f, sd * e * 0.25f, 0);
         }
     }
+    if (s->chair && s->punchT <= 0.0f && !s->out && s->flat <= 0)
+        S(J_ARMR, -0.55f, 0, 0.15f);   /* silla en mano, a media altura */
     f->punchPrev = s->punchT;
 #undef S
 
@@ -1042,7 +1101,8 @@ void fighter_animate(Fighter *f, Sim *s, float dt) {
             float pf3 = 1.0f - s->punchT / s->punchDur;
             float e3 = sinf(pf3 * 3.14159f);
             float ep = e3 * e3;
-            if (i == 6) { gnode = N_TAIL; gamt = 1.0f + 1.2f * ep; }
+            if (s->chair) { gnode = N_FORR; gamt = 1.0f + 1.15f * ep; }
+            else if (i == 6) { gnode = N_TAIL; gamt = 1.0f + 1.2f * ep; }
             else if (i == 7) { gnode = N_FORR; gamt = 1.0f + 1.0f * ep; }
             else { gnode = f->punchSide ? N_FORR : N_FORL; gamt = 1.0f + 0.85f * ep; }
         }
@@ -1096,7 +1156,8 @@ void fighter_animate(Fighter *f, Sim *s, float dt) {
         if (!vis) N[N_ROOT].scl = v3(0.001f, 0.001f, 0.001f);
     }
     /* guitarra: en la mano solo mientras dura el golpe X */
-    gtr_vis(f, (i == 7 && s->punchT > 0.0f) ? 1 : 0);
+    gtr_vis(f, (i == 7 && s->punchT > 0.0f && s->chair == 0) ? 1 : 0);
+    ch_vis(f, s->chair != 0);
 
     rig_update(f->nodes, F_NODE_COUNT);
 }
@@ -1180,14 +1241,14 @@ void fighter_menu(Fighter *f, float dt, int celebrate, float camYaw) {
             S(J_ARML, -1.7f + r * 0.12f, 0.3f, -0.35f);
             S(J_ARMR, -1.7f - r * 0.12f, -0.3f, 0.35f);
             break;
-        case 6:  /* COZIYOTE: acecho de coyote, listo para azotar la cola */
+        case 6:  /* COYOTE: acecho de coyote, listo para azotar la cola */
             S(J_TORSO, 0.3f, s * 0.1f, 0);
             S(J_HEAD, -0.35f, 0, s * 0.06f);
             S(J_ARML, -0.9f, 0.4f, -0.5f);
             S(J_ARMR, -0.9f, -0.4f, 0.5f);
             S(J_HIP, 0.25f, 0, 0);
             break;
-        case 7:  /* CALARIACHI: mano al ala del sombrero, guitarra a la espalda */
+        case 7:  /* MARIACHI: mano al ala del sombrero, guitarra a la espalda */
             S(J_TORSO, 0.02f, s * 0.15f, s * 0.05f);
             S(J_HEAD, -0.12f, -s * 0.1f, -s * 0.08f);
             S(J_ARML, -0.7f, 0.9f, -0.9f - r * 0.1f);
@@ -1260,6 +1321,7 @@ void fighter_menu(Fighter *f, float dt, int celebrate, float camYaw) {
     N[N_FORL].scl = v3(1, 1, 1);
     N[N_FORR].scl = v3(1, 1, 1);
     N[N_TAIL].scl = v3(1, 1, 1);
+    ch_vis(f, 0);
     rig_update(f->nodes, F_NODE_COUNT);
 }
 
@@ -1424,6 +1486,104 @@ void fighter_party(Fighter *f, float dt, int fest, float camYaw) {
     N[N_FORL].scl = v3(1, 1, 1);
     N[N_FORR].scl = v3(1, 1, 1);
     N[N_TAIL].scl = v3(1, 1, 1);
+    ch_vis(f, 0);
+
+    rig_update(f->nodes, F_NODE_COUNT);
+}
+
+/*
+ * Pose cansado/triste (BUILD 73): port del idle "sad" del original
+ * (torso inclinado .38, cabeza baja .35 con balanceo lento, brazos
+ * caidos .1, cadera a .6) con respiracion pesada lenta y cara triste
+ * (ojos .55, ceja .55, boca cerrada). Para los perdedores del podio.
+ * El que llama coloca el root despues (como en los menus).
+ */
+void fighter_tired(Fighter *f, float dt, float camYaw) {
+    f->t += dt;
+
+    float ty = camYaw + 0.2f;
+    float ly = ty - f->yaw;
+    ly = atan2f(sinf(ly), cosf(ly));
+    f->yaw += ly * (1.0f - expf(-14.0f * dt));
+
+    Node *N = f->nodes;
+    N[N_ROOT].pos = v3(0, 0, 0);
+    N[N_ROOT].rot = v3(0, f->yaw, 0);
+    N[N_ROOT].scl = v3(1, 1, 1);
+
+    float *tg = f->tgt;
+    memset(tg, 0, sizeof(float) * F_JOINTS * 3);
+#define S(j, x, y, z) do { tg[(j)*3+0]=(x); tg[(j)*3+1]=(y); tg[(j)*3+2]=(z); } while (0)
+
+    float s = sinf(f->t * 0.9f + (float)f->idx * 2.0f);          /* balanceo de cabeza */
+    float br = sinf(f->t * 1.35f + (float)f->idx * 1.3f);        /* respiracion */
+    float g = 0.58f + br * 0.015f;                               /* cadera baja */
+    float d = 6.0f;                                              /* se desploma lento */
+
+    S(J_HIP, 0, 0, 0);
+    S(J_TORSO, 0.38f + br * 0.03f, s * 0.03f, 0);
+    S(J_HEAD, 0.35f, s * 0.18f, 0);
+    S(J_ARML, 0.10f, 0, -0.02f);
+    S(J_ARMR, 0.10f, 0, 0.02f);
+    S(J_LEGL, 0, 0, 0);
+    S(J_LEGR, 0, 0, 0);
+    S(J_CAPE, 0.10f, 0, 0);
+#undef S
+
+    /* --- cola comun: apply + hip + squash + cara triste --- */
+    float k = 1.0f - expf(-d * dt);
+    for (int j = 0; j < F_JOINTS * 3; j++)
+        f->cur[j] += (tg[j] - f->cur[j]) * k;
+
+    N[N_HIP].rot   = v3(f->cur[0],  f->cur[1],  f->cur[2]);
+    N[N_TORSO].rot = v3(f->cur[3],  f->cur[4],  f->cur[5]);
+    N[N_HEAD].rot  = v3(f->cur[6],  f->cur[7],  f->cur[8]);
+    N[N_ARML].rot  = v3(f->cur[9],  f->cur[10], f->cur[11]);
+    N[N_ARMR].rot  = v3(f->cur[12], f->cur[13], f->cur[14]);
+    N[N_LEGL].rot  = v3(f->cur[15], f->cur[16], f->cur[17]);
+    N[N_LEGR].rot  = v3(f->cur[18], f->cur[19], f->cur[20]);
+    N[N_FORL].rot  = v3(f->cur[24], f->cur[25], f->cur[26]);
+    N[N_FORR].rot  = v3(f->cur[27], f->cur[28], f->cur[29]);
+
+    float kh = 1.0f - expf(-24.0f * dt);
+    f->hipCur += (g - f->hipCur) * kh;
+    N[N_HIP].pos.y = f->hipCur;
+
+    f->sqv += (1.0f - f->sq) * 260.0f * dt;
+    f->sqv *= expf(-11.0f * dt);
+    f->sq += f->sqv * dt;
+    float sy = f->sq < 0.16f ? 0.16f : f->sq;
+    float sxz = 1.0f / sqrtf(sy);
+    N[N_ROOT].scl = v3(sxz, sy, sxz);
+
+    /* cara triste del original: ojos entrecerrados, ceja baja, boca cerrada */
+    float eyeT = 0.55f, brow = 0.55f, jaw = 0.0f;
+    f->blinkT -= dt;
+    if (f->blinkT < 0) {
+        f->blinkV = 1;
+        float rn = rand() / (float)RAND_MAX;
+        f->blinkT = (rn < 0.2f) ? 0.22f : 1.6f + rn * 3.4f;
+    }
+    f->blinkV -= dt * 7.5f;
+    if (f->blinkV < 0) f->blinkV = 0;
+    float bl = 1.0f - sinf(clampf(f->blinkV, 0, 1) * (float)M_PI);
+    f->eyeCur += (eyeT - f->eyeCur) * (1.0f - expf(-26.0f * dt));
+    float ey = f->eyeCur * bl;
+    if (ey < 0.07f) ey = 0.07f;
+    N[N_EYEL].scl.y = ey;
+    N[N_EYER].scl.y = ey;
+    f->jawCur += (jaw - f->jawCur) * (1.0f - expf(-26.0f * dt));
+    N[N_JAW].scl.y = 1.0f + f->jawCur * 0.5f;
+    N[N_BROW].rot.x = -brow * 0.16f;
+    float gs = sinf(f->t * 3.1f) * 0.10f;
+    N[N_EARL].rot.x = gs;
+    N[N_EARR].rot.x = -gs;
+    gtr_vis(f, 0);
+    N[N_TAIL].rot.y = 0.0f;
+    N[N_FORL].scl = v3(1, 1, 1);
+    N[N_FORR].scl = v3(1, 1, 1);
+    N[N_TAIL].scl = v3(1, 1, 1);
+    ch_vis(f, 0);
 
     rig_update(f->nodes, F_NODE_COUNT);
 }

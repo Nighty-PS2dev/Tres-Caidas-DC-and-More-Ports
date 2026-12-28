@@ -36,6 +36,10 @@ void r_draw_water(float t);
 void r_draw_lava(float t);   /* mapa volcan: frames del agua en gris, tint naranja */
 void r_set_camera(Camera *cam);
 int r_draw_parts(Node *nodes, Part *parts, int nparts);
+/* exencion de niebla/LOD por llamada (BUILD 68): los luchadores y su
+   sombra se dibujan siempre completos, sin fundido ni omision de
+   detalle fino (el entorno si conserva la niebla+LOD de BUILD 66) */
+void r_set_lod_off(int off);
 /* presupuesto de vertices por frame (0 = sin limite) */
 void r_budget_begin(int n);
 int r_budget_left(void);

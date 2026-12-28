@@ -43,6 +43,9 @@ typedef struct {
     /* golpe X (BUILD 62): temporizadores que main.c dispara y consume */
     float punchT, punchCd, punchDur;
     int punchDone;
+    /* power-ups (BUILD 64): boost de jalapeño y silla en mano */
+    float boostT;
+    int chair;
     float ix, iz;
     int active;
 } Sim;
@@ -59,6 +62,9 @@ void sim_pair_pass(Sim *all, int np, float dt);
 /* hook opcional: llamado en cada rebote contra cuerda para el detalle
    gelatinoso (main.c lo conecta a arena_rope_impact) */
 extern void (*sim_rope_hook)(int u, float x, float z, float nx, float nz, float power);
+/* cuerdas activas (BUILD 70): 0 = sin rebote (mapa luna, o cuerdas
+   caidas en la fase final); lo maneja main.c */
+extern int sim_ropes_on;
 /* viento del mapa azotea (BUILD 61): velocidad de viento en mundo
    que la sim suma al objetivo del servo de movimiento (y como
    aceleracion extra en knock). 0 = sin viento. Lo maneja main.c. */

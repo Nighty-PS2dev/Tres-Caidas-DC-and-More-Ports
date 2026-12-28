@@ -28,11 +28,14 @@ typedef struct {
     float rz[A_ROPES][A_RP];
     float px[A_ROPES][A_RP];
     float pz[A_ROPES][A_RP];
+    float rope_drop;   /* BUILD 70: 0 cuerdas arriba, 1 caidas al piso */
 } Arena;
 
 void arena_build(Arena *a);
 void arena_set_map(Arena *a, int map);  /* 0 lucha / 1 luna / 2 trajinera */
 void arena_update(Arena *a, float dt);
+/* fase final (BUILD 70): 0 = cuerdas en su sitio, 1 = en el piso */
+void arena_set_rope_drop(Arena *a, float f);
 /* empuje gelatinoso: u = lado (0..2), (x,z) punto de contacto,
    (nx,nz) normal de empuje, power = fuerza del golpe */
 void arena_rope_impact(Arena *a, int u, float x, float z, float nx, float nz, float power);

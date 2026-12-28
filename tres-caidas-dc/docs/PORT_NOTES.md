@@ -1514,3 +1514,380 @@ Verificado host: renders golpe de Ajolote/Jaguar (puño grande al
 pecho), Calariachi (guitarra 2x sobre la cabeza) y Coziyote (cola
 enorme girando) + test_host 13/13 + KOS OK.
 md5 .gz 9d7761811bebcbf98cc6b274f59683fc.
+
+## BUILD 64 — power-ups: jalapeño y silla
+
+Caen del cielo como los meteoros (aviso pulsante 0.8 s en el suelo +
+caída de 1.05 s girando), aterrizan sobre una baldosa viva al azar,
+flotan a ~1.05u girando sobre su eje con bob, duran 30 s (parpadean
+los últimos 4 s) y máximo hay 2 en el mapa (spawn cada 7-13 s).
+Se recogen al colisionar (radio 0.95u).
+- Jalapeño (verde, simple): boostT 7 s con velocidad x1.45 (main
+  escala el input; estela de partículas naranjas). Se refresca al
+  volver a agarrarlo.
+- Silla de metal plegable (gris azulado, simple): va en la mano
+  derecha (foreR, grupo ch_* en fighter.c, visible con sim.chair;
+  porte a media altura sin golpear). El sillazo con X usa kind 3:
+  pw 19, vy 7, stun .55, knock .65, rango 1.95, y la silla CRECE
+  2.15x al extender (como la guitarra). Se suelta SOLO al recibir
+  una embestida de dash (hit_hook con dashT>0 del atacante): cae al
+  suelo como power-up recogible en el sitio (si hay <2). Si el
+  portador sale de la arena, la silla se pierde. Con silla, la
+  guitarra del Calariachi se queda en la espalda al golpear.
+Modelos de suelo pre-construidos en main (pow_parts por tipo + nodo
+por slot; disco de aviso propio). Verificado host: renders silla y
+sillazo de Ajolote y Calariachi (guitarra ausente de la mano con
+silla) + test_host 13/13 + KOS OK. md5 .gz 679c3b087091c764c5d2ca7207379d25.
+
+## BUILD 65 — esqueleto emerge subiendo + partículas de fuego
+
+Diagnóstico: la lógica del esqueleto no cambió desde B61 (diff limpio)
+ni cambiaban los puntos SP (quedan sobre baldosas vivas en el mapa 4).
+Lo que se veía "incorrecto" era la animación: en estado 1 la lápida
+subía sola con el esqueleto fijo bajo tierra (y=-2) y aparecía de
+golpe al pasar a estado 2. Fix: en estado 1 la raíz del esqueleto
+sube -2 -> 0 en sincronía con la lápida (sale de la tumba).
+
+Partículas (el sistema FX estaba sano; faltaban efectos):
+- Meteoro cayendo: AHORA con estela de fuego (FX_BOOM 2/frame +
+  splat naranja cada ~4 frames en la cabeza del meteoro).
+- Impacto del meteoro: burst 26 -> 44 FX_BOOM + 12 FX_STAR + splats
+  más grandes (2 capas).
+- Jalapeño al recogerlo: llamarada FX_BOOM 18 + splat naranja 1.8
+  (antes solo puff blanco). Con la silla: chispas FX_STAR.
+- Estela del boost: FX_BOOM 2 a frames alternos en los pies (antes
+  splat chico y espaciado, casi invisible).
+Ojo con el pool FX_MAX=220: la estela usa bursts chicos continuos
+para no saturarlo y dejar sitio a la explosión/KO.
+Verificado: KOS OK (main.c no entra en test_host ni dump_render).
+md5 .gz 104067e1428c0b849bbc6c19b1990161.
+
+## BUILD 66 — pooling, LOD, IA a 20 Hz y niebla
+
+Adaptación de las 3 técnicas clásicas a este motor (C en Dreamcast,
+sin GC; los "objetos" por frame ya eran pools estáticos):
+1. Object pooling: el pool de partículas FX pasa de arreglo compacto
+   (desplazaba structs cada frame) a FREELIST circular con flag on:
+   emitir reutiliza el primer slot libre O(1), apagar es marcar on=0.
+   Ya eran pools pre-instanciados (sin alloc por frame): meteoros,
+   rocas, ráfagas de viento (24), power-ups (2 slots con mallas
+   pre-construidas), tiles, arena y los 8 luchadores fs[].
+2. LOD: (a) en la niebla, pasado el 55% del factor las partes con
+   radio < 0.11 dejan de dibujarse (detalle fino primero en
+   desaparecer); (b) la sombra copia solo partes con br >= 0.085
+   (antes copiaba las ~160 partes siempre). Los luchadores ya tenían
+   LOD de construcción por radio de esfera.
+3. Cálculos por frame: la IA de CPU corre cada 3 frames (20 Hz con
+   dt x3; in_ix/in_iz ahora persisten para la CPU, el humano se
+   reinicia cada frame). tiles_at ya era O(1) (redondeo cúbico).
+4. NIEBLA (nueva): mezcla por parte hacia el color del horizonte del
+   cielo de cada mapa (tabla en r_set_sky_mode, render.c), near 15 /
+   far 28 desde la cámara. Los luchadores (a ~13.5-16 de la cámara)
+   quedan nítidos; los bordes de la arena y los espectadores lejanos
+   se funden en el color del cielo y a factor 1 dejan de dibujarse.
+   El agua/lava texturizada no entra (ruta aparte).
+Verificado host: test_host 13/13 + renders cenital/frente con niebla
+sutil en el fondo + KOS OK. md5 .gz 5f0efa84f8a28d43e362cb7448bb2ac0.
+
+## BUILD 67 — menu dividido en 3 pantallas (LOBBY / VESTIDOR / MODO)
+
+Redibujo completo de los menus siguiendo las capturas de tres-caidas-v3.html,
+con primitivas 2D nuevas en ui.c (ui_tri, ui_quad4 inclinados, ui_line,
+ui_disc) y props 3D de menu en main.c (podios por slot y gong-sol):
+- Barra superior comun: titulo de la pantalla, 6 botones-icono con relieve
+  (play, perchero, trofeo, carrito, correo naranja con insignia 6, engranaje;
+  el activo en rosa) y pildoras corona/monedas decorativas a la derecha
+  (sin economia en el puerto todavia). BUILD 67 visible en las 3 pantallas.
+- LOBBY: cartel TRES/CAIDAS, barras de nivel decorativas, ficha "EN ESTA
+  ESQUINA" del primer reclamado, rejilla de retratos del roster (con franja
+  del slot que lo usa), luchadores sobre podios de colores P1 rosa/P2 verde/
+  P3 azul, tarjetas JUGADOR 1-3 con triangulos-cursor por mando y boton
+  JUGAR!/START pulsante. Camara frontal fija con balanceo suave (adiós orbita
+  completa, que juntaba a los luchadores al girar).
+- VESTIDOR: mismo luchador grande sobre su podio (color de su slot) con
+  cartel de nombre/apodo partido en 2 lineas, papel picado y fondo teal
+  (sky_mode 4), pestanas J1/J2/J3+ a la izquierda y panel derecho con
+  pestanas LUCHADOR/TRAJES/FESTEJOS: rejilla 2x4 de luchadores (chip P# si
+  esta ocupado), tarjeta destacada + rejilla 3x4 de trajes, tarjeta
+  destacada + rejilla 3x2 de festejos (el preview 3D baila el festejo
+  elegido en vivo). Controles: D-pad en rejilla, X/Y cambian de pestana,
+  B vuelve de pestana/al lobby, A o START: listo. Nombres abreviados en
+  tarjetas chicas (fonte fija de 12 px); el nombre completo va en la
+  tarjeta destacada.
+- MODO DE JUEGO: escena frontal con los reclamados en el ring y el gong-sol
+  con martillo detras, etiquetas J1/J2/J3; nombre del modo grande con
+  subrayado de color y selector de duracion con discos numerados; los otros
+  4 modos son columnas verticales inclinadas (icono, nombre en letras
+  apiladas, semitono) con miniatura del personaje en orden P1, P2, P3, P1
+  abajo. Controles pedidos: IZQ/DER cambian el modo, ARR/ABA la duracion;
+  X alterna el rival (CPU/HUM, chip amarillo junto al selector) y A/START
+  pulsa ¡SORTEAR MAPA!. Barra inferior con Volver, descripcion corta del
+  modo y ayudas con flechas dibujadas.
+Verificado: test_host 13/13 + KOS make/disc OK. md5 .gz
+baa95e14e83ea011d55a4424075428b7.
+
+## BUILD 68 — LOD fuera de luchadores/sombra + carrusel de modos
+
+1. LOD/niebla ya NO aplican a los luchadores ni a su sombra (correccion
+   pedida: se veia mal). render.c gana r_set_lod_off(): con la exencion
+   activa no se omite detalle fino, no se descarta por niebla total ni se
+   mezcla hacia el color de niebla. Se activa al dibujar luchadores de
+   partida, sus sombras (draw_shadow vuelve a copiar TODAS las partes; se
+   quito el corte br>=0.085 de B66) y los previews de menu. El entorno
+   (arena/losas/props) conserva niebla+LOD de B66.
+2. Pantalla de modo rehecha como carrusel de puertas corredizas (capturas
+   nuevas del usuario): los 5 modos son paneles en fila; el elegido se abre
+   a 330 px como ventana con la escena 3D y franja inferior de su color
+   (nombre + selector de duracion con discos), los demas quedan como
+   columnas verticales inclinadas con icono, nombre apilado, miniatura
+   (P1,P2,P3,P1,P2 por modo via (mm+2)%3) y etiqueta de duracion elegida
+   (3 RND / 2 MIN / 3 VID / 30 SEG / SIN FIN). La apertura se anima:
+   ms_sel_f interpola los rectangulos y la camara desliza su encuadre
+   (MODE_CAMX por modo) a la par.
+3. Fondo 3D y color predominante por modo: RONDAS gong-sol con martillo
+   (cielo 1), CONTRARRELOJ cronometro dorado con pantalla que muestra la
+   duracion elegida ("2:00", chip proyectado sobre la campana; cielo 1),
+   VIDAS corazon rosa (cielo 6), CINTURON sol + cinturon-medalla
+   (cielo 4), TIEMPO INFINITO doble aro rosa/dorado (cielo 4).
+4. Rival en dos pasos: A/START en un modo ya no arranca la partida: abre el
+   panel "CONTRA QUIEN?" con VS CPU (la maquina) / VS OP (con amigos);
+   IZQ/DER elige, A juega, B vuelve a los modos. Se quito el chip X de rival
+   de la BUILD 67.
+Verificado: test_host 13/13 + KOS make/disc OK. md5 .gz
+3f47e79c049e2eaacf4f30df1cf0d960.
+
+## BUILD 69 — limpieza del lobby/barra y movimiento lateral real
+
+Correcciones tras probar la BUILD 67 en Flycast (captura del usuario):
+- Barra superior: fuera los iconos de tienda (carrito), notificaciones
+  (correo) y ajustes (engranaje), que no existen en el juego; quedan solo
+  play/perchero/trofeo centrados. Tambien fuera las pildoras decorativas
+  de corona/monedas moradas (economia falsa, igual que el nivel).
+- Lobby: fuera las barras NIVEL 3 / TI 156/300 / APRENDIZ y la rejilla de
+  retratos del roster (AJO/NOP/...). Las ayudas quedan en un panel oscuro
+  legible (antes el texto crema se perdia sobre las losas claras).
+- Movimiento lateral: el problema era doble. (a) Los menus solo leian el
+  D-pad, pero las flechas del teclado en Flycast mapean al stick analogico:
+  ahora el stick tambien cuenta como D-pad en TODOS los menus (sbtn con
+  zona muerta 40 + deteccion de borde, prev_btn guarda sbtn). (b) En el
+  lobby, IZQ/DER ahora cambian de verdad el luchador del slot bajo el
+  cursor (si es tuyo o esta libre, con rebuild del preview en el podio);
+  ARR/ABA mueven el cursor de jugador P1/P2/P3.
+Verificado: KOS make/disc OK (host sin cambios de logica). md5 .gz
+9fc798284683dc827918ff7e4f72f75f.
+
+## BUILD 70 — fase final de ronda: riendas abajo + caida de baldosas
+
+Cierre del contenido original. La ronda (no la partida: se reinicia en
+reset_round y en start_game) tiene reloj propio (match_elapsed, solo
+avanza en juego sin pausa ni transicion de ronda):
+- A los 30 s: cartel central "RIENDAS ABAJO" (naranja) o "SE CAE LA LONA"
+  (azul, solo en el mapa 1) + campana. Las 9 cuerdas caen animadas en
+  ~1.2 s al piso (arena.rope_drop: bajan por nivel y se aflojan hacia el
+  centro) y pierden su rebote (sim_ropes_on / sim.c).
+- El mapa Luna ya no tiene cuerdas desde el inicio (arena_set_map oculta
+  los nodos de segmentos 16..87 y sim_ropes_on=0 siempre ahi).
+- Cada 10 s desde el aviso: tiles_phase_break() rompe una baldosa viva al
+  azar (temblor 0.55 s, caida) marcada norestore: NO regenera en la ronda
+  (T_ML se queda quieta en tiles_update) y vuelve con el tiles_reset de la
+  siguiente ronda, como pidio el usuario. Minimo de ring: no rompe si
+  tiles_left<=5. En menus las cuerdas siempre vuelven arriba.
+Verificado: test_host 13/13 + KOS make/disc OK. md5 .gz
+5dc31109e344bcc4277845fe0bf3f2dd.
+
+## BUILD 71 — fix: OP sincronizados (un mando = un jugador)
+
+Bug reportado: en VS OP, P2 y P3 se movian junto a P1. Causa raiz: el lobby
+permitia que UN mando reclamara los 3 slots (mover cursor + A tres veces);
+start_game(OP) asignaba ese mismo ctrl a los 3 Ply y la entrada de juego
+les escribia a todos el mismo btn/stick en cada frame (sincronizados).
+Fix en dos capas:
+1. Lobby: al reclamar un slot, el mando suelta cualquier otro que tuviera
+   (slot_of + claimed=-1). Un mando solo puede poseer un slot.
+2. start_game (rama OP): si dos Ply compartieran ctrl, los duplicados
+   pasan a CPU (ctrl=-1); nunca hay dos humanos con el mismo mando.
+Nota para Flycast con teclado: para jugar OP de verdad cada puerto debe
+ser un dispositivo con teclas DISTINTAS (Config > Controles: teclado en
+puerto A/B/C con perfiles diferentes, p.ej. WASD+QER / IJKL+UOP /
+flechas+Enter+...); con el mismo perfil en los 3 puertos, los 3 mandos
+leen las mismas teclas y el juego solo puede dar un slot por mando fisico.
+Verificado: KOS make/disc OK. md5 .gz 4d9ed2f6bb76e44354af8f8257229fc5.
+
+## BUILD 72 — minimo 2 luchadores (AI 1v1 / OP sin CPU) + Coyote y Mariachi
+
+Pedido final del usuario: que minimo se pueda jugar con 2 jugadores en
+AI y OP; precisado al preguntarle: "si elegis AI, seria un humano y una
+cpu; si elegis OP serian dos humanos y nada mas" (y relleno CPU si OP
+arrancara con 1 solo).
+- start_game VS AI: entran exactamente 2 luchadores, el titular humano
+  + 1 CPU (antes 1 humano + 2 CPU). La CPU usa el personaje/skin del
+  primer slot reclamado que no sea el titular; si no hay ninguno,
+  sortea un personaje libre (sin repetir el del titular) en un slot
+  sin reclamar, como antes.
+- start_game VS OP: entran los humanos reclamados y, con 2+, ninguna
+  CPU (dos humanos y nada mas; un tercer humano solo entra si un tercer
+  mando reclamo su slot). Con 1 solo humano se rellena 1 CPU con
+  personaje libre de un slot sin reclamar, para cumplir el minimo de
+  2 luchadores.
+- Renombres del roster: COZIYOTE -> COYOTE y CALARIACHI (la calavera
+  mariachi) -> MARIACHI en FIGHTER_NAMES y en los comentarios de
+  fighter.c/fighter.h; abreviaturas de menu COZ -> COY y CAL -> MAR.
+  El "coyote time" de sim.c (campo coyote) no se toca: es la mecanica.
+Verificado: test_host 13/13 + KOS make/disc OK; strings del ELF con
+BUILD 72 / COYOTE / MARIACHI y sin COZIYOTE / CALARIACHI. md5 .gz
+8031ed86d87a096c471e1b89098717bb.
+
+## BUILD 73 — pausa nueva, momento campeon y podio final con estadisticas
+
+Pedido con capturas del original (tres-caidas-v3.html):
+- PAUSA: fondo oscurecido, "Pausa" grande (texto escalado nuevo
+  font_text_s/ui_text_s/tbig) y 3 botones verticales: Seguir luchando
+  (rosa al elegir), Como se juega y Salir al menu (vuelve al LOBBY).
+  La ayuda es una pantalla sobre la pausa con el objetivo del modo y
+  los controles (mover, A salto/plancha, B dash, X golpe, START);
+  A/B/START vuelve a la pausa. START ya no abre la pausa durante el
+  momento campeon.
+- MOMENTO CAMPEON: al ganar la partida la sim se congela; titulo
+  "CAMPEON!" grande arriba SIN panel (no tapa al jugador), subtitulo
+  segun el modo ("X GANA CON N RONDAS GANADAS", a una sola ronda,
+  minutos, vidas, segundos...), el ganador festeja con SU festejo
+  (fighter_party, fest de su slot) mirando a la camara que lo enfoca,
+  los demas quedan cansados (fighter_tired nueva, idle "sad" del
+  original) y hay confeti. Dura ~3 s. El aviso de ronda tambien subio
+  arriba sin panel.
+- PODIO FINAL (M_PODIUM nuevo): camara frontal baja y cercana sobre el
+  mismo anillo (restaurado entero): ganador al frente festejando, los
+  demas atras con pose cansada. A la derecha, titulo "Jugador N
+  campeon ..." + nombre grande y tabla crema por jugador (orden:
+  ganador primero, luego 2a columna y tumbados): RON./VID./SEG./PTS
+  segun el modo (rondas ganadas / vidas / segundos / puntos), ABAT.
+  (rivales tumbados fuera del ring, credito al ultimo agresor),
+  EMB. (dash lanzados), PLA. (planchas lanzadas) y GOL. (golpes X
+  conectados) — stats nuevas tumbados/topes/planchas/golpes contadas
+  como en el original (topes++ al dash, planchas++ al slam).
+  Botones: REVANCHA (start_game mismo modo/rival), CAMBIAR MODO
+  (M_MODESEL) y CAMBIAR LUCHADOR (M_LOBBY); cualquier mando elige.
+Verificado: test_host 13/13 + KOS make/disc OK; strings del ELF con
+BUILD 73 / CAMPEON / botones. md5 .gz ee1e911fb594a029760eaaa9f9020da6.
+
+## BUILD 74 — pantalla de carga del escenario con vista previa
+
+Pedido con captura del original ("El siguiente mapa es..." + marco con
+el Volcan): al empezar cada partida (desde MODESEL o desde REVANCHA del
+podio) se muestra ~2.8 s la pantalla de carga del escenario elegido:
+- Vista previa EN VIVO del mapa real en 3D (arena/tiles/agua/lava/
+  cielo del mapa, con los luchadores de la partida en formacion en sus
+  puntos de salida mirando a la camara) dentro de un marco dorado
+  sobre fondo oscurecido, con paneo suave de camara.
+- Titulo "El siguiente mapa es...", nombre grande del mapa
+  (LA ARENA / LA LUNA / LA TRAJINERA / LA AZOTEA / DIA DE MUERTOS /
+  EL VOLCAN / EL NEVADO) con su regla (card/rule de Ln del original,
+  adaptadas a las mecanicas del port), linea del modo elegido
+  (ej. "Rondas. Una sola ronda.") y barra de carga dorada.
+- A/START salta la carga (pasado 1 s, sin que el pulso salte tambien
+  en la lucha); B vuelve a cambiar modo/rival ("Cambiar modo" de la
+  captura), con el pulso de B neutralizado para no rebotar al lobby.
+  Al entrar la campana suena y los luchadores ya miran al frente.
+  Entre rondas NO hay carga (solo al inicio de la partida).
+Verificado: test_host 13/13 + KOS make/disc OK. md5 .gz
+d040f9ed51010944e07d4188f3f07668.
+
+## BUILD 75 — menu de AJUSTES (sonido, musica, controles, como se juega)
+
+Pedido final con captura de la pantalla AJUSTES del original. Nueva
+pantalla M_SETTINGS, accesible con Y desde el LOBBY (linea "Y: AJUSTES"
+en su panel de ayudas) y desde MODESEL (sin perder el modo apuntado);
+la barra superior gana el cuarto icono de engrane (rosa en Ajustes).
+- Tarjetas arriba como la captura: SONIDO (Encendido/Apagado, rosa al
+  elegir), MUSICA (Encendida/Apagada), CONTROLES (Ver) y COMO SE
+  JUEGA (Ver). Navegacion: flechas (IZQ/DER/ARR/ABA) entre las 4
+  tarjetas y el boton Volver inferior; A/START activa, B vuelve a la
+  pantalla anterior (lobby o modo).
+- SONIDO apaga los SFX (audio_set_sfx nuevo en audio.c; los ya
+  sonando terminan). MUSICA apaga la pista y el murmullo del publico
+  (audio_music + cama atada a mus_on) pero deja los golpes.
+  Los interruptores viven solo en la sesion (sin guardado VMU).
+- Panel crema inferior: CONTROLES muestra la cruceta y los botones
+  mando por cada Jugador 1/2/3 ("Un mando por jugador en la
+  Dreamcast"); COMO SE JUEGA muestra el objetivo del modo elegido y
+  los controles (mover, A salto/plancha, B dash, X golpe, START,
+  pisos rotos y fase final). Fondo: el anillo del lobby con podios y
+  luchadores reclamados, camara/cielo del lobby.
+Verificado: test_host 13/13 + KOS make/disc OK (un error de parentesis
+en el ternario del cielo corregido y recompilado). md5 .gz
+3d8b971f3e81157988fc1a5398bde658.
+
+## BUILD 78 — nadie nace sobre baldosa vacía + CPU que evita huecos
+- **Generación segura** (`tiles_safe_idx` / `tiles_nearest_safe` en
+  tiles.c): baldosa sana = presente (no hueco del mapa), intacta
+  (T_XI: no temblando/caída/restaurándose) y sin hielo.
+  `spawn_pos()` en main.c elige, para cada jugador, la sana más
+  cercana a su punto fijo GM_SPAWN y distinta de las ya asignadas.
+  Aplicado en `start_game` (las 4 generaciones: VS AI humano/CPU,
+  OP humanos y CPU de relleno) y en `reset_round`, que ahora hace
+  `tiles_reset` ANTES de recolocar (antes recolocaba sobre el piso
+  de la ronda anterior). La foto del podio también se aparta de un
+  hueco a la sana más cercana (p. ej. el cráter del volcán); en
+  mapas normales las posiciones no cambian.
+- **Respawn tras caer** (sim.c): el azar solo acepta baldosas
+  sanas (antes el fallback era `tiles_at(0,0)`, ¡el hueco central
+  del volcán!); si nada sale sano, la sana más cercana al centro;
+  si no hay ninguna, sigue cayendo y reintenta.
+- **CPU que evita huecos** (`ai_input`, BUILD 78): sondea el piso
+  con `ai_bad_at/ai_bad_dir` (hueco, caída, temblor, restaurándose,
+  hielo, fuera del ring; margen lateral ±0.38). Si está parada
+  sobre baldosa mala, huye a la sana más cercana. Si no, puntúa
+  giros de 0–180° sobre la dirección al rival restando penalización
+  por piso malo a 0.8/1.45/2.1 m y camina al mejor; si todas las
+  salidas cercanas están cortadas, frena en vez de entrar al hueco.
+  El dash usa la dirección ya corregida y no se dispara frenado.
+- Verificado: host 13/13; chequeo propio por mapa (los 3 puntos
+  fijos son sanos en los 7 mapas —layout inicial intacto—, el
+  centro del volcán se salta a la sana más cercana y una baldosa
+  ML nunca se elige); KOS + disco OK. md5 `.cdi.gz`
+  `e467851bec5f383162e431a826b81d6f`.
+  Entregado como `tres-caidas-f9-BUILD78.cdi.gz` (+ `.cdi`).
+
+## BUILD 77 — fase final solo Rondas + centro de baldosas rojas + sin niebla
+- **Fase final solo en modo Rondas**: riendas abajo a los 30 s y
+  baldosa cada 10 s quedan dentro de `if (gm_mode == GM_RONDAS)`;
+  en los demás modos `sim_ropes_on` se mantiene encendido y no cae
+  nada. `match_elapsed` solo avanza en Rondas.
+- **Centro del ring**: eliminado el disco plano rojo (malla
+  `mesh_disc` r=3.05 colgada de la losa central, que cortaba las
+  baldosas caídas). Las baldosas de anillo ≤1 ahora usan la malla
+  `mesh_top[9]` roja (0xd8202f) como top, así que el centro se ve
+  como círculo de baldosas tintadas y si una cae, se ve el hueco y
+  la base. Los conjuntos de puntos amarillos en anillos 2–3 no
+  cambian.
+- **Sin niebla**: retirado el factor de distancia por parte en
+  `render.c` (ya no hay mezcla hacia color de niebla ni recorte
+  LOD por niebla); todo se dibuja con su color entero. El culling
+  por frustum sigue activo.
+- Verificado: host 13/13, KOS + disco OK. md5 `.cdi.gz`
+  `d1c1b4d98cdd36d2477e11a2fb2edb5b`.
+  Entregado como `tres-caidas-f9-BUILD77.cdi.gz` (+ `.cdi`).
+
+## BUILD 76 — fix textos escalados + camara de ronda ganada
+
+Reporte del usuario con captura Flycast del podio (BUILD 75):
+los textos con escala (tbig/ui_text_s de BUILD 73-75) se veian
+bugueados/solapados, los encabezados de la tabla se pegaban entre
+columnas y el subtitulo del campeon se cortaba a la derecha.
+- Todos los textos vuelven a la fuente normal tamano 1 en negrita
+  (tbig ahora ignora la escala y usa tcenb; botones de pausa/podio,
+  tarjetas y Volver de ajustes, ayudas y subtitulo del podio con
+  ui_text comun). Titulos mas chicos pero nitidos, como el resto
+  de la UI del port.
+- Tabla del podio: encabezados de 3 letras sin solapar (RON/VID/
+  SEG/PTS segun el modo, ABT abatidos, EMB embestidas, PLA planchas,
+  GOL golpes) y subtitulo corto "J1 campeon a una sola ronda" para
+  que entre en la tabla. Se quito la ayuda inferior del podio (se
+  pisaba con la linea de FPS).
+- RONDA GANADA (pedido): durante round_over la camara se acerca
+  suavemente al ganador de la ronda (radio animado cam_rad_cur:
+  entra de 13.5 a 9.0 y vuelve al reiniciar) y el ganador reproduce
+  su pose/festejo de victoria mirando a la camara, igual que en el
+  momento campeon (fighter_party con su fest).
+Verificado: test_host 13/13 + KOS make/disc OK; sin llamadas
+ui_text_s en main.c. md5 .gz 64b3d04e830152403b6ab6eaa43b24b3.

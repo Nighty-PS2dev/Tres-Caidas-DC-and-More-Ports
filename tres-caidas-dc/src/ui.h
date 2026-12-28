@@ -45,6 +45,8 @@ void ui_bar(float x, float y, float w, float h, float frac,
 
 /* texto con sombra (pasa por font_text) */
 void ui_text(float x, float y, uint32_t argb, const char *s);
+/* Texto con escala (1 = normal; BUILD 73 para titulos grandes). */
+void ui_text_s(float x, float y, uint32_t argb, const char *s, float scale);
 
 /* flecha cursor apuntando a la derecha (para la opcion activa) */
 void ui_arrow(float x, float y, float size, uint32_t argb);
@@ -54,5 +56,19 @@ void ui_card(float x, float y, float w, float h, uint32_t col, int sel);
 
 /* caja de texto dentro de un panel (fondo sutil) */
 void ui_slot(float x, float y, float w, float h, uint32_t fill);
+
+/* --- primitivas extra (BUILD 67: menu en 3 pantallas) --- */
+/* triangulo suelto (iconos) */
+void ui_tri(float x0, float y0, float x1, float y1,
+            float x2, float y2, uint32_t argb);
+/* cuadrilatero en orden de strip: (TL,TR,BL,BR) — permite paralelogramos
+   inclinados (columnas de modo) y rombos/necesidades de los iconos */
+void ui_quad4(float x0, float y0, float x1, float y1,
+              float x2, float y2, float x3, float y3, uint32_t argb);
+/* linea gruesa de (x0,y0) a (x1,y1) */
+void ui_line(float x0, float y0, float x1, float y1,
+             float w, uint32_t argb);
+/* disco octogonal aproximado (centro cx,cy, radio r) */
+void ui_disc(float cx, float cy, float r, uint32_t argb);
 
 #endif

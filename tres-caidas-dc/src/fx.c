@@ -13,11 +13,14 @@
 
 #define FX_CULL2 32.0f * 32.0f
 
+/* OBJECT POOLING (BUILD 66): pool fijo con freelist circular.
+   Emitir reutiliza el primer slot libre (O(1) amortizado) sin
+   desplazar el arreglo; apagar marca on=0. */
 static Fx fx[FX_MAX];
-static int fx_n;
+static int fx_cur = 0;
 
-void fx_init(void) { memset(fx, 0, sizeof(fx)); fx_n = 0; }
-void fx_clear(void) { fx_n = 0; }
+void fx_init(void) { memset(fx, 0, sizeof(fx)); fx_cur = 0; }
+void fx_clear(void) { memset(fx, 0, sizeof(fx)); fx_cur = 0; }
 
 static void rnd(int seed, int k, float *a, float *b, float *c) {
     uint32_t s = (uint32_t)seed * 2654435761u + (uint32_t)k * 40503u;
@@ -31,12 +34,17 @@ static void rnd(int seed, int k, float *a, float *b, float *c) {
 
 static void emit(float x, float y, float z, float vx, float vy, float vz,
                  float dur, float size, int rgb, int glw) {
-    if (fx_n >= FX_MAX) return;
-    Fx *f = &fx[fx_n++];
-    f->x = x; f->y = y; f->z = z;
-    f->vx = vx; f->vy = vy; f->vz = vz;
-    f->t = 0; f->dur = dur; f->size = size;
-    f->rgb = rgb; f->glw = glw;
+    for (int k = 0; k < FX_MAX; k++) {
+        int i = (fx_cur + k) % FX_MAX;
+        if (fx[i].on) continue;
+        fx_cur = (i + 1) % FX_MAX;
+        Fx *f = &fx[i];
+        f->x = x; f->y = y; f->z = z;
+        f->vx = vx; f->vy = vy; f->vz = vz;
+        f->t = 0; f->dur = dur; f->size = size;
+        f->rgb = rgb; f->glw = glw; f->on = 1;
+        return;
+    }
 }
 
 /* paletas por tipo: devuelven colores al azar del set */
@@ -103,9 +111,8 @@ void fx_splat(float x, float y, float z, float nx, float nz,
 }
 
 void fx_confetti(void) {
-    if (fx_n >= FX_MAX - 4) return;
     float a, b, c;
-    rnd((int)(rand() & 0xffff), fx_n, &a, &b, &c);
+    rnd((int)(rand() & 0xffff), (int)(rand() & 0xffff), &a, &b, &c);
     int paln;
     const int *pal = fx_palette(FX_DEFAULT, &paln);
     emit(-6.0f + 12.0f * a, 6.5f + 2.0f * b, -6.0f + 12.0f * c,
@@ -114,29 +121,27 @@ void fx_confetti(void) {
 }
 
 void fx_update(float dt) {
-    int w = 0;
-    for (int i = 0; i < fx_n; i++) {
+    for (int i = 0; i < FX_MAX; i++) {
         Fx *f = &fx[i];
+        if (!f->on) continue;
         f->t += dt;
-        if (f->t >= f->dur) continue;
+        if (f->t >= f->dur) { f->on = 0; continue; }
         f->vy -= 9.8f * dt;            /* gravedad */
         f->x += f->vx * dt;
         f->y += f->vy * dt;
         f->z += f->vz * dt;
         if (f->y < 0.02f && f->vy < 0) { f->y = 0.02f; f->vy *= -0.35f; f->vx *= 0.7f; f->vz *= 0.7f; }
-        fx[w++] = *f;
     }
-    fx_n = w;
 }
 
 int fx_draw(float camx, float camy, float camz) {
-    if (!fx_n) return 0;
     int drawn = 0;
     /* B35: particulas en lote (antes 2 pvr_prim por particula) */
     static pvr_vertex_t fxbuf[1024];
     int fxn = 0;
-    for (int i = 0; i < fx_n; i++) {
+    for (int i = 0; i < FX_MAX; i++) {
         Fx *f = &fx[i];
+        if (!f->on) continue;
         float dx = f->x - camx, dy = f->y - camy, dz = f->z - camz;
         float d2 = dx * dx + dy * dy + dz * dz;
         if (d2 > FX_CULL2) continue;

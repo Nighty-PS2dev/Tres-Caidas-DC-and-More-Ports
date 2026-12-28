@@ -28,6 +28,8 @@ typedef struct Tile {
     int node;
     int hole;              /* baldosa ausente (permanente en la partida) */
     int ice;               /* baldosa de hielo (nevado): se rompe al pisarla */
+    int norestore;         /* fase final (BUILD 70): no regenera hasta
+                              el tiles_reset de la siguiente ronda */
 } Tile;
 
 typedef struct Tiles {
@@ -35,12 +37,10 @@ typedef struct Tiles {
     Tile tiles[TILE_COUNT];
     int count;
     int tiles_left;
-    Mesh *mesh_top[9];   /* 0 crema, 1 blanco, 2 teal, 3 base, 4 borde DM, 5 top DM, 6 basalto, 7 nieve, 8 hielo */
+    Mesh *mesh_top[10];  /* 0 crema, 1 blanco, 2 teal, 3 base, 4 borde DM, 5 top DM, 6 basalto, 7 nieve, 8 hielo, 9 rojo central (B77) */
     Mesh *mesh_dots;     /* cluster de puntos amarillos */
-    Mesh *mesh_disc;     /* circulo rojo central */
     Mesh *mesh_skirt[2]; /* faldon par=crema / impar=rojo */
     Mesh *mesh_crk;      /* grietas de tinta */
-    int center_node;     /* losa central (para el disco) */
     int map;               /* 0 lucha, 1 luna, 2 trajinera, 3 azotea, 4 muertos, 5 volcan, 6 nevado */
     float break_flash;   /* timer para FX */
 } Tiles;
@@ -55,7 +55,16 @@ void tiles_crack(Tiles *t, float x, float z, float e);
 int  tiles_at(Tiles *t, float x, float z);
 /* port de UT(): hay piso vivo bajo el punto con margen r? */
 int  tiles_floor(Tiles *t, float x, float z, float r);
+/* BUILD 78: idx si la baldosa es sana para generar/aterrizar:
+   presente (no hueco del mapa), intacta (T_XI: no temblando, caida
+   ni restaurandose) y sin hielo; -1 si no lo es */
+int  tiles_safe_idx(Tiles *t, int idx);
+/* baldosa sana mas cercana a (x,z) no presente en taken[]; -1 si no hay */
+int  tiles_nearest_safe(Tiles *t, float x, float z, const int *taken, int ntaken);
 void tiles_update(Tiles *t, float dt);
+/* fase final (BUILD 70): rompe una baldosa viva al azar (temblor y
+   caida, sin regenerar en esta ronda); indice o -1 */
+int tiles_phase_break(Tiles *t);
 /* baldosa de hielo pisada: la agrieta (cae tras el temblor); 1 si rompio */
 int  tiles_ice_touch(Tiles *t, int idx);
 void tiles_draw(Tiles *t);

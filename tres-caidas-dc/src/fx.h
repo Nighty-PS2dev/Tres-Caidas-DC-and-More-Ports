@@ -15,7 +15,7 @@
 typedef struct {
     float x, y, z, vx, vy, vz;
     float t, dur, size;
-    int   rgb, glw;
+    int   rgb, glw, on;   /* on: slot del pool en uso (BUILD 66) */
 } Fx;
 
 void fx_init(void);

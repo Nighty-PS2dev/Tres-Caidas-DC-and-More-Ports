@@ -161,7 +161,23 @@ void r_init(void) {
    2 charsel (anillos en expansion) — port del shader del original
    (uForo / uRing) */
 static int sky_mode;
-void r_set_sky_mode(int m) { sky_mode = m; }
+/* Niebla por distancia (BUILD 66): color = horizonte del cielo
+   segun sky_mode (mezcla B/C del degradado), factor por parte. */
+static float s_fog_r = 243.0f, s_fog_g = 73.0f, s_fog_b = 57.0f;
+#define FOG_NEAR 15.0f
+#define FOG_FAR  28.0f
+static int s_lod_off = 0;   /* BUILD 68: exencion para luchadores/sombra */
+void r_set_lod_off(int off) { s_lod_off = off; }
+void r_set_sky_mode(int m) {
+    static const unsigned char FC[9][3] = {
+        {243, 73, 57}, {243, 73, 57}, {243, 73, 57},
+        {219, 223, 248}, {43, 147, 184}, {201, 94, 97},
+        {80, 32, 94}, {128, 39, 14}, {210, 234, 252}
+    };
+    sky_mode = m;
+    int k = (m >= 0 && m <= 8) ? m : 0;
+    s_fog_r = FC[k][0]; s_fog_g = FC[k][1]; s_fog_b = FC[k][2];
+}
 
 /* octagono horizontal plano en pantalla-z (para anillos/sol del menu) */
 static void octagon_ring(float cx, float cy, float R, float thick, uint32_t argb,
@@ -494,6 +510,7 @@ int r_draw_parts(Node *nodes, Part *parts, int nparts) {
            la version clip cortaba partes grandes/cercanas y las
            caras parpadeaban en el vestidor). */
         if (!m->bok) mesh_bound(m);
+        float fogf = 0.0f;
         {
             float ccx, ccy, ccz, ccw2;
             mat4_point(&world, m->bcx, m->bcy, m->bcz, &ccx, &ccy, &ccz, &ccw2);
@@ -509,6 +526,10 @@ int r_draw_parts(Node *nodes, Part *parts, int nparts) {
                 if (d < -rad) { culled = 1; break; }
             }
             if (culled) continue;
+            /* BUILD 77: SIN niebla ni recorte LOD por niebla (pedido:
+               los mapas lejanos se veian apagados). fogf queda en 0 y
+               todo se dibuja con su color entero; el culling por
+               frustum de arriba sigue igual. */
         }
 
         /* matriz de normales: cofactores de la 3x3 del mundo
@@ -580,11 +601,17 @@ int r_draw_parts(Node *nodes, Part *parts, int nparts) {
             s_tris_total += (f->n == 4) ? 2 : 1;
             node_faces++;
             uint32_t rgb = f->rgb;
-            /* tint por parte (multiplicador RGB) para variaciones de color */
-            uint32_t r = (uint32_t)(((rgb >> 16) & 0xff) * shade * x1);
-            uint32_t g = (uint32_t)(((rgb >> 8) & 0xff) * shade * g1);
-            uint32_t bl = (uint32_t)((rgb & 0xff) * shade * b1);
-            uint32_t argb = 0xff000000u | (r << 16) | (g << 8) | bl;
+            float rf = ((rgb >> 16) & 0xff) * shade * x1;
+            float gf = ((rgb >> 8) & 0xff) * shade * g1;
+            float bf = (rgb & 0xff) * shade * b1;
+            if (fogf > 0.0f && !s_lod_off) {   /* mezcla hacia el color de la niebla */
+                float nf = 1.0f - fogf;
+                rf = rf * nf + s_fog_r * fogf;
+                gf = gf * nf + s_fog_g * fogf;
+                bf = bf * nf + s_fog_b * fogf;
+            }
+            uint32_t argb = 0xff000000u |
+                ((uint32_t)rf << 16) | ((uint32_t)gf << 8) | (uint32_t)bf;
 
             /* near-clipping: caras que cruzan el plano near se recortan
                (un vertice detras del near proyecta fuera = streaks).
