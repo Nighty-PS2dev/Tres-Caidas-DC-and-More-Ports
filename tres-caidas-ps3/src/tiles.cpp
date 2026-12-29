@@ -261,7 +261,7 @@ void tiles_draw(Tiles *t) {
             }
         }
 
-        if (0 && tl->dmg >= 1) {
+        if (tl->dmg >= 1) {
             parts[n].mesh = t->mesh_crk;
             parts[n].node = i;
             parts[n].tint = 0xffffff;

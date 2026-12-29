@@ -21,7 +21,7 @@
 
 struct Tiles;   /* tiles.h completa el tipo */
 
-typedef struct {
+struct Sim {
     int i;
     float x, y, z, px, py, pz;
     float vx, vy, vz;
@@ -42,14 +42,16 @@ typedef struct {
     int jump, dash;
     float ix, iz;
     int active;
-} Sim;
+    bool slamLanded;
+    void resolveSlam(Sim &target) const;
+};
 
 void sim_reset(Sim *n, float x, float z);
 void sim_input(Sim *n, float ix, float iz, int jump, int dash);
 void sim_update(Sim *n, float dt, struct Tiles *tiles);
 
 /* interaccion luchador-vs-luchador (port de io: stun .22 / inv .75):
-   un luchador en dash/plancha que toca a otro lo manda con knock;
+   la plancha se resuelve al aterrizar y el dash al tocar a otro;
    si ambos van "limpios" se separan. all = arreglo de sims, np = 1..3. */
 void sim_pair_pass(Sim *all, int np, float dt);
 

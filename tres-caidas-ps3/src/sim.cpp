@@ -26,7 +26,7 @@ static const float CA[3][2] = {
 #define GL (US / 1.732050808f)
 
 void sim_reset(Sim *n, float x, float z) {
-    memset(n, 0, sizeof(Sim));
+    *n = Sim{};
     n->x = n->px = x;
     n->z = n->pz = z;
     n->y = 0;
@@ -48,6 +48,7 @@ void sim_input(Sim *n, float ix, float iz, int jump, int dash) {
 
 void sim_update(Sim *n, float dt, Tiles *tiles) {
     float e = dt;
+    n->slamLanded = false;
     n->px = n->x; n->py = n->y; n->pz = n->z;
 
     if (n->out) {
@@ -216,6 +217,7 @@ void sim_update(Sim *n, float dt, Tiles *tiles) {
             if (n->slam) {
                 /* kT(): el slam rompe la losa bajo el jugador */
                 tiles_crack(tiles, n->x, n->z, 1);
+                n->slamLanded = true;
                 n->slam = 0;
                 n->slamHang = 0;
             }
@@ -252,31 +254,57 @@ void sim_update(Sim *n, float dt, Tiles *tiles) {
     }
 }
 
-/* io() del original: golpe entre luchadores. El atacante es el que va
-   en dash o plancha; la victima sale volando con knock y queda aturdida
-   .22s y sin poder recibir otro golpe .75s (ioIv). */
+// kT del HTML. La plancha se aplica una vez, despues de mover a todos.
+void Sim::resolveSlam(Sim &target) const {
+    constexpr float radius = 2.7f;
+    if (&target == this || !target.active || target.out || target.safe > 0 ||
+        target.y < -0.4f || target.y > 0.9f) return;
+
+    const float dx = target.x - x, dz = target.z - z;
+    const float distance = sqrtf(dx * dx + dz * dz);
+    if (distance >= radius) return;
+
+    const float power = 12.5f - distance * 1.6f;
+    target.dashT = target.slamHang = 0;
+    target.slam = 0;
+    if (distance < 0.95f * scale) {
+        target.flat = target.stun = 1.0f;
+        target.vx = target.vz = 0;
+    } else {
+        target.vx = dx / distance * power;
+        target.vz = dz / distance * power;
+        target.vy = fmaxf(target.vy, 5.5f);
+        target.y = fmaxf(target.y, 0.02f);
+        target.grounded = 0;
+        target.knock = 0.5f;
+    }
+    if (sim_hit_hook) sim_hit_hook(i, target.i, power);
+}
+
 void sim_pair_pass(Sim *all, int np, float dt) {
+    for (int i = 0; i < np; ++i) {
+        Sim &attacker = all[i];
+        attacker.ioIv -= dt;
+        if (!attacker.slamLanded) continue;
+        attacker.slamLanded = false;
+        if (!attacker.active || attacker.out) continue;
+        for (int j = 0; j < np; ++j) attacker.resolveSlam(all[j]);
+    }
     for (int i = 0; i < np; i++) {
         Sim *A = &all[i];
-        A->ioIv -= dt;
-        if (A->out) continue;
+        if (!A->active || A->out || A->slam || A->flat > 0) continue;
         for (int j = i + 1; j < np; j++) {
             Sim *B = &all[j];
-            if (B->out) continue;
+            if (!B->active || B->out || B->slam || B->flat > 0) continue;
             float dx = B->x - A->x, dz = B->z - A->z;
             float d = sqrtf(dx * dx + dz * dz);
             float rr = 0.62f * A->scale + 0.62f * B->scale;
             if (d >= rr || d < 1e-4f) continue;
             if (fabsf(A->y - B->y) > 0.9f) continue;
 
-            /* quien ataca: dash activo o plancha cayendo */
-            Sim *atk = 0, *vic = 0;
-            if ((A->dashT > 0 || (A->slam && A->vy < -5.0f)) &&
-                !(B->dashT > 0 || (B->slam && B->vy < -5.0f)))
-                atk = A, vic = B;
-            else if ((B->dashT > 0 || (B->slam && B->vy < -5.0f)) &&
-                     !(A->dashT > 0 || (A->slam && A->vy < -5.0f)))
-                atk = B, vic = A;
+            Sim *atk = nullptr, *vic = nullptr;
+            if (A->dashT > 0 && B->dashT <= 0) atk = A, vic = B;
+            if (B->dashT > 0 && A->dashT <= 0) atk = B, vic = A;
 
             if (atk && vic->ioIv <= 0 && vic->safe <= 0) {
                 /* io: knock en la direccion del golpe */
@@ -296,7 +324,6 @@ void sim_pair_pass(Sim *all, int np, float dt) {
                 atk->vx *= 0.45f;
                 atk->vz *= 0.45f;
                 if (atk->dashT > 0) atk->dashT = 0;
-                if (atk->slam && atk->grounded) atk->slam = 0;
             } else if (!atk) {
                 /* separacion suave entre limpios */
                 float push = (rr - d) * 0.5f;

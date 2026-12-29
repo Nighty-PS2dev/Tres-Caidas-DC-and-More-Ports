@@ -1,5 +1,5 @@
 /*
- * Tres Caídas — Dreamcast
+ * Tres Caídas — PS3
  * FASE 5: DOS MODOS DE JUEGO con 3 luchadores en el ring.
  *
  *   VS AI — 1 humano + 2 CPU (persiguen al mas cercano: saltan, pegan
@@ -35,11 +35,13 @@
 #define CONT_DPAD_DOWN  0x02
 #define CONT_DPAD_RIGHT 0x04
 #define CONT_DPAD_UP    0x08
+#define CONT_L1 0x200
+#define CONT_R1 0x400
 #define CONT_START      0x10
-#define CONT_X          0x20
-#define CONT_A          0x40
-#define CONT_B          0x80
-#define CONT_Y          0x100
+#define CONT_SQUARE          0x20
+#define CONT_CROSS          0x40
+#define CONT_CIRCLE          0x80
+#define CONT_TRIANGLE          0x100
 
 typedef struct { int joyx, joyy; } cont_state_t;
 
@@ -534,21 +536,20 @@ int main(int argc, char **argv) {
                 myst[c].joyy = (int)pdata[c].ANA_L_V - 128;
                 st = &myst[c];
                 /* build btn mask from padData bitfields */
-                if (pdata[c].BTN_LEFT) btn |= 0x01;
-                if (pdata[c].BTN_DOWN) btn |= 0x02;
-                if (pdata[c].BTN_RIGHT) btn |= 0x04;
-                if (pdata[c].BTN_UP) btn |= 0x08;
-                if (pdata[c].BTN_START) btn |= 0x10;
-                if (pdata[c].BTN_SQUARE) btn |= 0x20;   /* X-ish */
-                if (pdata[c].BTN_CROSS) btn |= 0x40;    /* A */
-                if (pdata[c].BTN_CIRCLE) btn |= 0x80;   /* B */
-                if (pdata[c].BTN_TRIANGLE) btn |= 0x100; /* Y */
+                if (pdata[c].BTN_LEFT) btn |= CONT_DPAD_LEFT;
+                if (pdata[c].BTN_DOWN) btn |= CONT_DPAD_DOWN;
+                if (pdata[c].BTN_RIGHT) btn |= CONT_DPAD_RIGHT;
+                if (pdata[c].BTN_UP) btn |= CONT_DPAD_UP;
+                if (pdata[c].BTN_START) btn |= CONT_START;
+                if (pdata[c].BTN_SQUARE) btn |= CONT_SQUARE;
+                if (pdata[c].BTN_CROSS) btn |= CONT_CROSS;
+                if (pdata[c].BTN_CIRCLE) btn |= CONT_CIRCLE;
+                if (pdata[c].BTN_TRIANGLE) btn |= CONT_TRIANGLE;
+                if (pdata[c].BTN_L1) btn |= CONT_L1;
+                if (pdata[c].BTN_R1) btn |= CONT_R1;
                 connected = 1;
             }
             ctrls[c].connected = connected;
-            /* map to KOS-style CONT_* via a local remap: we'll store raw btn
-               and translate checks below is too invasive; instead define
-               CONT_* aliases at top of loop via preprocessor? Use direct. */
             uint32_t press = btn & ~prev_btn[c];
 
             if (mode == M_LOBBY) {
@@ -562,7 +563,7 @@ int main(int argc, char **argv) {
                     { ctrls[c].cur = (ctrls[c].cur + 2) % 3; audio_sfx(A_TICK, 0, 0); }
                 if (press & (CONT_DPAD_RIGHT | CONT_DPAD_DOWN))
                     { ctrls[c].cur = (ctrls[c].cur + 1) % 3; audio_sfx(A_TICK, 0, 0); }
-                if (press & CONT_A) {
+                if (press & CONT_CROSS) {
                     int s = ctrls[c].cur;
                     if (slots[s].claimed == c || slots[s].claimed == -1) {
                         slots[s].claimed = c;
@@ -572,7 +573,7 @@ int main(int argc, char **argv) {
                         audio_sfx(A_JOIN, s, 0);
                     }
                 }
-                if (press & CONT_B) {
+                if (press & CONT_CIRCLE) {
                     int s = ctrls[c].cur;
                     if (slots[s].claimed == c) slots[s].claimed = -1;
                 }
@@ -606,10 +607,10 @@ int main(int argc, char **argv) {
                     slots[s].ch = ch_step(slots[s].ch, -1, s);
                 if (press & (CONT_DPAD_RIGHT | CONT_DPAD_DOWN))
                     slots[s].ch = ch_step(slots[s].ch, 1, s);
-                if (press & CONT_X)  slots[s].fest = (slots[s].fest + 1) % 6;
-                if (press & CONT_Y)  slots[s].fest = (slots[s].fest + 5) % 6;
-                if (press & CONT_B) slots[s].skin = (slots[s].skin + 1) % 9;
-                if (press & CONT_A) {
+                if (press & CONT_SQUARE)  slots[s].fest = (slots[s].fest + 1) % 6;
+                if (press & CONT_TRIANGLE)  slots[s].fest = (slots[s].fest + 5) % 6;
+                if (press & CONT_CIRCLE) slots[s].skin = (slots[s].skin + 1) % 9;
+                if (press & CONT_CROSS) {
                     fighter_build_ext(&fs[slots[s].ch], slots[s].ch, slots[s].skin);
                     editor_ctrl = -1;
                     editor_slot = -1;
@@ -631,21 +632,21 @@ int main(int argc, char **argv) {
                         mode_vs_ai = !mode_vs_ai;   /* fila RIVAL */
                     }
                 }
-                if (press & CONT_A) {
+                if (press & CONT_CROSS) {
                     if (ms_row < 5) gm_mode = ms_row;
                     start_game(mode_vs_ai);
                 }
-                if (press & CONT_B) mode = M_LOBBY;
+                if (press & CONT_CIRCLE) mode = M_LOBBY;
             } else if (mode == M_GAME && ctrls[c].connected) {
                 if (paused_inf) {
-                    /* pausa de TIEMPO INFINITO: A termina la lucha */
-                    if (press & CONT_A) {
+                    /* pausa de TIEMPO INFINITO: X termina la lucha */
+                    if (press & CONT_CROSS) {
                         int w = leader_by_pts();
                         paused_inf = 0;
                         winner = (w >= 0) ? w : -2;
                         banner_t = 0;
                         if (w >= 0) audio_sfx(A_FANFARE, plys[w].ch, 0);
-                    } else if (press & (CONT_B | CONT_START)) {
+                    } else if (press & (CONT_CIRCLE | CONT_START)) {
                         paused_inf = 0;
                     }
                     prev_btn[c] = btn;
@@ -668,11 +669,11 @@ int main(int argc, char **argv) {
                 }
                 for (int p = 0; p < nply; p++) {
                     if (plys[p].ctrl != c || plys[p].elim) continue;
-                    if ((btn & CONT_A) && !(prev_btn[c] & CONT_A)) {
+                    if ((btn & CONT_CROSS) && !(prev_btn[c] & CONT_CROSS)) {
                         in_jump[p] = 1;
                         audio_sfx(A_JUMP, plys[p].ch, 0);
                     }
-                    if ((btn & CONT_B) && !(prev_btn[c] & CONT_B)) {
+                    if ((btn & CONT_CIRCLE) && !(prev_btn[c] & CONT_CIRCLE)) {
                         in_dash[p] = 1;
                         audio_sfx(A_DASH, plys[p].ch, 0);
                     }
@@ -682,8 +683,8 @@ int main(int argc, char **argv) {
                     if (btn & CONT_DPAD_DOWN)  in_iz[p] += 1;
                     if (st->joyx > 40 || st->joyx < -40) in_ix[p] += st->joyx / 126.0f;
                     if (st->joyy > 40 || st->joyy < -40) in_iz[p] += st->joyy / 126.0f;
-                    if (btn & CONT_DPAD_UP)    cam_radius -= frame_dt * 6.0f;
-                    if (btn & CONT_DPAD_DOWN)  cam_radius += frame_dt * 6.0f;
+                    if (btn & CONT_L1) cam_radius -= frame_dt * 6.0f;
+                    if (btn & CONT_R1) cam_radius += frame_dt * 6.0f;
                     cam_radius = clampf(cam_radius, 8.0f, 18.0f);
                 }
             }
@@ -736,6 +737,10 @@ int main(int argc, char **argv) {
                     Ply *P = &plys[p];
                     if (P->elim || P->ko) continue;
                     sim_update(&P->sim, FIXED_DT, &tiles);
+                    if (P->sim.slamLanded) {
+                        audio_sfx(A_SLAM, P->ch, 1.0f);
+                        fighter_poke(P->f, -9.0f);
+                    }
                 }
                 {
                     Sim all[3];
@@ -928,10 +933,10 @@ int main(int argc, char **argv) {
         if (mode == M_LOBBY) {
             ui_panel(16, 8, 608, 40, UI_PANEL, UI_BOR);
             ui_text(30, 15, UI_SEL, "TRES CAIDAS");
-            ui_text(172, 15, UI_DIM, "BUILD 37");
+            ui_text(172, 15, UI_DIM, "PS3 C++");
             ui_text(334, 15, UI_TXT, "LOBBY: ELIGE TU JUGADOR");
             ui_panel(16, 56, 608, 60, UI_PANEL, UI_BOR_DIM);
-            ui_text(52, 62, UI_TXT, "D-pad: cursor    A: unirse/editar    B: soltar");
+            ui_text(52, 62, UI_TXT, "D-pad: cursor    X: unirse/editar    O: soltar");
             ui_text(118, 86, UI_DIM, "START (mando con slot): elegir modo");
             for (int s = 0; s < 3; s++) {
                 float x = 16.0f + s * 208.0f, y = 338.0f, w = 192.0f, h = 112.0f;
@@ -950,7 +955,7 @@ int main(int argc, char **argv) {
                     snprintf(line, sizeof(line), "%s", FEST_NAMES[slots[s].fest]);
                     ui_text(x + 10, y + 60, UI_DIM, line);
                 } else {
-                    ui_text(x + 10, y + 40, UI_DIM, "(A para unirse)");
+                    ui_text(x + 10, y + 40, UI_DIM, "(X para unirse)");
                 }
                 for (int c = 0; c < 3; c++) {
                     if (!ctrls[c].connected || ctrls[c].cur != s) continue;
@@ -966,7 +971,7 @@ int main(int argc, char **argv) {
                 ui_panel(px, py, pw, ph, UI_PANEL, UI_BOR);
                 snprintf(line, sizeof(line), "JUGADOR %d", s + 1);
                 ui_text(px + 14, py + 10, UI_SEL, line);
-                ui_text(px + pw - 82, py + 10, UI_DIM, "BUILD 37");
+                ui_text(px + pw - 82, py + 10, UI_DIM, "PS3 C++");
                 ui_text(px + 14, py + 34, UI_TXT, "ELIGE LUCHADOR");
                 for (int i = 0; i < 6; i++) {
                     int col = i % 2, row = i / 2;
@@ -998,8 +1003,8 @@ int main(int argc, char **argv) {
                        UI_TI, 0x661d0b1f);
                 ry += 48.0f;
                 ui_text(px + 14, ry, UI_DIM, "D-pad: luchador");
-                ui_text(px + 14, ry + 22, UI_DIM, "B skin / X/Y festejo");
-                ui_text(px + 14, ry + 44, UI_DIM, "A: listo");
+                ui_text(px + 14, ry + 22, UI_DIM, "O skin / Cuad-Tri festejo");
+                ui_text(px + 14, ry + 44, UI_DIM, "X: listo");
                 /* cartel del luchador actual bajo la vista 3D */
                 ui_panel(16, 396, 336, 52, UI_PANEL, UI_BOR_DIM);
                 ui_text(28, 402, UI_SEL, FIGHTER_NAMES[slots[s].ch]);
@@ -1047,10 +1052,10 @@ int main(int argc, char **argv) {
                     dy += 26.0f;
                 }
             }
-            ui_text(px + (pw - strlen("A: jugar   B: volver") * 12.0f) * 0.5f,
-                    py + ph - 52, UI_DIM, "A: jugar   B: volver");
+            ui_text(px + (pw - strlen("X: jugar   O: volver") * 12.0f) * 0.5f,
+                    py + ph - 52, UI_DIM, "X: jugar   O: volver");
             ui_text(px + 16, py + ph - 26, UI_DIM, "D-pad: modo / opcion");
-            ui_text(px + pw - 96, py + ph - 26, UI_DIM, "BUILD 37");
+            ui_text(px + pw - 96, py + ph - 26, UI_DIM, "PS3 C++");
         } else {
             if (gm_mode == GM_TIEMPO || gm_mode == GM_INFINITO) {
                 int cs = (int)ceilf(match_clock - 0.000001f);
@@ -1064,7 +1069,7 @@ int main(int argc, char **argv) {
                             46, 0xffffc213, "PUNTO DE ORO");
             } else {
                 ui_panel(492, 12, 136, 30, UI_PANEL, UI_BOR_DIM);
-                ui_text(512, 15, UI_DIM, "BUILD 37");
+                ui_text(512, 15, UI_DIM, "PS3 C++");
             }
             for (int p = 0; p < nply; p++) {
                 float x = 12.0f, y = 12.0f + p * 36.0f, w = 330.0f, h = 34.0f;
@@ -1132,11 +1137,11 @@ int main(int argc, char **argv) {
                             by + 70, UI_DIM, "START: volver al lobby");
                 }
             } else {
-                ui_panel(12, 406, 420, 36, UI_PANEL, UI_BOR_DIM);
+                ui_panel(12, 406, 520, 36, UI_PANEL, UI_BOR_DIM);
                 ui_text(24, 412, UI_TXT,
                         gm_mode == GM_INFINITO
-                            ? "A: salto/slam   B: dash   START: pausa"
-                            : "A: salto/slam   B: dash   START: lobby");
+                            ? "X: salto/plancha   O: dash   START: pausa"
+                            : "X: salto/plancha   O: dash   START: lobby");
             }
             if (round_over_t > 0.0f && winner == -1) {
                 float bw = 360.0f, bh = 64.0f;
@@ -1153,8 +1158,8 @@ int main(int argc, char **argv) {
                 float bx = (640.0f - bw) * 0.5f, by = 185.0f;
                 ui_panel(bx, by, bw, bh, UI_PANEL, UI_SEL);
                 ui_text(bx + (bw - strlen("PAUSA") * 12.0f) * 0.5f, by + 12, UI_SEL, "PAUSA");
-                ui_text(bx + (bw - strlen("A: Terminar lucha") * 12.0f) * 0.5f, by + 46, UI_TXT, "A: Terminar lucha");
-                ui_text(bx + (bw - strlen("B/START: seguir") * 12.0f) * 0.5f, by + 76, UI_DIM, "B/START: seguir");
+                ui_text(bx + (bw - strlen("X: Terminar lucha") * 12.0f) * 0.5f, by + 46, UI_TXT, "X: Terminar lucha");
+                ui_text(bx + (bw - strlen("O/START: seguir") * 12.0f) * 0.5f, by + 76, UI_DIM, "O/START: seguir");
             }
             /* tags de nombre sobre la cabeza (s.tags del original) */
             for (int p = 0; p < nply; p++) {
@@ -1184,9 +1189,9 @@ int main(int argc, char **argv) {
             memset(dst + y * width * 4 + (40 + 640) * 4, 0, 40 * 4);
         }
         /* flip */
-        gcmSetFlip(context, curBuf);
+        if (gcmSetFlip(context, curBuf) != 0) continue;
         rsxFlushBuffer(context);
-        while (gcmGetFlipStatus() == 0) { usleep(1000); }
+        while (gcmGetFlipStatus() != 0) { usleep(1000); }
         gcmResetFlipStatus();
         curBuf ^= 1;
 

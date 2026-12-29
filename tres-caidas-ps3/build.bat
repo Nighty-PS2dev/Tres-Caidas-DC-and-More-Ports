@@ -1,12 +1,9 @@
 @echo off
 setlocal
-cd /d "%~dp0"
-set "WSLPATH=/mnt/c/Users/Usuario/Documents/Tres Caidas DC Source Code/tres-caidas-ps3"
-echo Building Tres Caidas PS3 port via WSL...
-wsl -d Ubuntu -e bash -l -c "cd '%WSLPATH%' && make"
+cd /d "%~dp0" || exit /b 1
+wsl.exe --cd . -e bash -lc "make -j4"
 if errorlevel 1 (
-    echo Build failed.
+    echo Revisa WSL, make, PS3DEV y PSL1GHT.
     exit /b 1
 )
-echo Build OK. Artifact: tres-caidas-ps3.self
-endlocal
+echo Compilado: build\tres-caidas-ps3.self

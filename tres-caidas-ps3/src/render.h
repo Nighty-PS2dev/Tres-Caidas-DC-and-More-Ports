@@ -17,6 +17,9 @@ typedef struct {
     uint32_t tint;
 } Part;
 
+void r_rast_tri(float x0, float y0, float z0, uint32_t a0,
+                float x1, float y1, float z1, uint32_t a1,
+                float x2, float y2, float z2, uint32_t a2, int mode);
 void r_init(void);
 int r_project(float wx, float wy, float wz, float *sx, float *sy);
 void r_set_sky_mode(int m);

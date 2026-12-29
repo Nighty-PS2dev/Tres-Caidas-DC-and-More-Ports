@@ -33,15 +33,15 @@ static void emit(float x, float y, float z, float vx, float vy, float vz,
     f->rgb = rgb; f->glw = glw;
 }
 
-static const int *fx_palette(int type, int *n) {
-    static const int DROP[2]   = { 0xffd8fff6, 0xff7fe6da };
-    static const int STAR[3]   = { 0xffd9d6f7, 0xffffc213, 0xffffffff };
-    static const int CONFI[5]  = { 0xffffc213, 0xffe31266, 0xff0c6f7c,
+static const uint32_t *fx_palette(int type, int *n) {
+    static const uint32_t DROP[2]   = { 0xffd8fff6, 0xff7fe6da };
+    static const uint32_t STAR[3]   = { 0xffd9d6f7, 0xffffc213, 0xffffffff };
+    static const uint32_t CONFI[5]  = { 0xffffc213, 0xffe31266, 0xff0c6f7c,
                                    0xff8b35d9, 0xff17a34f };
-    static const int BOOM[3]   = { 0xfff79a14, 0xffd8202f, 0xfffff0c0 };
+    static const uint32_t BOOM[3]   = { 0xfff79a14, 0xffd8202f, 0xfffff0c0 };
     switch (type) {
     case FX_STAR:  *n = 3; return STAR;
-    case FX_PUFF:  *n = 1; return (const int[]) { 0xffffffff };
+    case FX_PUFF:  *n = 1; return &STAR[2];
     case FX_BOOM:  *n = 3; return BOOM;
     case FX_DROP:  *n = 2; return DROP;
     default:       *n = 5; return CONFI;
@@ -50,7 +50,7 @@ static const int *fx_palette(int type, int *n) {
 
 void fx_burst(float x, float y, float z, int type, int n, int seed) {
     int paln;
-    const int *pal = fx_palette(type, &paln);
+    const uint32_t *pal = fx_palette(type, &paln);
     for (int k = 0; k < n; k++) {
         float a, b, c;
         rnd(seed, k, &a, &b, &c);
@@ -98,7 +98,7 @@ void fx_confetti(void) {
     float a, b, c;
     rnd((int)(rand() & 0xffff), fx_n, &a, &b, &c);
     int paln;
-    const int *pal = fx_palette(FX_DEFAULT, &paln);
+    const uint32_t *pal = fx_palette(FX_DEFAULT, &paln);
     emit(-6.0f + 12.0f * a, 6.5f + 2.0f * b, -6.0f + 12.0f * c,
          0.3f * (c - 0.5f), -1.2f - b, 0.3f * (a - 0.5f),
          2.2f, 0.10f, pal[(int)(a * paln) % paln], 0);
