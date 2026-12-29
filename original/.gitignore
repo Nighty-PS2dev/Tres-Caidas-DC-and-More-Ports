@@ -1,0 +1,6 @@
+.cache/
+.local/
+backups/
+uploads/
+node_modules/
+*.tmp
