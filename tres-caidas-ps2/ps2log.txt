@@ -1,0 +1,22 @@
+sif ok
+sio2man ret=25
+padman ret=26
+padInit ok
+before r_init
+r_init ok
+font_init ok
+audio_init ok
+fx_init ok
+ui_init ok
+before arena_build
+arena_build ok nparts=1050
+before tiles_build
+tiles_build ok count=91
+before fighter_build
+fighter_build ok
+before powers_build
+powers_build ok
+build_menu_props ok
+before skel fighter_build_ext
+skel ok
+enter loop

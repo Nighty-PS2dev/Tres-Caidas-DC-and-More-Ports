@@ -15,8 +15,11 @@
  */
 #include "audio.h"
 
-#if defined(__DREAMCAST__) && !defined(AU_NO)
+#if (defined(__DREAMCAST__) || defined(TC_PC)) && !defined(AU_NO)
+#if defined(__DREAMCAST__)
 #include <kos.h>
+#endif
+#include <stdint.h>
 #include <dc/sound/stream.h>
 #define AU_ON 1
 #else

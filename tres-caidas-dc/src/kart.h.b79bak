@@ -1,0 +1,143 @@
+#ifndef KART_H
+#define KART_H
+
+#include "render.h"
+#include "rig.h"
+
+/* ===== Carreras de Karts (BUILD 79): circuito de pruebas, 7 autos
+   abiertos rojos (los marcados en la imagen de referencia), fisica
+   arcade con derrape de 3 niveles (amarillo/verde/rojo) + trompo,
+   camara trasera. Los OBJETOS con L todavia no existen (solo se
+   uso la accion sin objeto: empujon lateral y salto fuerte L+ARR). */
+
+#define KART_CAR_COUNT 7
+#define KART_TRACK_SEG 96          /* muestras del circuito (elipse) */
+#define KART_TRACK_RX 40.0f
+#define KART_TRACK_RZ 26.0f
+#define KART_TRACK_HW 5.2f         /* mitad del ancho del pavimento */
+
+extern const char *KART_NAMES[KART_CAR_COUNT];
+extern const char *KART_FLAVOR[KART_CAR_COUNT];
+
+/* nodos del rig de cada auto (mismo layout en los 7 modelos) */
+#define KART_N_ROOT  0
+#define KART_N_FLST  1   /* direccion rueda delantera izquierda */
+#define KART_N_FLSP  2   /* giro de esa rueda */
+#define KART_N_FRST  3
+#define KART_N_FRSP  4
+#define KART_N_RLSP  5
+#define KART_N_RRSP  6
+#define KART_N_WHEEL 7   /* volante del cockpit */
+#define KART_N_FLAME 8   /* llama de derrape/boost (escala por instancia) */
+#define KART_NODE_COUNT 9
+
+#define KART_MAX_PARTS 128
+#define KART_MAX_POOL 128
+
+typedef struct {
+    Mesh *pool[KART_MAX_POOL];
+    int npool;
+    Part parts[KART_MAX_PARTS];
+    int nparts;
+    float len, wid;                 /* largo/ancho aprox (sombra, empuje) */
+    float wheel_fz, wheel_rz;       /* z de ejes delantero/trasero */
+    float wheel_x;                  /* trocha (x de las ruedas) */
+    float wheel_rf, wheel_rr;
+    float seat_z;                   /* z del asiento del piloto */
+    float steer_pos[3];             /* centro del volante */
+    float flame_pos[3];             /* salida de la llama */
+    float floor_y;                  /* piso del cockpit */
+    Mesh *flame_mesh;
+    int has_wheels;
+} KartAsset;
+
+typedef struct {
+    int car;
+    /* posicion / velocidad (mundo; forward = (sin yaw, cos yaw)) */
+    float x, y, z, yaw;
+    float vx, vz, vy;
+    /* direccion */
+    float steer;                    /* -1..1 suavizado (visual) */
+    float wheel_spin;
+    /* derrape */
+    int drifting;
+    float drift_dir;                /* -1 izq, +1 der */
+    float drift_time;
+    int drift_level;                /* 0..3 (amarillo/verde/rojo) */
+    float boost_t;                  /* impulso tras soltar el derrape */
+    float boost_pow;
+    int boost_level;
+    /* trompo al pasarse del nivel 3 */
+    float spin_t;                   /* >0: girando hasta parar */
+    /* progreso en la pista */
+    float s_norm;                   /* muestra mas cercana 0..SEG */
+    float total_s;                  /* progreso continuo (vueltas) */
+    float total0_s;
+    float off_dist;                 /* distancia al centro (neg: adentro) */
+    int lap;                        /* vueltas completadas */
+    float last_lap_t;
+    int finished;
+    float finish_t;
+    float race_t;
+    /* acciones L */
+    float shove_cd;
+    int slam_air;                   /* salto fuerte en el aire: explota al caer */
+    float spin_phase;
+    float invuln_t;                 /* gracia tras un empujon recibido */
+    int wrongway;
+    Node nodes[KART_NODE_COUNT];
+} KartState;
+
+typedef struct {
+    float steer;        /* -1 izquierda .. +1 derecha */
+    float throttle;     /* 0..1 (A) */
+    float brake;        /* 0..1 (B) */
+    int hop_held;       /* R mantenido */
+    int hop_pressed;    /* flanco de R */
+    int act_held;       /* L mantenido */
+    int act_pressed;    /* flanco de L */
+    int aim_left, aim_right, aim_up, aim_down;
+} KartInput;
+
+/* assets (se construyen una vez, perezoso) */
+const KartAsset *kart_asset(int car);
+int kart_asset_parts(int car);
+
+/* instancia: enlaza nodos segun el modelo elegido */
+void kart_instance_init(KartState *k, int car);
+/* grilla de salida: idx 0..2 (fila 1 centro, fila 2 izq/der) */
+void kart_grid_place(KartState *k, int idx);
+void kart_reset(KartState *k, int car, int grid_idx);
+/* aplica x/y/z/yaw/giros a los nodos (llamar tras kart_update) */
+void kart_sync_nodes(KartState *k);
+/* dibuja el auto (usa los nodos de la instancia) */
+int kart_draw(KartState *k);
+/* llama de derrape/boost; 0 si no aplica. color por nivel 1..3 */
+int kart_draw_flame(KartState *k, float t);
+/* sombra orientada (lista TR) */
+void kart_draw_shadow(KartState *k);
+
+/* pista: punto/tangente analiticos (s en segmentos 0..SEG, envuelto) */
+void kart_track_point(float s, float *x, float *z, float *tx, float *tz);
+float kart_track_yaw_at(float s);
+/* idem+dibuja el circuito completo */
+void kart_draw_track(void);
+
+/* fisica principal (un paso; dt clamp interno) */
+void kart_update(KartState *k, const KartInput *in, float dt);
+/* identidad del auto para la IA */
+void kart_ai_input(const KartState *k, float t, float seed, KartInput *out);
+/* colision entre dos karts: devuelve velocidad de impacto (0 si no hubo) */
+float kart_collide(KartState *a, KartState *b);
+/* impulso externo (empujones L): dirx/dirz unitaria aprox, pow en u/s */
+void kart_apply_impulse(KartState *k, float dx, float dz, float pow,
+                        float hop_vy);
+
+static inline float kart_forward_speed(const KartState *k) {
+    return k->vx * sinf(k->yaw) + k->vz * cosf(k->yaw);
+}
+static inline float kart_speed(const KartState *k) {
+    return sqrtf(k->vx * k->vx + k->vz * k->vz);
+}
+
+#endif

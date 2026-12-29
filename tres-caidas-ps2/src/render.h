@@ -1,0 +1,54 @@
+#ifndef RENDER_H
+#define RENDER_H
+
+#include <gsKit.h>
+#include "math3d.h"
+#include "mesh.h"
+#include "rig.h"
+
+typedef struct {
+    V3 eye, center;
+    float fovy;
+} Camera;
+
+typedef struct {
+    Mesh *mesh;
+    int node;
+    Mat4 local;
+    uint32_t tint;   /* multiplicador 0xRRGGBB sobre el color de cara */
+} Part;
+
+void r_init(void);
+extern GSGLOBAL *gsGlobal;
+void *r_hdr_op(void);
+/* mundo -> pantalla (para tags del HUD); 0 si esta detras de la camara */
+int r_project(float wx, float wy, float wz, float *sx, float *sy);
+void *r_hdr_tr(void);
+/* TR con alpha-blend (particulas) */
+void *r_hdr_fx(void);
+/* fondo atardecer pantalla-fija (bandas, port del shader Iv) */
+void r_draw_sky(void);
+/* modo de cielo de menus: 0 partida, 1 lobby (sol-cartel), 2 charsel */
+void r_set_sky_mode(int m);
+/* reflectores del lobby (TR; llamar al abrir la lista TR) */
+void r_draw_beams(float t);
+/* plano de agua texturizado ANIMADO (mapa trajinera): t en segundos */
+void r_draw_water(float t);
+void r_draw_lava(float t);   /* mapa volcan: frames del agua en gris, tint naranja */
+void r_set_camera(Camera *cam);
+int r_draw_parts(Node *nodes, Part *parts, int nparts);
+/* exencion de niebla/LOD por llamada */
+void r_set_lod_off(int off);
+/* presupuesto de vertices por frame (0 = sin limite) */
+void r_budget_begin(int n);
+int r_budget_left(void);
+/* stats del ultimo frame (para el HUD de rendimiento) */
+int r_faces_total(void);
+int r_tris_total(void);
+/* contorno toon: shell expandida solo con caras traseras (silueta) */
+int r_draw_outline(Node *nodes, Part *parts, int nparts, float scale, uint32_t rgb);
+void r_draw_shadow(Node *nodes, int node, float half, uint8_t alpha);
+int r_project_ex(float wx, float wy, float wz, float *sx, float *sy, float *iz);
+void r_draw_belt(float x, float y, float z, float yaw, float sc);
+
+#endif

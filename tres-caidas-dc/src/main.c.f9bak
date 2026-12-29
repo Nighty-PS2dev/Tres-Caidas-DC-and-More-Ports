@@ -31,6 +31,18 @@
 #include "fx.h"
 #include "ui.h"
 
+/* Port PS2 (TC_PS2): las ayudas nombran los botones del mando PS2
+   (misma posicion en diamante que el DC); en Dreamcast quedan A/B/X/Y. */
+#ifdef TC_PS2
+#define BTN_A "CRUZ"
+#define BTN_B "CIRCULO"
+#define BTN_X "CUADRADO"
+#else
+#define BTN_A "A"
+#define BTN_B "B"
+#define BTN_X "X"
+#endif
+
 static pvr_init_params_t pvr_params = {
     /* OJO: la API solo acepta 0/8/16/32 (assert en pvr_buffers.c). El
        margen de OPB se pide en el penultimo parametro (8: F3+ trae
@@ -2622,10 +2634,10 @@ int main(int argc, char **argv) {
             /* ayudas del lobby sobre panel oscuro (BUILD 69): sin la
                rejilla de retratos ni las barras de nivel decorativas */
             ui_panel(16, 282, 220, 114, 0xd81d0b1f, 0xff6b5a70);
-            ui_text(24, 288, 0xfff6ead0, "A: UNIRSE/EDITAR");
+            ui_text(24, 288, 0xfff6ead0, BTN_A ": UNIRSE/EDITAR");
             ui_text(24, 309, 0xff8f8596, "IZQ/DER: LUCHADOR");
             ui_text(24, 330, 0xff8f8596, "ARR/ABA: JUGADOR");
-            ui_text(24, 351, 0xff8f8596, "B: SOLTAR");
+            ui_text(24, 351, 0xff8f8596, BTN_B ": SOLTAR");
             ui_text(24, 372, 0xff8f8596, "Y: AJUSTES");
             /* tarjetas de jugador + cursores de mando */
             {
@@ -2661,9 +2673,9 @@ int main(int argc, char **argv) {
                              : 0xff6b1a3au,
                          0xffffffff);
                 tcenb(560, 400, 0xffffffff, "JUGAR!");
-                tcen(560, 424, 0xfff6ead0, any ? "START" : "UNETE CON A");
+                tcen(560, 424, 0xfff6ead0, any ? "START" : "UNETE CON " BTN_A);
             }
-            ui_text(532, 454, 0xff8f8596, "BUILD 78");
+            ui_text(532, 454, 0xff8f8596, "BUILD 79");
 
         } else if (mode == M_CHARSEL) {
             /* ===== VESTIDOR (capturas 2-5): luchador grande a la
@@ -2807,10 +2819,18 @@ int main(int argc, char **argv) {
                         tcen(x + 49, y + 42, 0xffffffff, FEST_ABBR[i]);
                     }
                 }
-                ui_text(312, 368, 0xff8f8596, "DPAD: ELEGIR  B: VOLVER");
-                ui_text(312, 394, 0xff8f8596, "XY: PESTANA  A: LISTO");
+                #ifdef TC_PS2
+            ui_text(250, 368, 0xff8f8596, "DPAD: ELEGIR  CIRCULO: VOLVER");
+#else
+            ui_text(312, 368, 0xff8f8596, "DPAD: ELEGIR  B: VOLVER");
+#endif
+                #ifdef TC_PS2
+            ui_text(250, 394, 0xff8f8596, "CUAD/TRI: PESTANA  CRUZ: LISTO");
+#else
+            ui_text(312, 394, 0xff8f8596, "XY: PESTANA  A: LISTO");
+#endif
             }
-            ui_text(532, 454, 0xff8f8596, "BUILD 78");
+            ui_text(532, 454, 0xff8f8596, "BUILD 79");
 
         } else if (mode == M_MODESEL) {
             /* ===== MODO DE JUEGO (BUILD 68): carrusel de puertas
@@ -2996,7 +3016,7 @@ int main(int argc, char **argv) {
                     }
                 }
                 mode_panel_rect(open_i, &ox, &ow);
-                ui_text(ox + slant + 10, 52, 0xff8f8596, "BUILD 78");
+                ui_text(ox + slant + 10, 52, 0xff8f8596, "BUILD 79");
             }
             /* paso 2: elegir rival (tras elegir el modo) */
             if (rival_stage) {
@@ -3019,7 +3039,7 @@ int main(int argc, char **argv) {
                         tcen(bx + 80, 240, 0xff8f8596, "CON AMIGOS");
                     }
                 }
-                tcen(320, 284, 0xff8f8596, "IZQ/DER: ELEGIR  A: JUGAR");
+                tcen(320, 284, 0xff8f8596, "IZQ/DER: ELEGIR  " BTN_A ": JUGAR");
             }
             /* barra inferior: Volver, descripcion, ayudas y sortear */
             ui_quad(0, 412, 640, 480, 0xe61d0b1f);
@@ -3082,9 +3102,9 @@ int main(int argc, char **argv) {
                     ui_tri(cxp + 31, 278, cxp + 31, 290, cxp + 47, 284,
                            0xffffffff);
                     tcen(cxp, 310, 0xff6b5a70, "D-PAD / STICK");
-                    tcen(cxp, 330, 0xff2a1030, "A: SALTO-PLANCHA");
-                    tcen(cxp, 354, 0xff2a1030, "B: DASH (TOPE)");
-                    tcen(cxp, 378, 0xff2a1030, "X: GOLPE");
+                    tcen(cxp, 330, 0xff2a1030, BTN_A ": SALTO-PLANCHA");
+                    tcen(cxp, 354, 0xff2a1030, BTN_B ": DASH (TOPE)");
+                    tcen(cxp, 378, 0xff2a1030, BTN_X ": GOLPE");
                     tcen(cxp, 402, 0xff2a1030, "START: PAUSA");
                 }
             } else {
@@ -3157,7 +3177,11 @@ int main(int argc, char **argv) {
                             0xffffc213);
             }
             ui_panel(492, 446, 136, 30, 0xe61d0b1f, 0xff6b5a70);
-            tcen(560, 450, 0xfff6ead0, "B: CAMBIAR MODO");
+            #ifdef TC_PS2
+                tcen(560, 450, 0xfff6ead0, "CIRCULO: MODO");
+#else
+                tcen(560, 450, 0xfff6ead0, "B: CAMBIAR MODO");
+#endif
         } else if (mode == M_PODIUM) {
             /* BUILD 73: tabla final a la derecha (como #champ del
                original): nombre grande del campeon, estadisticas por
@@ -3261,7 +3285,7 @@ int main(int argc, char **argv) {
                             46, 0xffffc213, "PUNTO DE ORO");
             } else {
                 ui_panel(492, 12, 136, 30, UI_PANEL, UI_BOR_DIM);
-                ui_text(512, 15, UI_DIM, "BUILD 78");
+                ui_text(512, 15, UI_DIM, "BUILD 79");
             }
             for (int p = 0; p < nply; p++) {
                 float x = 12.0f, y = 12.0f + p * 36.0f, w = 330.0f, h = 34.0f;
@@ -3347,7 +3371,7 @@ int main(int argc, char **argv) {
             } else {
                 ui_panel(12, 406, 420, 36, UI_PANEL, UI_BOR_DIM);
                 ui_text(24, 412, UI_TXT,
-                        "A: salto/slam   B: dash   START: pausa");
+                        BTN_A ": salto/slam   " BTN_B ": dash   START: pausa");
             }
             if (round_over_t > 0.0f && winner == -1) {
                 /* BUILD 73: aviso de ronda arriba, sin tapar al ganador */
@@ -3379,7 +3403,7 @@ int main(int argc, char **argv) {
                     ui_text(104, hy, 0xfff6ead0, "Golpe normal: X"); hy += 32.0f;
                     ui_text(104, hy, 0xfff6ead0, "Pausa: START"); hy += 32.0f;
                     ui_text(104, hy, 0xff8f8596, "Cuidado con los pisos rotos!");
-                    tcen(320, 388, UI_DIM, "B / A: volver a la pausa");
+                    tcen(320, 388, UI_DIM, BTN_B " / " BTN_A ": volver a la pausa");
                 } else {
                     tbig(320, 104, 0xfff6ead0, "Pausa", 4.0f);
                     const char *popts[3] = { "Seguir luchando", "Como se juega",
@@ -3395,7 +3419,7 @@ int main(int argc, char **argv) {
                                 sel ? 0xffffffffu : 0xfff6ead0u,
                                 popts[k]);
                     }
-                    tcen(320, 338, UI_DIM, "ARR/ABA: elegir   A: confirmar");
+                    tcen(320, 338, UI_DIM, "ARR/ABA: elegir   " BTN_A ": confirmar");
                 }
             }
             if (banner_phase_t > 0.0f && !paused) {

@@ -33,6 +33,8 @@ void r_set_sky_mode(int m);
 void r_draw_beams(float t);
 /* plano de agua texturizado ANIMADO (mapa trajinera): t en segundos */
 void r_draw_water(float t);
+void r_draw_water_rect(float x0, float x1, float z0, float z1, float t,
+                       float camx, float camz);
 void r_draw_lava(float t);   /* mapa volcan: frames del agua en gris, tint naranja */
 void r_set_camera(Camera *cam);
 int r_draw_parts(Node *nodes, Part *parts, int nparts);
@@ -40,6 +42,9 @@ int r_draw_parts(Node *nodes, Part *parts, int nparts);
    sombra se dibujan siempre completos, sin fundido ni omision de
    detalle fino (el entorno si conserva la niebla+LOD de BUILD 66) */
 void r_set_lod_off(int off);
+/* plano lejano de la perspectiva (140 normal, 280 carreras) */
+void r_set_far(float f);
+void r_set_fog(float near_, float far_);   /* BUILD 85 */
 /* presupuesto de vertices por frame (0 = sin limite) */
 void r_budget_begin(int n);
 int r_budget_left(void);

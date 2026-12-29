@@ -41,6 +41,8 @@ void mesh_bound(Mesh *m);
 Mesh *mesh_new(void);
 void mesh_free(Mesh *m);
 int mesh_quad(Mesh *m, int a, int b, int c, int d, uint32_t rgb);
+/* agrega un vertice y devuelve su indice (para quads ad-hoc) */
+int mesh_add_vert(Mesh *m, float x, float y, float z);
 int mesh_tri(Mesh *m, int a, int b, int c, uint32_t rgb);
 /* registra un strip (una sola primitiva de TA) */
 void mesh_strip(Mesh *m, const int *idx, int n, uint32_t rgb);

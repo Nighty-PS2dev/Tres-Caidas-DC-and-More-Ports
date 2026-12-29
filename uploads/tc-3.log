@@ -1,0 +1,31 @@
+[TC] >> main: primer timer_ms_gettime64
+[TC] >> InitTimer
+[TC] << InitTimer; >> StartTimerSystemTime
+[TC] << timer ok
+[TC] << timer de main ok; >> pvr_init
+[TC] >> pvr_init dma_channel_initialize
+[TC] >> graph_vram_allocate fb0/fb1/zb
+[TC] << vram fb0=00000000 fb1=00025800 zb=0004b000 (0=sin VRAM)
+[TC] >> graph_set_mode entrelazado NTSC
+[TC] << graph_set_mode; >> graph_initialize
+[TC] << graph_initialize; >> memalign buffers de frame
+[TC] << pvr_init ok pk0=0x45ce80 pk1=0x8f0c80 qwords=300000 (BSS)
+[TC] << pvr_init de main ok
+[TC] << r_init ok; >> font_init
+[TC] << font_init ok; >> audio_init
+[TC] >> sceSifInitRpc
+[TC] << sceSifInitRpc; >> SifLoadModule rom0:LIBSD
+[TC] << LIBSD ret=25; >> SifLoadModuleBuffer audsrv.irx (19693 bytes)
+[TC] << audsrv.irx ret=1431872; >> audsrv_init
+[TC] bind audsrv: br=0 bound=1 server=0x0
+[TC] hilo audsrv tid=3; >> esperar init (timeout 2000 ms)
+[TC] !! audsrv sin respuesta (done=0 res=0): sigo sin audio
+[TC] << audio_init ok; >> fx_init/ui_init
+[TC] << fx/ui_init ok; >> audio_music
+[TC] << audio_music ok; >> arena_build
+[TC] << arena_build ok; >> tiles_build
+[TC] << tiles_build ok; >> fighter_build x8
+[TC] << fighters ok; >> powers/menu props
+[TC] << props ok; >> primer frame del juego
+[TC] >> primer snd_stream_poll (audsrv_ok=0)
+[TC] >> padInit

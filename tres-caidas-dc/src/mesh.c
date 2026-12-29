@@ -9,6 +9,10 @@ Mesh *mesh_new(void) {
     m->f = NULL; m->nf = m->fcap = 0;
     m->s = NULL; m->ns = m->scap = 0;
     m->sidx = NULL; m->sidx_n = m->sidx_cap = 0;
+    m->bcx = m->bcy = m->bcz = m->br = 0.0f;
+    m->bok = 0;   /* BUILD 83: malloc sin inicializar dejaba bok en
+                     basura -> mesh_bound nunca corria y el culling
+                     descartaba la malla entera (paredes invisibles) */
     return m;
 }
 
@@ -56,6 +60,10 @@ static void mesh_face(Mesh *m, MFace face) {
         m->f = (MFace *)realloc(m->f, sizeof(MFace) * m->fcap);
     }
     m->f[m->nf++] = face;
+}
+
+int mesh_add_vert(Mesh *m, float x, float y, float z) {
+    return (int)(mesh_vert(m, x, y, z) - m->v);
 }
 
 int mesh_quad(Mesh *m, int a, int b, int c, int d, uint32_t rgb) {

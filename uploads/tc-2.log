@@ -1,0 +1,16 @@
+[TC] >> main: primer timer_ms_gettime64
+[TC] >> InitTimer
+[TC] << InitTimer; >> StartTimerSystemTime
+[TC] << timer ok
+[TC] << timer de main ok; >> pvr_init
+[TC] >> pvr_init dma_channel_initialize
+[TC] >> graph_vram_allocate fb0/fb1/zb
+[TC] << vram fb0=00000000 fb1=00025800 zb=0004b000 (0=sin VRAM)
+[TC] >> graph_set_mode entrelazado NTSC
+[TC] << graph_set_mode; >> graph_initialize
+[TC] << graph_initialize; >> memalign buffers de frame
+[TC] << pvr_init ok pk0=0x45cc80 pk1=0x8f0a80 qwords=300000 (BSS)
+[TC] << pvr_init de main ok
+[TC] << r_init ok; >> font_init
+[TC] << font_init ok; >> audio_init
+[TC] >> padInit

@@ -72,7 +72,7 @@ void font_text_s(float x, float y, uint32_t argb, const char *s, float scale) {
     v.oargb = 0;
     v.argb = argb;
 
-    for (const char *p = s; *p; p++, x += FONT_ADV_PX) {
+    for (const char *p = s; *p; p++, x += FONT_ADV_PX * scale) {   /* BUILD 95/96: el avance tambien escala */
         uint8_t c = (uint8_t)*p;
         if (c < 0x20 || c > 0xff) c = '?';
         uint32_t idx = c - 0x20;

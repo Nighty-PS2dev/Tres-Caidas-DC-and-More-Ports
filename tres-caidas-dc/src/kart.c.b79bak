@@ -1,0 +1,862 @@
+/* Carreras de Karts (BUILD 79).
+   Circuito de pruebas: elipse de pavimento sobre fondo celeste, sin
+   decoracion. 7 autos abiertos rojos construidos con primitivas
+   (cajas/tubos/esferas) en espacio local: frente +Z, derecha +X.
+   Fisica arcade: aceleracion A, freno/marcha atras B, R = salto y
+   derrape (soltar con nivel 1/2/3 = impulso amarillo/verde/rojo;
+   pasarse del 3 = trompo hasta parar). L = accion sin objeto
+   (la maneja main.c: empujon lateral / salto fuerte L+ARR). */
+#include "kart.h"
+#include "mesh.h"
+#include <stdlib.h>
+#include <string.h>
+
+const char *KART_NAMES[KART_CAR_COUNT] = {
+    "FORMULA", "SUPER", "SEDAN", "BUGGY", "HOVER", "MUSCLE", "MONSTER 4x4"
+};
+const char *KART_FLAVOR[KART_CAR_COUNT] = {
+    "Ala grande y casco bajo", "Cuña filosa de carreras",
+    "Cuatro faros y baul", "Sin carroceria, puro tubo",
+    "Falda negra y ventilador", "Motor afuera, orgullo adentro",
+    "Ruedas gigantes de vereda"
+};
+
+/* paleta: carrocerias ROJAS (pedido), detalles neutros */
+#define KC_RED   0xd81f26u
+#define KC_REDD  0x9c1219u
+#define KC_RED2  0xe8302fu
+#define KC_BLACK 0x1d1d24u
+#define KC_DARK  0x2b2b33u
+#define KC_GREY  0x9aa2adu
+#define KC_TEAL  0x63d8e8u
+#define KC_WHITE 0xf5f5f0u
+#define KC_LAMP  0xffe9a8u
+#define KC_TAIL  0xff4a2au
+#define KC_INT   0x241a2eu
+
+static KartAsset assets[KART_CAR_COUNT];
+static int assets_built = 0;
+
+/* ---------------- construccion de autos ---------------- */
+
+static void kpart(KartAsset *a, Mesh *m, int node, V3 pos, V3 rot, V3 scl) {
+    if (a->nparts >= KART_MAX_PARTS || a->npool >= KART_MAX_POOL) {
+        mesh_free(m);
+        return;
+    }
+    a->pool[a->npool++] = m;
+    Part *p = &a->parts[a->nparts++];
+    p->mesh = m;
+    p->node = node;
+    p->tint = 0xffffffu;
+    mat4_compose(&p->local, pos, rot, scl);
+}
+
+static void kbox(KartAsset *a, int node, float x, float y, float z,
+                 float w, float h, float d, uint32_t rgb,
+                 float rx, float ry, float rz) {
+    Mesh *m = mesh_new();
+    mesh_box(m, w, h, d, rgb);
+    kpart(a, m, node, v3(x, y, z), v3(rx, ry, rz), v3(1, 1, 1));
+}
+#define RB(a, x, y, z, w, h, d, c) kbox(a, KART_N_ROOT, x, y, z, w, h, d, c, 0, 0, 0)
+#define RXB(a, x, y, z, w, h, d, c, rx) kbox(a, KART_N_ROOT, x, y, z, w, h, d, c, rx, 0, 0)
+
+static void ktube(KartAsset *a, int node, float x0, float y0, float z0,
+                  float x1, float y1, float z1, float rb, float rt,
+                  uint32_t rgb) {
+    Mesh *m = mesh_new();
+    float p0[3] = { x0, y0, z0 }, p1[3] = { x1, y1, z1 };
+    mesh_seg_tube(m, p0, p1, rb, rt, 7, rgb);
+    kpart(a, m, node, v3(0, 0, 0), v3(0, 0, 0), v3(1, 1, 1));
+}
+#define TUBE(a, x0, y0, z0, x1, y1, z1, r0, r1, c) \
+    ktube(a, KART_N_ROOT, x0, y0, z0, x1, y1, z1, r0, r1, c)
+
+static void ksph(KartAsset *a, int node, float x, float y, float z,
+                 float rad, uint32_t rgb, float sx, float sy, float sz) {
+    Mesh *m = mesh_new();
+    mesh_uv_sphere(m, rad, 7, 5, rgb);
+    kpart(a, m, node, v3(x, y, z), v3(0, 0, 0), v3(sx, sy, sz));
+}
+
+static void add_wheel(KartAsset *a, int steer_node, int spin_node,
+                      float x, float z, float r, float w) {
+    ktube(a, spin_node, -w * 0.5f, 0, 0, w * 0.5f, 0, 0, r, r, KC_BLACK);
+    ktube(a, spin_node, -w * 0.5f - 0.03f, 0, 0, w * 0.5f + 0.03f, 0, 0,
+          r * 0.42f, r * 0.42f, KC_GREY);
+    /* rayos para que el giro se note */
+    kbox(a, spin_node, 0, 0, 0, w + 0.08f, r * 1.45f, r * 0.34f, KC_GREY, 0, 0, 0);
+    kbox(a, spin_node, 0, 0, 0, w + 0.08f, r * 0.34f, r * 1.45f, KC_GREY, 0, 0, 0);
+    (void)steer_node;
+}
+
+static void add_wheels(KartAsset *a) {
+    if (!a->has_wheels) return;
+    add_wheel(a, KART_N_FLST, KART_N_FLSP, -a->wheel_x, a->wheel_fz, a->wheel_rf, 0.30f);
+    add_wheel(a, KART_N_FRST, KART_N_FRSP,  a->wheel_x, a->wheel_fz, a->wheel_rf, 0.30f);
+    add_wheel(a, KART_N_RLSP, KART_N_RLSP, -a->wheel_x, a->wheel_rz, a->wheel_rr, 0.38f);
+    add_wheel(a, KART_N_RRSP, KART_N_RRSP,  a->wheel_x, a->wheel_rz, a->wheel_rr, 0.38f);
+}
+
+/* cockpit abierto: piso oscuro, laterales, tablero, parabrisas bajo
+   (sin techo) y el volante que el piloto agarra con las manos */
+static void cockpit(KartAsset *a, float iw, float dash_y, float win_h) {
+    float fy = a->floor_y, sz = a->seat_z;
+    RB(a, 0, fy + 0.04f, sz + 0.08f, iw, 0.12f, a->len * 0.34f, KC_INT);
+    RB(a, -iw * 0.5f - 0.08f, fy + 0.16f, sz, 0.16f, 0.28f, a->len * 0.36f, KC_REDD);
+    RB(a,  iw * 0.5f + 0.08f, fy + 0.16f, sz, 0.16f, 0.28f, a->len * 0.36f, KC_REDD);
+    RXB(a, 0, fy + 0.24f, sz - a->len * 0.18f, iw, 0.44f, 0.16f, KC_REDD, -0.22f);
+    RB(a, 0, dash_y, sz + a->len * 0.20f, iw, 0.20f, 0.24f, KC_BLACK);
+    RXB(a, 0, dash_y + win_h * 0.5f + 0.06f, sz + a->len * 0.23f,
+        iw * 0.92f, win_h, 0.045f, KC_TEAL, -0.38f);
+    /* columna + volante (nodo KART_N_WHEEL en steer_pos) */
+    TUBE(a, 0, dash_y + 0.05f, sz + a->len * 0.18f,
+         a->steer_pos[0], a->steer_pos[1], a->steer_pos[2], 0.045f, 0.045f, KC_DARK);
+    for (int j = 0; j < 8; j++) {
+        float ang = (float)j * (float)M_PI * 0.25f;
+        kbox(a, KART_N_WHEEL, cosf(ang) * 0.205f, sinf(ang) * 0.205f, 0,
+             0.10f, 0.10f, 0.05f, KC_BLACK, 0, 0, ang);
+    }
+    kbox(a, KART_N_WHEEL, 0, 0, 0, 0.38f, 0.05f, 0.035f, KC_DARK, 0, 0, 0);
+    kbox(a, KART_N_WHEEL, 0, 0, 0, 0.05f, 0.38f, 0.035f, KC_DARK, 0, 0, 0);
+    ksph(a, KART_N_WHEEL, 0, 0, 0, 0.07f, KC_GREY, 1, 1, 1);
+}
+
+static void spoiler(KartAsset *a, float y, float z, float w) {
+    RXB(a, 0, y, z, w, 0.07f, 0.38f, KC_RED, 0.18f);
+    RB(a, -w * 0.5f, y - 0.06f, z, 0.06f, 0.30f, 0.44f, KC_BLACK);
+    RB(a,  w * 0.5f, y - 0.06f, z, 0.06f, 0.30f, 0.44f, KC_BLACK);
+    RB(a, -w * 0.25f, y - 0.28f, z + 0.05f, 0.08f, 0.48f, 0.08f, KC_DARK);
+    RB(a,  w * 0.25f, y - 0.28f, z + 0.05f, 0.08f, 0.48f, 0.08f, KC_DARK);
+}
+
+static void lights_front(KartAsset *a, float y, float z, float x1, float x2) {
+    ksph(a, KART_N_ROOT, -x1, y, z, 0.09f, KC_LAMP, 1, 1, 1);
+    ksph(a, KART_N_ROOT,  x1, y, z, 0.09f, KC_LAMP, 1, 1, 1);
+    if (x2 > x1) {
+        ksph(a, KART_N_ROOT, -x2, y, z, 0.09f, KC_LAMP, 1, 1, 1);
+        ksph(a, KART_N_ROOT,  x2, y, z, 0.09f, KC_LAMP, 1, 1, 1);
+    }
+}
+static void lights_tail(KartAsset *a, float y, float z, float x) {
+    RB(a, -x, y, z, 0.34f, 0.12f, 0.06f, KC_TAIL);
+    RB(a,  x, y, z, 0.34f, 0.12f, 0.06f, KC_TAIL);
+}
+
+/* --- 0: FORMULA (F1 de la imagen) --- */
+static void build_formula(KartAsset *a) {
+    a->len = 3.9f; a->wid = 1.7f; a->has_wheels = 1; a->floor_y = 0.50f;
+    a->wheel_fz = 1.15f; a->wheel_rz = -1.25f; a->wheel_x = 0.80f;
+    a->wheel_rf = 0.34f; a->wheel_rr = 0.42f; a->seat_z = -0.35f;
+    a->steer_pos[0] = 0; a->steer_pos[1] = 0.95f; a->steer_pos[2] = 0.22f;
+    a->flame_pos[0] = 0; a->flame_pos[1] = 0.50f; a->flame_pos[2] = -2.02f;
+    RB(a, 0, 0.48f, -0.20f, 1.05f, 0.34f, 2.2f, KC_RED);            /* monocasco */
+    RXB(a, 0, 0.40f, 1.02f, 0.34f, 0.16f, 1.55f, KC_RED, 0.10f);    /* nariz */
+    RB(a, 0, 0.30f, 1.78f, 0.52f, 0.14f, 0.45f, KC_RED2);           /* punta */
+    RB(a, 0, 0.16f, 1.95f, 1.55f, 0.07f, 0.38f, KC_BLACK);          /* ala delantera */
+    RB(a, -0.72f, 0.20f, 1.95f, 0.10f, 0.18f, 0.38f, KC_RED);
+    RB(a,  0.72f, 0.20f, 1.95f, 0.10f, 0.18f, 0.38f, KC_RED);
+    RB(a, -0.62f, 0.42f, -0.35f, 0.42f, 0.30f, 1.20f, KC_RED);      /* pontones */
+    RB(a,  0.62f, 0.42f, -0.35f, 0.42f, 0.30f, 1.20f, KC_RED);
+    RB(a, 0, 0.66f, -0.90f, 0.45f, 0.28f, 1.10f, KC_RED2);          /* cubierta motor */
+    RB(a, 0, 0.86f, -1.10f, 0.05f, 0.34f, 1.30f, KC_REDD);          /* aleta tiburon */
+    RB(a, 0, 0.98f, -0.52f, 0.30f, 0.24f, 0.50f, KC_RED);           /* airbox detras */
+    RB(a, -0.48f, 0.92f, 0.05f, 0.16f, 0.10f, 0.06f, KC_BLACK);     /* espejos */
+    RB(a,  0.48f, 0.92f, 0.05f, 0.16f, 0.10f, 0.06f, KC_BLACK);
+    spoiler(a, 1.12f, -1.85f, 1.70f);                               /* ala trasera */
+    RB(a, 0, 0.30f, -1.95f, 1.10f, 0.22f, 0.18f, KC_BLACK);         /* difusor */
+    cockpit(a, 0.75f, 0.72f, 0.22f);
+    add_wheels(a);
+}
+
+/* --- 1: SUPER (deportivo bajo de la imagen) --- */
+static void build_super(KartAsset *a) {
+    a->len = 3.6f; a->wid = 1.85f; a->has_wheels = 1; a->floor_y = 0.50f;
+    a->wheel_fz = 1.05f; a->wheel_rz = -1.15f; a->wheel_x = 0.84f;
+    a->wheel_rf = 0.36f; a->wheel_rr = 0.38f; a->seat_z = -0.15f;
+    a->steer_pos[0] = 0; a->steer_pos[1] = 0.98f; a->steer_pos[2] = 0.42f;
+    a->flame_pos[0] = 0; a->flame_pos[1] = 0.52f; a->flame_pos[2] = -1.88f;
+    RB(a, 0, 0.48f, -0.25f, 1.80f, 0.42f, 1.90f, KC_RED);
+    RXB(a, 0, 0.38f, 1.15f, 1.72f, 0.24f, 1.15f, KC_RED, 0.18f);    /* cuña */
+    RXB(a, 0, 0.62f, -1.28f, 1.70f, 0.20f, 1.00f, KC_RED2, -0.16f); /* tapa motor */
+    RB(a, -0.80f, 0.55f, -0.20f, 0.24f, 0.30f, 0.85f, KC_BLACK);    /* tomas laterales */
+    RB(a,  0.80f, 0.55f, -0.20f, 0.24f, 0.30f, 0.85f, KC_BLACK);
+    RB(a, 0, 0.80f, -1.76f, 1.78f, 0.08f, 0.30f, KC_BLACK);         /* spoiler bajo */
+    RB(a, 0, 0.26f, -1.82f, 1.50f, 0.26f, 0.28f, KC_BLACK);         /* difusor */
+    RB(a, -0.52f, 0.50f, 1.70f, 0.46f, 0.09f, 0.06f, KC_LAMP);
+    RB(a,  0.52f, 0.50f, 1.70f, 0.46f, 0.09f, 0.06f, KC_LAMP);
+    lights_tail(a, 0.58f, -1.80f, 0.55f);
+    cockpit(a, 1.05f, 0.74f, 0.34f);
+    add_wheels(a);
+}
+
+/* --- 2: SEDAN (el de 4 faros de la imagen) --- */
+static void build_sedan(KartAsset *a) {
+    a->len = 3.85f; a->wid = 1.72f; a->has_wheels = 1; a->floor_y = 0.52f;
+    a->wheel_fz = 1.15f; a->wheel_rz = -1.20f; a->wheel_x = 0.78f;
+    a->wheel_rf = 0.37f; a->wheel_rr = 0.37f; a->seat_z = -0.05f;
+    a->steer_pos[0] = 0; a->steer_pos[1] = 0.98f; a->steer_pos[2] = 0.52f;
+    a->flame_pos[0] = 0; a->flame_pos[1] = 0.50f; a->flame_pos[2] = -1.98f;
+    RB(a, 0, 0.48f, 0, 1.65f, 0.44f, 3.70f, KC_RED);
+    RB(a, 0, 0.73f, 1.18f, 1.55f, 0.18f, 1.25f, KC_RED2);           /* capot */
+    RB(a, 0, 0.71f, -1.38f, 1.55f, 0.16f, 0.95f, KC_RED2);          /* baul */
+    RB(a, 0, 0.34f, 1.92f, 1.72f, 0.18f, 0.16f, KC_BLACK);          /* paragolpes */
+    RB(a, 0, 0.34f, -1.92f, 1.72f, 0.18f, 0.16f, KC_BLACK);
+    RB(a, 0, 0.54f, 1.90f, 1.05f, 0.22f, 0.07f, KC_DARK);           /* parrilla */
+    lights_front(a, 0.58f, 1.94f, 0.30f, 0.58f);
+    lights_tail(a, 0.56f, -1.94f, 0.55f);
+    RB(a, -0.80f, 0.60f, -1.55f, 0.10f, 0.34f, 0.10f, KC_DARK);     /* patas spoiler */
+    RB(a,  0.80f, 0.60f, -1.55f, 0.10f, 0.34f, 0.10f, KC_DARK);
+    RB(a, 0, 0.82f, -1.70f, 1.66f, 0.07f, 0.32f, KC_BLACK);
+    cockpit(a, 1.10f, 0.78f, 0.40f);
+    add_wheels(a);
+}
+
+/* --- 3: BUGGY (el de la imagen a la derecha) --- */
+static void build_buggy(KartAsset *a) {
+    a->len = 3.3f; a->wid = 1.8f; a->has_wheels = 1; a->floor_y = 0.48f;
+    a->wheel_fz = 0.95f; a->wheel_rz = -1.05f; a->wheel_x = 0.88f;
+    a->wheel_rf = 0.34f; a->wheel_rr = 0.50f; a->seat_z = -0.25f;
+    a->steer_pos[0] = 0; a->steer_pos[1] = 0.95f; a->steer_pos[2] = 0.32f;
+    a->flame_pos[0] = 0; a->flame_pos[1] = 0.58f; a->flame_pos[2] = -1.72f;
+    RB(a, 0, 0.42f, -0.10f, 1.25f, 0.30f, 2.20f, KC_RED);           /* tina */
+    RXB(a, 0, 0.46f, 1.15f, 1.30f, 0.22f, 1.00f, KC_RED, 0.34f);    /* trompa en cuña */
+    TUBE(a, -0.55f, 0.46f, 1.58f, 0.55f, 0.46f, 1.58f, 0.05f, 0.05f, KC_GREY);
+    TUBE(a, -0.66f, 0.62f, 0.95f, -0.66f, 0.62f, -1.15f, 0.045f, 0.045f, KC_GREY);
+    TUBE(a,  0.66f, 0.62f, 0.95f,  0.66f, 0.62f, -1.15f, 0.045f, 0.045f, KC_GREY);
+    RB(a, 0, 0.58f, -1.28f, 0.92f, 0.46f, 0.72f, KC_DARK);          /* motor atras */
+    RB(a, 0, 0.84f, -1.28f, 0.60f, 0.14f, 0.50f, KC_GREY);
+    TUBE(a, 0.30f, 0.66f, -1.50f, 0.48f, 0.92f, -1.78f, 0.06f, 0.05f, KC_GREY);
+    TUBE(a, -0.30f, 0.66f, -1.50f, -0.48f, 0.92f, -1.78f, 0.06f, 0.05f, KC_GREY);
+    spoiler(a, 1.16f, -1.72f, 1.80f);
+    lights_front(a, 0.62f, 1.52f, 0.38f, 0.0f);
+    cockpit(a, 0.95f, 0.70f, 0.26f);
+    /* ruedas traseras anchas de buggy */
+    add_wheel(a, KART_N_RLSP, KART_N_RLSP, -a->wheel_x, a->wheel_rz, a->wheel_rr, 0.46f);
+    add_wheel(a, KART_N_RRSP, KART_N_RRSP,  a->wheel_x, a->wheel_rz, a->wheel_rr, 0.46f);
+    add_wheel(a, KART_N_FLST, KART_N_FLSP, -a->wheel_x, a->wheel_fz, a->wheel_rf, 0.30f);
+    add_wheel(a, KART_N_FRST, KART_N_FRSP,  a->wheel_x, a->wheel_fz, a->wheel_rf, 0.30f);
+}
+
+/* --- 4: HOVER (aerodeslizador de la imagen) --- */
+static void build_hover(KartAsset *a) {
+    a->len = 3.5f; a->wid = 1.95f; a->has_wheels = 0; a->floor_y = 0.64f;
+    a->wheel_fz = 1.0f; a->wheel_rz = -1.1f; a->wheel_x = 0.9f;
+    a->wheel_rf = 0.36f; a->wheel_rr = 0.36f; a->seat_z = -0.10f;
+    a->steer_pos[0] = 0; a->steer_pos[1] = 1.02f; a->steer_pos[2] = 0.48f;
+    a->flame_pos[0] = 0; a->flame_pos[1] = 0.90f; a->flame_pos[2] = -1.86f;
+    ksph(a, KART_N_ROOT, 0, 0.34f, 0, 0.98f, KC_BLACK, 1.0f, 0.30f, 1.52f); /* falda */
+    RB(a, 0, 0.58f, -0.10f, 1.62f, 0.40f, 2.70f, KC_RED);           /* casco */
+    RXB(a, 0, 0.62f, 1.35f, 1.35f, 0.22f, 0.90f, KC_RED2, 0.25f);   /* proa */
+    RB(a, -0.74f, 0.74f, -0.60f, 0.30f, 0.32f, 0.90f, KC_BLACK);    /* tomas */
+    RB(a,  0.74f, 0.74f, -0.60f, 0.30f, 0.32f, 0.90f, KC_BLACK);
+    /* ventilador trasero: aro de cajitas + aspas */
+    for (int j = 0; j < 10; j++) {
+        float ang = (float)j * (float)M_PI * 0.2f;
+        kbox(a, KART_N_ROOT, cosf(ang) * 0.55f, 1.04f + sinf(ang) * 0.55f, -1.68f,
+             0.16f, 0.16f, 0.10f, KC_BLACK, 0, 0, ang);
+    }
+    kbox(a, KART_N_ROOT, 0, 1.04f, -1.68f, 0.98f, 0.13f, 0.05f, KC_GREY, 0, 0, 0.5f);
+    kbox(a, KART_N_ROOT, 0, 1.04f, -1.68f, 0.98f, 0.13f, 0.05f, KC_GREY, 0, 0, -0.5f);
+    ksph(a, KART_N_ROOT, 0, 1.04f, -1.68f, 0.13f, KC_RED, 1, 1, 1);
+    TUBE(a, -0.50f, 0.66f, -1.60f, -0.30f, 0.95f, -1.68f, 0.04f, 0.04f, KC_DARK);
+    TUBE(a,  0.50f, 0.66f, -1.60f,  0.30f, 0.95f, -1.68f, 0.04f, 0.04f, KC_DARK);
+    lights_front(a, 0.66f, 1.72f, 0.42f, 0.0f);
+    cockpit(a, 1.10f, 0.80f, 0.38f);
+}
+
+/* --- 5: MUSCLE (motor afuera, abajo a la izquierda de la imagen) --- */
+static void build_muscle(KartAsset *a) {
+    a->len = 3.95f; a->wid = 1.85f; a->has_wheels = 1; a->floor_y = 0.52f;
+    a->wheel_fz = 1.20f; a->wheel_rz = -1.25f; a->wheel_x = 0.83f;
+    a->wheel_rf = 0.37f; a->wheel_rr = 0.43f; a->seat_z = -0.15f;
+    a->steer_pos[0] = 0; a->steer_pos[1] = 0.98f; a->steer_pos[2] = 0.42f;
+    a->flame_pos[0] = 0; a->flame_pos[1] = 0.52f; a->flame_pos[2] = -2.02f;
+    RB(a, 0, 0.50f, 0, 1.80f, 0.45f, 3.85f, KC_RED);
+    RB(a, 0, 0.72f, 1.15f, 1.62f, 0.16f, 1.60f, KC_RED2);           /* capot largo */
+    RB(a, 0, 0.735f, 1.20f, 0.34f, 0.03f, 1.30f, KC_WHITE);         /* franja */
+    RB(a, -0.80f, 0.56f, -1.25f, 0.50f, 0.50f, 1.20f, KC_RED);      /* caderas */
+    RB(a,  0.80f, 0.56f, -1.25f, 0.50f, 0.50f, 1.20f, KC_RED);
+    /* blower: motor afuera del capot */
+    RB(a, 0, 0.86f, 1.05f, 0.56f, 0.28f, 0.72f, KC_GREY);
+    RB(a, 0, 1.04f, 1.12f, 0.64f, 0.13f, 0.52f, KC_DARK);
+    RB(a, 0, 1.03f, 1.40f, 0.50f, 0.10f, 0.06f, KC_BLACK);
+    TUBE(a, -0.16f, 1.08f, 0.92f, -0.16f, 1.20f, 0.92f, 0.045f, 0.045f, KC_GREY);
+    TUBE(a,  0.16f, 1.08f, 0.92f,  0.16f, 1.20f, 0.92f, 0.045f, 0.045f, KC_GREY);
+    RB(a, 0, 0.34f, 1.98f, 1.85f, 0.16f, 0.14f, KC_BLACK);
+    RB(a, 0, 0.80f, -1.92f, 1.84f, 0.07f, 0.30f, KC_BLACK);         /* cola de pato */
+    lights_front(a, 0.60f, 1.96f, 0.60f, 0.0f);
+    lights_tail(a, 0.60f, -1.96f, 0.62f);
+    cockpit(a, 1.05f, 0.76f, 0.34f);
+    add_wheels(a);
+}
+
+/* --- 6: MONSTER (pickup con ruedas gigantes) --- */
+static void build_monster(KartAsset *a) {
+    a->len = 3.95f; a->wid = 1.8f; a->has_wheels = 1; a->floor_y = 0.98f;
+    a->wheel_fz = 1.25f; a->wheel_rz = -1.25f; a->wheel_x = 0.95f;
+    a->wheel_rf = 0.62f; a->wheel_rr = 0.62f; a->seat_z = 0.70f;
+    a->steer_pos[0] = 0; a->steer_pos[1] = 1.48f; a->steer_pos[2] = 1.25f;
+    a->flame_pos[0] = 0; a->flame_pos[1] = 1.00f; a->flame_pos[2] = -2.04f;
+    RB(a, 0, 1.02f, 0.75f, 1.65f, 0.55f, 1.50f, KC_RED);            /* cabina baja */
+    RXB(a, 0, 1.20f, 1.52f, 1.60f, 0.34f, 0.95f, KC_RED2, 0.16f);   /* capot alto */
+    RB(a, -0.82f, 0.62f, 1.25f, 0.16f, 1.10f, 0.16f, KC_DARK);      /* suspension */
+    RB(a,  0.82f, 0.62f, 1.25f, 0.16f, 1.10f, 0.16f, KC_DARK);
+    RB(a, -0.82f, 0.62f, -1.25f, 0.16f, 1.10f, 0.16f, KC_DARK);
+    RB(a,  0.82f, 0.62f, -1.25f, 0.16f, 1.10f, 0.16f, KC_DARK);
+    TUBE(a, -0.95f, 0.62f, 1.25f, 0.95f, 0.62f, 1.25f, 0.07f, 0.07f, KC_GREY);
+    TUBE(a, -0.95f, 0.62f, -1.25f, 0.95f, 0.62f, -1.25f, 0.07f, 0.07f, KC_GREY);
+    RB(a, 0, 0.98f, -1.10f, 1.65f, 0.20f, 1.60f, KC_RED);           /* piso de caja */
+    RB(a, -0.80f, 1.22f, -1.10f, 0.14f, 0.52f, 1.60f, KC_RED2);     /* paredes caja */
+    RB(a,  0.80f, 1.22f, -1.10f, 0.14f, 0.52f, 1.60f, KC_RED2);
+    RB(a, 0, 1.22f, -1.92f, 1.65f, 0.52f, 0.14f, KC_RED);           /* porton */
+    RB(a, -0.83f, 1.30f, 0.75f, 0.14f, 0.62f, 1.35f, KC_RED);       /* laterales cabina */
+    RB(a,  0.83f, 1.30f, 0.75f, 0.14f, 0.62f, 1.35f, KC_RED);
+    /* barra antivuelco en la caja (no sobre el piloto) */
+    TUBE(a, -0.62f, 1.10f, -0.25f, -0.62f, 1.78f, -0.25f, 0.05f, 0.05f, KC_GREY);
+    TUBE(a,  0.62f, 1.10f, -0.25f,  0.62f, 1.78f, -0.25f, 0.05f, 0.05f, KC_GREY);
+    TUBE(a, -0.62f, 1.78f, -0.25f, 0.62f, 1.78f, -0.25f, 0.05f, 0.05f, KC_GREY);
+    RB(a, 0, 0.92f, 2.02f, 1.70f, 0.20f, 0.16f, KC_BLACK);
+    lights_front(a, 1.16f, 1.98f, 0.52f, 0.0f);
+    lights_tail(a, 1.22f, -1.98f, 0.60f);
+    cockpit(a, 1.15f, 1.30f, 0.55f);
+    add_wheel(a, KART_N_FLST, KART_N_FLSP, -a->wheel_x, a->wheel_fz, a->wheel_rf, 0.50f);
+    add_wheel(a, KART_N_FRST, KART_N_FRSP,  a->wheel_x, a->wheel_fz, a->wheel_rf, 0.50f);
+    add_wheel(a, KART_N_RLSP, KART_N_RLSP, -a->wheel_x, a->wheel_rz, a->wheel_rr, 0.50f);
+    add_wheel(a, KART_N_RRSP, KART_N_RRSP,  a->wheel_x, a->wheel_rz, a->wheel_rr, 0.50f);
+}
+
+static void build_assets(void) {
+    static void (*builders[KART_CAR_COUNT])(KartAsset *) = {
+        build_formula, build_super, build_sedan, build_buggy,
+        build_hover, build_muscle, build_monster
+    };
+    if (assets_built) return;
+    memset(assets, 0, sizeof(assets));
+    for (int i = 0; i < KART_CAR_COUNT; i++) {
+        builders[i](&assets[i]);
+        /* cono de llama blanco (se tiñe por instancia con Part.tint) */
+        Mesh *fm = mesh_new();
+        float p0[3] = { 0, 0, 0 }, p1[3] = { 0, 0, -1.0f };
+        mesh_seg_tube(fm, p0, p1, 0.17f, 0.01f, 6, 0xffffffu);
+        assets[i].flame_mesh = fm;
+        assets[i].pool[assets[i].npool++] = fm;
+    }
+    assets_built = 1;
+}
+
+const KartAsset *kart_asset(int car) {
+    build_assets();
+    if (car < 0 || car >= KART_CAR_COUNT) car = 0;
+    return &assets[car];
+}
+int kart_asset_parts(int car) { return kart_asset(car)->nparts; }
+
+/* ---------------- instancias ---------------- */
+
+void kart_instance_init(KartState *k, int car) {
+    const KartAsset *a = kart_asset(car);
+    k->car = car;
+    for (int i = 0; i < KART_NODE_COUNT; i++)
+        rig_init(&k->nodes[i], -1, v3(0, 0, 0));
+    rig_init(&k->nodes[KART_N_ROOT], -1, v3(0, 0, 0));
+    rig_init(&k->nodes[KART_N_FLST], KART_N_ROOT, v3(-a->wheel_x, a->wheel_rf, a->wheel_fz));
+    rig_init(&k->nodes[KART_N_FLSP], KART_N_FLST, v3(0, 0, 0));
+    rig_init(&k->nodes[KART_N_FRST], KART_N_ROOT, v3(a->wheel_x, a->wheel_rf, a->wheel_fz));
+    rig_init(&k->nodes[KART_N_FRSP], KART_N_FRST, v3(0, 0, 0));
+    rig_init(&k->nodes[KART_N_RLSP], KART_N_ROOT, v3(-a->wheel_x, a->wheel_rr, a->wheel_rz));
+    rig_init(&k->nodes[KART_N_RRSP], KART_N_ROOT, v3(a->wheel_x, a->wheel_rr, a->wheel_rz));
+    rig_init(&k->nodes[KART_N_WHEEL], KART_N_ROOT, v3(a->steer_pos[0], a->steer_pos[1], a->steer_pos[2]));
+    rig_init(&k->nodes[KART_N_FLAME], KART_N_ROOT, v3(a->flame_pos[0], a->flame_pos[1], a->flame_pos[2]));
+    rig_update(k->nodes, KART_NODE_COUNT);
+}
+
+void kart_sync_nodes(KartState *k) {
+    float pitch = 0.0f, roll = 0.0f;
+    if (k->y > 0.02f) pitch = clampf(-k->vy * 0.012f, -0.10f, 0.10f);
+    else if (k->boost_t > 0.0f) pitch = -0.035f;
+    roll = -k->steer * 0.055f - (k->drifting ? k->drift_dir * 0.09f : 0.0f);
+    k->nodes[KART_N_ROOT].pos = v3(k->x, k->y, k->z);
+    k->nodes[KART_N_ROOT].rot = v3(pitch, k->yaw, roll);
+    k->nodes[KART_N_FLST].rot = v3(0, k->steer * 0.42f, 0);
+    k->nodes[KART_N_FRST].rot = v3(0, k->steer * 0.42f, 0);
+    k->nodes[KART_N_FLSP].rot = v3(k->wheel_spin, 0, 0);
+    k->nodes[KART_N_FRSP].rot = v3(k->wheel_spin, 0, 0);
+    k->nodes[KART_N_RLSP].rot = v3(k->wheel_spin, 0, 0);
+    k->nodes[KART_N_RRSP].rot = v3(k->wheel_spin, 0, 0);
+    k->nodes[KART_N_WHEEL].rot = v3(-0.55f, 0, -k->steer * 1.35f);
+    k->nodes[KART_N_FLAME].scl = v3(1, 1, 1);
+    rig_update(k->nodes, KART_NODE_COUNT);
+}
+
+int kart_draw(KartState *k) {
+    const KartAsset *a = kart_asset(k->car);
+    return r_draw_parts(k->nodes, (Part *)a->parts, a->nparts);
+}
+
+int kart_draw_flame(KartState *k, float t) {
+    int level = k->drifting ? k->drift_level
+              : (k->boost_t > 0.0f ? k->boost_level : 0);
+    if (level <= 0 || !kart_asset(k->car)->flame_mesh) return 0;
+    static const uint32_t FCOL[4] = { 0xffffffu, 0xffc213u, 0x17e34fu, 0xff2a1au };
+    float flick = 0.82f + 0.30f * sinf(t * 41.0f + k->x * 3.1f + k->z * 1.7f);
+    float len = (0.55f + 0.38f * (float)level) * flick * (k->boost_t > 0.0f ? 1.5f : 1.0f);
+    float wdt = 0.75f + 0.22f * (float)level;
+    Part fp;
+    fp.mesh = kart_asset(k->car)->flame_mesh;
+    fp.node = KART_N_FLAME;
+    fp.tint = FCOL[level];
+    mat4_compose(&fp.local, v3(0, 0, 0), v3(0, 0, 0), v3(wdt, wdt, len));
+    kart_sync_nodes(k);
+    /* sync resetea la rotacion del volante: lo reponemos */
+    k->nodes[KART_N_WHEEL].rot = v3(-0.55f, 0, -k->steer * 1.35f);
+    rig_update(k->nodes, KART_NODE_COUNT);
+    return r_draw_parts(k->nodes, &fp, 1);
+}
+
+void kart_draw_shadow(KartState *k) {
+    const KartAsset *a = kart_asset(k->car);
+    float hw = a->wid * 0.62f, hl = a->len * 0.58f;
+    float fx = sinf(k->yaw), fz = cosf(k->yaw);
+    float rx = cosf(k->yaw), rz = -sinf(k->yaw);
+    float lx[4] = { -hw, hw, hw, -hw }, lz[4] = { -hl, -hl, hl, hl };
+    float alpha = clampf(0.42f - k->y * 0.07f, 0.15f, 0.42f);
+    uint32_t argb = ((uint32_t)(alpha * 255.0f) << 24);
+    pvr_vertex_t batch[4];
+    for (int i = 0; i < 4; i++) {
+        int zo = (i == 2) ? 3 : (i == 3) ? 2 : i;   /* orden Z */
+        float wx = k->x + rx * lx[zo] + fx * lz[zo];
+        float wz = k->z + rz * lx[zo] + fz * lz[zo];
+        float sx, sy, iz;
+        if (!r_project_ex(wx, 0.045f, wz, &sx, &sy, &iz)) return;
+        batch[i].x = sx; batch[i].y = sy;
+        batch[i].z = iz * 1.01f + 0.02f;
+        batch[i].u = 0; batch[i].v = 0;
+        batch[i].argb = argb; batch[i].oargb = 0;
+        batch[i].flags = (i == 3) ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX;
+    }
+    pvr_prim(r_hdr_tr(), sizeof(pvr_poly_hdr_t));
+    pvr_prim(batch, sizeof(batch));
+}
+
+/* ---------------- pista (circuito de pruebas) ---------------- */
+
+static Node track_nodes[1];
+static int track_built = 0;
+
+void kart_track_point(float s, float *x, float *z, float *tx, float *tz) {
+    float th = -1.5707963f + (s / (float)KART_TRACK_SEG) * 6.2831853f;
+    float c = cosf(th), sn = sinf(th);
+    if (x) *x = KART_TRACK_RX * c;
+    if (z) *z = KART_TRACK_RZ * sn;
+    if (tx || tz) {
+        float dx = -KART_TRACK_RX * sn, dz = KART_TRACK_RZ * c;
+        float l = sqrtf(dx * dx + dz * dz) + 1e-8f;
+        if (tx) *tx = dx / l;
+        if (tz) *tz = dz / l;
+    }
+}
+
+float kart_track_yaw_at(float s) {
+    float tx, tz;
+    kart_track_point(s, NULL, NULL, &tx, &tz);
+    return atan2f(tx, tz);
+}
+
+static void track_point_theta(float th, float *x, float *z) {
+    *x = KART_TRACK_RX * cosf(th);
+    *z = KART_TRACK_RZ * sinf(th);
+}
+
+/* muestra mas cercana + distancia con signo (fuera + / infield -) */
+static void track_nearest(float x, float z, float *s_out, float *dist_out,
+                          float *nx_out, float *nz_out) {
+    float best = 1e18f;
+    int bi = 0;
+    for (int i = 0; i < KART_TRACK_SEG; i++) {
+        float px, pz;
+        kart_track_point((float)i, &px, &pz, NULL, NULL);
+        float dx = x - px, dz = z - pz, d = dx * dx + dz * dz;
+        if (d < best) { best = d; bi = i; }
+    }
+    /* refinamiento local por busqueda dorada sobre theta */
+    float th0 = -1.5707963f + ((float)bi / (float)KART_TRACK_SEG) * 6.2831853f;
+    float step = 6.2831853f / (float)KART_TRACK_SEG;
+    float lo = th0 - step, hi = th0 + step;
+    const float gr = 0.6180339887f;
+    float c = hi - gr * (hi - lo), d = lo + gr * (hi - lo);
+    for (int it = 0; it < 12; it++) {
+        float px, pz, dx, dz, dc, dd;
+        track_point_theta(c, &px, &pz); dx = x - px; dz = z - pz; dc = dx * dx + dz * dz;
+        track_point_theta(d, &px, &pz); dx = x - px; dz = z - pz; dd = dx * dx + dz * dz;
+        if (dc < dd) hi = d; else lo = c;
+        c = hi - gr * (hi - lo); d = lo + gr * (hi - lo);
+    }
+    float th = 0.5f * (lo + hi), px, pz;
+    track_point_theta(th, &px, &pz);
+    float dx = x - px, dz = z - pz;
+    float dist = sqrtf(dx * dx + dz * dz);
+    float gx = px / (KART_TRACK_RX * KART_TRACK_RX);
+    float gz = pz / (KART_TRACK_RZ * KART_TRACK_RZ);
+    float gl = sqrtf(gx * gx + gz * gz) + 1e-8f;
+    gx /= gl; gz /= gl;
+    float sd = dx * gx + dz * gz;
+    if (s_out) {
+        float sn = (th + 1.5707963f) / 6.2831853f * (float)KART_TRACK_SEG;
+        sn = fmodf(sn, (float)KART_TRACK_SEG);
+        if (sn < 0) sn += (float)KART_TRACK_SEG;
+        *s_out = sn;
+    }
+    if (dist_out) *dist_out = (sd >= 0 ? dist : -dist);
+    if (nx_out) *nx_out = gx;
+    if (nz_out) *nz_out = gz;
+}
+
+/* quad plano (pista/suelo): un mesh por quad, winding como el disco */
+static Part track_parts[512];
+static Mesh *track_pool[512];
+static int track_nparts = 0;
+
+static void track_normal_at(float s, float *nx, float *nz) {
+    float x, z;
+    kart_track_point(s, &x, &z, NULL, NULL);
+    float gx = x / (KART_TRACK_RX * KART_TRACK_RX);
+    float gz = z / (KART_TRACK_RZ * KART_TRACK_RZ);
+    float l = sqrtf(gx * gx + gz * gz) + 1e-8f;
+    *nx = gx / l; *nz = gz / l;
+}
+
+static void tq(float x0, float z0, float x1, float z1,
+               float x2, float z2, float x3, float z3,
+               float y, uint32_t rgb) {
+    if (track_nparts >= 512) return;
+    Mesh *m = mesh_new();
+    mesh_add_vert(m, x0, y, z0);
+    mesh_add_vert(m, x1, y, z1);
+    mesh_add_vert(m, x2, y, z2);
+    mesh_add_vert(m, x3, y, z3);
+    mesh_quad(m, 0, 1, 2, 3, rgb);
+    track_pool[track_nparts] = m;
+    Part *p = &track_parts[track_nparts++];
+    p->mesh = m; p->node = 0; p->tint = 0xffffffu;
+    mat4_ident(&p->local);
+}
+
+static void build_track(void) {
+    if (track_built) return;
+    rig_init(&track_nodes[0], -1, v3(0, 0, 0));
+    rig_update(track_nodes, 1);
+    /* suelo celeste liso (el fondo del mapa de pruebas) */
+    {
+        const float EXT = 95.0f, N = 10.0f, cell = 2.0f * EXT / N;
+        for (int i = 0; i < (int)N; i++)
+            for (int j = 0; j < (int)N; j++) {
+                float x0 = -EXT + i * cell, x1 = x0 + cell;
+                float z0 = -EXT + j * cell, z1 = z0 + cell;
+                tq(x0, z0, x1, z0, x1, z1, x0, z1, -0.05f, 0x9adcf3u);
+            }
+    }
+    /* cinta de asfalto + lineas blancas de borde */
+    for (int i = 0; i < KART_TRACK_SEG; i++) {
+        float s1 = (float)((i + 1) % KART_TRACK_SEG);
+        float cx0, cz0, cx1, cz1, nx0, nz0, nx1, nz1;
+        kart_track_point((float)i, &cx0, &cz0, NULL, NULL);
+        kart_track_point(s1, &cx1, &cz1, NULL, NULL);
+        track_normal_at((float)i, &nx0, &nz0);
+        track_normal_at(s1, &nx1, &nz1);
+        const float HW = KART_TRACK_HW, EW = 0.38f;
+        tq(cx0 - nx0 * HW, cz0 - nz0 * HW, cx0 + nx0 * HW, cz0 + nz0 * HW,
+           cx1 + nx1 * HW, cz1 + nz1 * HW, cx1 - nx1 * HW, cz1 - nz1 * HW,
+           0.02f, 0x686c74u);
+        tq(cx0 - nx0 * HW, cz0 - nz0 * HW, cx0 - nx0 * (HW - EW), cz0 - nz0 * (HW - EW),
+           cx1 - nx1 * (HW - EW), cz1 - nz1 * (HW - EW), cx1 - nx1 * HW, cz1 - nz1 * HW,
+           0.035f, 0xf4f4f4u);
+        tq(cx0 + nx0 * (HW - EW), cz0 + nz0 * (HW - EW), cx0 + nx0 * HW, cz0 + nz0 * HW,
+           cx1 + nx1 * HW, cz1 + nz1 * HW, cx1 + nx1 * (HW - EW), cz1 + nz1 * (HW - EW),
+           0.035f, 0xf4f4f4u);
+    }
+    /* linea de salida cuadriculada (s=0: punto (0,-RZ), avanza en +X) */
+    for (int r = 0; r < 3; r++)
+        for (int c = 0; c < 8; c++) {
+            float t0 = -0.9f + (float)r * 0.6f, t1 = t0 + 0.6f;
+            float a0 = -KART_TRACK_HW + (float)c * (2.0f * KART_TRACK_HW / 8.0f);
+            float a1 = a0 + (2.0f * KART_TRACK_HW / 8.0f);
+            float cz = -KART_TRACK_RZ;
+            tq(t0, cz - a0, t0, cz - a1, t1, cz - a1, t1, cz - a0,
+               0.05f, ((r + c) & 1) ? 0x1d1d24u : 0xf5f5f0u);
+        }
+    track_built = 1;
+}
+
+void kart_draw_track(void) {
+    build_track();
+    r_draw_parts(track_nodes, track_parts, track_nparts);
+}
+
+/* ---------------- grilla / reset ---------------- */
+
+static float wrap_seg_delta(float ds) {
+    ds = fmodf(ds + (float)KART_TRACK_SEG * 1.5f, (float)KART_TRACK_SEG);
+    if (ds < 0) ds += (float)KART_TRACK_SEG;
+    return ds - (float)KART_TRACK_SEG * 0.5f;
+}
+
+static void kart_track_info(KartState *k, int init) {
+    float sn, dist;
+    track_nearest(k->x, k->z, &sn, &dist, NULL, NULL);
+    if (init) {
+        k->s_norm = sn;
+        k->total_s = k->total0_s;
+    } else {
+        float ds = wrap_seg_delta(sn - k->s_norm);
+        if (fabsf(ds) < (float)KART_TRACK_SEG * 0.3f) k->total_s += ds;
+        else k->total_s = k->total0_s + ds;
+        k->s_norm = sn;
+        int lap = (int)floorf((k->total_s - k->total0_s) / (float)KART_TRACK_SEG);
+        if (lap != k->lap) { k->last_lap_t = k->race_t; k->lap = lap; }
+    }
+    k->off_dist = dist;
+    float tx, tz;
+    kart_track_point(sn, NULL, NULL, &tx, &tz);
+    k->wrongway = (k->vx * tx + k->vz * tz < -3.0f);
+}
+
+void kart_grid_place(KartState *k, int idx) {
+    static const float GS[3] = { -2.2f, -3.6f, -3.6f };
+    static const float GL[3] = { 0.0f, -2.0f, 2.0f };
+    if (idx < 0 || idx > 2) idx = 0;
+    float sn = GS[idx];
+    float s_wrapped = sn < 0 ? sn + (float)KART_TRACK_SEG : sn;
+    float cx, cz, nx, nz;
+    kart_track_point(s_wrapped, &cx, &cz, NULL, NULL);
+    track_normal_at(s_wrapped, &nx, &nz);
+    k->x = cx + nx * GL[idx];
+    k->z = cz + nz * GL[idx];
+    k->y = 0; k->vx = k->vz = k->vy = 0;
+    k->yaw = kart_track_yaw_at(s_wrapped);
+    k->total_s = k->total0_s = sn;
+    k->s_norm = s_wrapped;
+    k->lap = 0; k->last_lap_t = 0; k->race_t = 0;
+    k->drift_level = 0; k->drift_time = 0; k->drifting = 0;
+    k->boost_t = 0; k->boost_pow = 0; k->boost_level = 0;
+    k->spin_t = 0; k->spin_phase = 0; k->slam_air = 0;
+    k->shove_cd = 0; k->invuln_t = 0; k->finished = 0; k->finish_t = 0;
+    kart_track_info(k, 1);
+    kart_sync_nodes(k);
+}
+
+void kart_reset(KartState *k, int car, int grid_idx) {
+    memset(k, 0, sizeof(*k));
+    kart_instance_init(k, car);
+    kart_grid_place(k, grid_idx);
+}
+
+/* ---------------- fisica ----------------
+   Derrape (pedido): R apreta = salto chico; mantenido + girando a
+   un lado = derrape que carga fuego: 0.5 s nivel 1 (amarillo),
+   1.1 s nivel 2 (verde), 1.8 s nivel 3 (rojo). Soltar R dispara
+   el impulso segun el nivel. Si pasa de 2.6 s en derrape, trompo:
+   gira 360 y la velocidad va a 0. */
+
+void kart_update(KartState *k, const KartInput *in, float dt) {
+    if (dt <= 0.0f) return;
+    if (dt > 0.05f) dt = 0.05f;
+    k->race_t += dt;
+    if (k->shove_cd > 0) k->shove_cd -= dt;
+    if (k->invuln_t > 0) k->invuln_t -= dt;
+    if (k->boost_t > 0) { k->boost_t -= dt; if (k->boost_t <= 0) k->boost_level = 0; }
+
+    if (k->spin_t > 0.0f) {
+        /* trompo: gira sobre su eje y se detiene */
+        float dir = (k->drift_dir >= 0) ? 1.0f : -1.0f;
+        float w = 6.2831853f / 1.15f;
+        k->yaw += w * dt * dir;
+        k->spin_phase += w * dt;
+        float dec = expf(-2.9f * dt);
+        k->vx *= dec; k->vz *= dec;
+        k->spin_t -= dt;
+        if (k->spin_t <= 0) {
+            k->spin_t = 0;
+            k->drifting = 0; k->drift_level = 0; k->drift_time = 0;
+            k->vx = 0; k->vz = 0;
+        }
+    } else {
+        /* direccion suavizada (visual del volante/ruedas) */
+        float st = clampf(in->steer, -1.0f, 1.0f);
+        float dsteer = clampf(st - k->steer, -9.0f * dt, 9.0f * dt);
+        k->steer += dsteer;
+
+        float fx0 = sinf(k->yaw), fz0 = cosf(k->yaw);
+        float rx0 = cosf(k->yaw), rz0 = -sinf(k->yaw);
+        float vf = k->vx * fx0 + k->vz * fz0;
+        float vr = k->vx * rx0 + k->vz * rz0;
+        int grounded = (k->y <= 0.01f && k->vy <= 0.0f);
+        int onroad = fabsf(k->off_dist) <= KART_TRACK_HW + 0.25f;
+
+        /* R: salto chico (+ inicio de derrape si gira) */
+        if (in->hop_pressed && grounded && fabsf(vf) > 5.0f &&
+            fabsf(in->steer) > 0.25f) {
+            k->vy = 4.3f;
+            k->drifting = 1;
+            k->drift_dir = in->steer > 0 ? 1.0f : -1.0f;
+            k->drift_time = 0;
+            k->drift_level = 0;
+        } else if (in->hop_pressed && grounded && k->y <= 0.01f) {
+            k->vy = 3.6f;    /* saltito sin derrape */
+        }
+
+        if (k->drifting) {
+            if (!in->hop_held) {
+                /* soltar: impulso segun nivel de fuego */
+                if (k->drift_level > 0) {
+                    k->boost_level = k->drift_level;
+                    k->boost_pow = (k->drift_level == 1) ? 4.5f
+                                 : (k->drift_level == 2) ? 7.5f : 11.0f;
+                    k->boost_t = (k->drift_level == 1) ? 0.75f
+                               : (k->drift_level == 2) ? 1.15f : 1.65f;
+                }
+                k->drifting = 0; k->drift_level = 0; k->drift_time = 0;
+            } else if (in->steer * k->drift_dir < -0.55f || fabsf(vf) < 3.0f) {
+                k->drifting = 0; k->drift_level = 0; k->drift_time = 0;
+            } else {
+                k->drift_time += dt * (onroad ? 1.0f : 0.45f);
+                k->drift_level = k->drift_time < 0.5f ? 0
+                               : k->drift_time < 1.1f ? 1
+                               : k->drift_time < 1.8f ? 2 : 3;
+                if (k->drift_time > 2.6f) {
+                    /* ¡se paso del nivel 3: trompo! */
+                    k->spin_t = 1.15f;
+                    k->spin_phase = 0;
+                    k->drifting = 0;
+                    k->boost_t = 0; k->boost_level = 0;
+                }
+            }
+        }
+
+        /* giro: tasas segun velocidad; el derrape gira mas cerrado */
+        float spd = fabsf(vf);
+        float sf = clampf(spd / 5.0f, 0.0f, 1.0f);
+        if (k->y > 0.03f) sf *= 0.4f;
+        float turn = in->steer * 2.0f * sf / (1.0f + spd * 0.045f);
+        if (k->drifting)
+            turn += k->drift_dir * 1.15f * sf / (1.0f + spd * 0.02f);
+        k->yaw += turn * dt;
+
+        /* recomponer velocidad con el nuevo rumbo */
+        float fx = sinf(k->yaw), fz = cosf(k->yaw);
+        float rx = cosf(k->yaw), rz = -sinf(k->yaw);
+        vf = k->vx * fx + k->vz * fz;
+        vr = k->vx * rx + k->vz * rz;
+
+        /* motor / freno */
+        float maxsp = onroad ? 17.0f : 7.5f;
+        float accel = 13.5f * (onroad ? 1.0f : 0.55f);
+        if (k->drifting) accel *= 0.55f;
+        if (k->boost_t > 0) { maxsp += k->boost_pow; accel += k->boost_pow * 2.2f; }
+        if (in->throttle > 0.0f) {
+            /* sin esto el tope quedaba en ~25: el empuje solo actua
+               por debajo de la velocidad maxima del tramo */
+            if (vf < maxsp) vf += accel * clampf(in->throttle, 0, 1) * dt;
+        }
+        else vf *= expf(-0.55f * dt);
+        if (vf > maxsp) vf -= (vf - maxsp) * (1.0f - expf(-1.6f * dt));
+        if (in->brake > 0.0f) {
+            if (vf > 0.4f) vf -= 20.0f * dt * clampf(in->brake, 0, 1);
+            else vf -= 8.0f * dt;
+            if (vf < -5.0f) vf = -5.0f;
+        }
+        if (!onroad) vf *= expf(-0.8f * dt);
+
+        /* agarre lateral: firme manejando, flojo derrapando */
+        float grip = (k->y > 0.03f) ? 0.4f : (k->drifting ? 2.6f : 7.5f);
+        vr *= expf(-grip * dt);
+
+        k->vx = fx * vf + rx * vr;
+        k->vz = fz * vf + rz * vr;
+        float asp = kart_asset(k->car)->wheel_rr > 0.01f
+                  ? kart_asset(k->car)->wheel_rr : 0.38f;
+        k->wheel_spin += vf / asp * dt;
+    }
+
+    /* integracion + gravedad del saltito */
+    k->x += k->vx * dt;
+    k->z += k->vz * dt;
+    if (k->y > 0.0f || k->vy != 0.0f) {
+        k->y += k->vy * dt;
+        k->vy -= 19.0f * dt;
+        if (k->y <= 0.0f) { k->y = 0; k->vy = 0; }
+    }
+
+    kart_track_info(k, 0);
+
+    /* borde suave del circuito de pruebas (pasto celeste ancho) */
+    if (fabsf(k->off_dist) > KART_TRACK_HW + 4.5f) {
+        float cx, cz, nx, nz, sgn;
+        kart_track_point(k->s_norm, &cx, &cz, NULL, NULL);
+        track_normal_at(k->s_norm, &nx, &nz);
+        sgn = k->off_dist >= 0 ? 1.0f : -1.0f;
+        float lim = KART_TRACK_HW + 4.5f;
+        k->x = cx + nx * lim * sgn;
+        k->z = cz + nz * lim * sgn;
+        float vn = k->vx * nx + k->vz * nz;
+        if (vn * sgn > 0) { k->vx -= nx * vn; k->vz -= nz * vn; }
+        k->off_dist = lim * sgn;
+    }
+
+    kart_sync_nodes(k);
+}
+
+void kart_ai_input(const KartState *k, float t, float seed, KartInput *out) {
+    memset(out, 0, sizeof(*out));
+    float s = k->s_norm + 4.5f;
+    float px, pz, tx, tz, nx, nz;
+    kart_track_point(s, &px, &pz, &tx, &tz);
+    track_normal_at(s, &nx, &nz);
+    float lat = sinf(t * 0.30f + seed * 9.0f) * 2.2f;
+    px += tx * 1.5f + nx * lat;
+    pz += tz * 1.5f + nz * lat;
+    float des = atan2f(px - k->x, pz - k->z);
+    float diff = atan2f(sinf(des - k->yaw), cosf(des - k->yaw));
+    out->steer = clampf(diff * 1.9f, -1.0f, 1.0f);
+    out->throttle = fabsf(diff) > 1.2f ? 0.35f : 1.0f;
+    out->brake = fabsf(diff) > 1.5f ? 1.0f : 0.0f;
+    float dy1 = kart_track_yaw_at(s + 3.0f) - kart_track_yaw_at(k->s_norm);
+    dy1 = atan2f(sinf(dy1), cosf(dy1));
+    float vf = kart_forward_speed(k);
+    out->hop_held = (fabsf(dy1) > 0.50f && vf > 10.5f && fabsf(out->steer) > 0.5f) ? 1 : 0;
+}
+
+float kart_collide(KartState *a, KartState *b) {
+    float dx = b->x - a->x, dz = b->z - a->z;
+    float d2 = dx * dx + dz * dz;
+    const float R = 1.84f;
+    if (d2 >= R * R || d2 < 1e-8f) return 0.0f;
+    float d = sqrtf(d2);
+    float nx = dx / d, nz = dz / d;
+    float push = (R - d) * 0.5f;
+    a->x -= nx * push; a->z -= nz * push;
+    b->x += nx * push; b->z += nz * push;
+    float van = a->vx * nx + a->vz * nz;
+    float vbn = b->vx * nx + b->vz * nz;
+    float impact = van - vbn;
+    if (impact <= 0) return 0.0f;
+    float avg = 0.5f * (van + vbn);
+    float na = avg - (van - avg) * 0.35f;
+    float nb = avg + (vbn - avg) * 0.35f;
+    a->vx += nx * (na - van); a->vz += nz * (na - van);
+    b->vx += nx * (nb - vbn); b->vz += nz * (nb - vbn);
+    /* actualizar progreso tras la separacion */
+    kart_track_info(a, 0);
+    kart_track_info(b, 0);
+    return impact;
+}
+
+void kart_apply_impulse(KartState *k, float dx, float dz, float pow,
+                        float hop_vy) {
+    float l = sqrtf(dx * dx + dz * dz) + 1e-8f;
+    k->vx += dx / l * pow;
+    k->vz += dz / l * pow;
+    if (hop_vy > k->vy) k->vy = hop_vy;
+    k->invuln_t = 0.6f;
+}

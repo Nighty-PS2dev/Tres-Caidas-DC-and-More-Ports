@@ -49,9 +49,29 @@ int r_budget_left(void) { return s_budget; }
 int r_faces_total(void) { return s_faces_total; }
 int r_tris_total(void) { return s_tris_total; }
 
-static float s_wpos[MAX_SCRATCH][3];
+/* scratch de vertices CRECIBLE (BUILD 83): antes fijo en MAX_SCRATCH
+   (420) y toda malla mayor se saltaba entera en silencio -- las
+   paredes-bordillo del circuito (7920 verts en una parte) no se
+   dibujaban nunca. Ahora crece bajo demanda, una sola vez. */
+static float (*s_wpos)[3];
+static int s_wpos_cap = 0;
 static int s_faces;
-static float s_clip[MAX_SCRATCH][4];
+static float (*s_clip)[4];
+static int s_clip_cap = 0;
+static void scratch_ensure(int n) {
+    if (n > s_wpos_cap) {
+        int nc = s_wpos_cap ? s_wpos_cap : 512;
+        while (nc < n) nc *= 2;
+        s_wpos = (float (*)[3])realloc(s_wpos, (size_t)nc * sizeof(*s_wpos));
+        s_wpos_cap = nc;
+    }
+    if (n > s_clip_cap) {
+        int nc = s_clip_cap ? s_clip_cap : 512;
+        while (nc < n) nc *= 2;
+        s_clip = (float (*)[4])realloc(s_clip, (size_t)nc * sizeof(*s_clip));
+        s_clip_cap = nc;
+    }
+}
 
 void r_init(void) {
     pvr_poly_cxt_t cxt;
@@ -164,18 +184,20 @@ static int sky_mode;
 /* Niebla por distancia (BUILD 66): color = horizonte del cielo
    segun sky_mode (mezcla B/C del degradado), factor por parte. */
 static float s_fog_r = 243.0f, s_fog_g = 73.0f, s_fog_b = 57.0f;
-#define FOG_NEAR 15.0f
-#define FOG_FAR  28.0f
+static float s_fog_near = 100000.0f, s_fog_far = 101000.0f;  /* BUILD 85: por modo (main) */
 static int s_lod_off = 0;   /* BUILD 68: exencion para luchadores/sombra */
+static float s_far = 140.0f;   /* BUILD 80: plano lejano por modo (carreras 280) */
+void r_set_far(float f) { s_far = f; }
+void r_set_fog(float near_, float far_) { s_fog_near = near_; s_fog_far = far_; }
 void r_set_lod_off(int off) { s_lod_off = off; }
 void r_set_sky_mode(int m) {
-    static const unsigned char FC[9][3] = {
+    static const unsigned char FC[10][3] = {
         {243, 73, 57}, {243, 73, 57}, {243, 73, 57},
         {219, 223, 248}, {43, 147, 184}, {201, 94, 97},
-        {80, 32, 94}, {128, 39, 14}, {210, 234, 252}
+        {80, 32, 94}, {128, 39, 14}, {210, 234, 252}, {140, 215, 245}
     };
     sky_mode = m;
-    int k = (m >= 0 && m <= 8) ? m : 0;
+    int k = (m >= 0 && m <= 9) ? m : 0;
     s_fog_r = FC[k][0]; s_fog_g = FC[k][1]; s_fog_b = FC[k][2];
 }
 
@@ -285,6 +307,10 @@ void r_draw_sky(void) {
         SKY_A[0] = 0.50f; SKY_A[1] = 0.84f; SKY_A[2] = 0.90f;
         SKY_B[0] = 0.22f; SKY_B[1] = 0.68f; SKY_B[2] = 0.80f;
         SKY_C[0] = 0.10f; SKY_C[1] = 0.44f; SKY_C[2] = 0.62f;
+    } else if (sky_mode == 9) {   /* CARRERAS: celeste de prueba (BUILD 79) */
+        SKY_A[0] = 0.16f; SKY_A[1] = 0.70f; SKY_A[2] = 0.93f;
+        SKY_B[0] = 0.47f; SKY_B[1] = 0.84f; SKY_B[2] = 0.97f;
+        SKY_C[0] = 0.82f; SKY_C[1] = 0.95f; SKY_C[2] = 1.00f;
     } else if (sky_mode == 3) {   /* LUNA: fondo blanco lavanda */
         SKY_A[0] = SKY_A[1] = SKY_A[2] = 1.0f;
         SKY_B[0] = 0.93f; SKY_B[1] = 0.94f; SKY_B[2] = 1.0f;
@@ -435,6 +461,43 @@ void r_draw_water(float t) {
     draw_tex_plane(hdr_water, fr, 0xffffffffu);
 }
 
+/* agua texturizada en un rectangulo (BUILD 82, franja sur de
+   Acapulco): mismas texturas y animacion que el mar de los barcos */
+void r_draw_water_rect(float x0, float x1, float z0, float z1, float t,
+                       float camx, float camz) {
+    int fr = (int)(t * 11.0f) % WATER_FRAMES;
+    if (fr < 0) fr += WATER_FRAMES;
+    const float Y = -0.28f, CELL = 7.5f;
+    for (float cx = x0; cx < x1; cx += CELL) {
+        for (float cz = z0; cz < z1; cz += CELL) {
+            float mx = cx + CELL * 0.5f, mz = cz + CELL * 0.5f;
+            float ddx = mx - camx, ddz = mz - camz;
+            if (ddx * ddx + ddz * ddz > 320.0f * 320.0f) continue;
+            float ex0 = cx, ex1 = cx + CELL, ez0 = cz, ez1 = cz + CELL;
+            float wx[4] = { ex0, ex1, ex0, ex1 };
+            float wz[4] = { ez0, ez0, ez1, ez1 };
+            float sx[4], sy[4], iz[4];
+            int ok = 1;
+            for (int k = 0; k < 4; k++)
+                if (!r_project_ex(wx[k], Y, wz[k], &sx[k], &sy[k], &iz[k])) ok = 0;
+            if (!ok) continue;
+            pvr_vertex_t q[4];
+            for (int k = 0; k < 4; k++) {
+                float z = PVR_ZK * iz[k];
+                q[k].x = sx[k]; q[k].y = sy[k];
+                q[k].z = z < 0.01f ? 0.01f : (z > 500.0f ? 500.0f : z);
+                q[k].u = (wx[k] - x0) / 6.0f;
+                q[k].v = (wz[k] - z0) / 6.0f;
+                q[k].argb = 0xffffffffu;
+                q[k].oargb = 0;
+                q[k].flags = (k == 3) ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX;
+            }
+            pvr_prim(&hdr_water[fr], sizeof(pvr_poly_hdr_t));
+            pvr_prim(q, sizeof(q));
+        }
+    }
+}
+
 void r_draw_lava(float t) {
     if (!lava_ready) return;
     int fr = (int)(t * 4.0f) % WATER_FRAMES;   /* animacion mas lenta que el agua */
@@ -447,7 +510,7 @@ const pvr_poly_hdr_t *r_hdr_fx(void) { return &hdr_fx; }
 
 void r_set_camera(Camera *cam) {
     Mat4 p, v;
-    mat4_perspective(&p, cam->fovy, 640.0f / 480.0f, R_NEAR, 60.0f);
+    mat4_perspective(&p, cam->fovy, 640.0f / 480.0f, R_NEAR, s_far); /* 140 lucha / 280 carreras (BUILD 80) */
     mat4_lookat(&v, cam->eye, cam->center, v3(0, 1, 0));
     mat4_mul(&s_vp, &p, &v);
     s_eye = cam->eye;
@@ -486,7 +549,8 @@ int r_draw_parts(Node *nodes, Part *parts, int nparts) {
     for (int pi = 0; pi < nparts; pi++) {
         Part *pt = &parts[pi];
         Mesh *m = pt->mesh;
-        if (!m || m->nv > MAX_SCRATCH) continue;
+        if (!m) continue;
+        scratch_ensure(m->nv);
         int node_faces = 0;
 
         /* OPTIMIZACION (BUILD 58): nodos ocultos por escala 0 (la
@@ -526,10 +590,19 @@ int r_draw_parts(Node *nodes, Part *parts, int nparts) {
                 if (d < -rad) { culled = 1; break; }
             }
             if (culled) continue;
-            /* BUILD 77: SIN niebla ni recorte LOD por niebla (pedido:
-               los mapas lejanos se veian apagados). fogf queda en 0 y
-               todo se dibuja con su color entero; el culling por
-               frustum de arriba sigue igual. */
+            /* Niebla por distancia a la parte (BUILD 85): mezcla
+               hacia el color del horizonte segun sky_mode. En las
+               carreras el LOD por rangos grandes pone el detalle
+               mas extremo detras de la niebla (170..400 uds). */
+            {
+                float fdx = ccx - s_eye.x, fdy = ccy - s_eye.y, fdz = ccz - s_eye.z;
+                float fr_ = s_fog_far - s_fog_near;
+                if (fr_ > 0.01f) {
+                    fogf = (sqrtf(fdx * fdx + fdy * fdy + fdz * fdz) - s_fog_near) / fr_;
+                    if (fogf < 0.0f) fogf = 0.0f;
+                    if (fogf > 1.0f) fogf = 1.0f;
+                }
+            }
         }
 
         /* matriz de normales: cofactores de la 3x3 del mundo
@@ -700,7 +773,8 @@ int r_draw_outline(Node *nodes, Part *parts, int nparts, float scale, uint32_t r
     for (int pi = 0; pi < nparts; pi++) {
         Part *pt = &parts[pi];
         Mesh *m = pt->mesh;
-        if (!m || m->nv > MAX_SCRATCH || m->nf < 1) continue;
+        if (!m || m->nf < 1) continue;
+        scratch_ensure(m->nv);
 
         Mat4 world, mvp;
         mat4_mul(&world, &nodes[pt->node].world, &pt->local);

@@ -2,7 +2,7 @@
 # Fase 1: luchadores procedurales en el ring.
 
 TARGET = tres-caidas.elf
-OBJS = src/main.o src/math3d.o src/mesh.o src/rig.o src/render.o src/fighter.o src/arena.o src/font.o src/tiles.o src/sim.o src/audio.o src/fx.o src/ui.o src/music_data.o src/water_data.o
+OBJS = src/main.o src/math3d.o src/mesh.o src/rig.o src/render.o src/fighter.o src/arena.o src/font.o src/tiles.o src/sim.o src/audio.o src/fx.o src/ui.o src/music_data.o src/water_data.o src/kart.o
 
 all: rm-elf $(TARGET) 1st_read.bin
 include $(KOS_BASE)/Makefile.rules

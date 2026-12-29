@@ -392,24 +392,23 @@ static void build_head(int k, const Pal *P) {
     /* ojos (Lu): base soft + rim gt en head; blanco en eye; pupila + brillo en pup */
     float es = (k == 0 && mainc == 0xf59fc0) ? 1.16f : (k == 5) ? 1.22f : (k == 4) ? 1.18f : (k == 3) ? 1.15f : (k == 2) ? 1.25f : (k == 1) ? 1.2f : (k == 6) ? 1.15f : (k == 7) ? 1.18f : 1.0f;
     float ex = P->eye_x, ey = P->eye_y;
-    lr(-ex, ey, .985f, e0); lr(-ex, ey, .992f, e1);
+    lr(-ex, ey, .97f, e0); lr(-ex, ey, .995f, e1);
     sph_a(.172f * es, e0[0], e0[1], e0[2], ((k == 5) ? 0x23232b : (k == 3) ? 0x14101c : (k == 7) ? 0x14101c : (k == 0 && mainc == 0xf59fc0) ? mainc : (k == 4) ? mainc : (k == 1) ? mainc : (k == 6) ? mainc : soft), N_HEAD, ZR, v(1, 1.23f, .29f));
     sph_a(.147f * es, e1[0], e1[1], e1[2], gt, N_HEAD, ZR, v(1, 1.22f, .35f));
-    lr(ex, ey, .985f, e0); lr(ex, ey, .992f, e1);
+    lr(ex, ey, .97f, e0); lr(ex, ey, .995f, e1);
     sph_a(.172f * es, e0[0], e0[1], e0[2], ((k == 5) ? 0x23232b : (k == 3) ? 0x14101c : (k == 7) ? 0x14101c : (k == 0 && mainc == 0xf59fc0) ? mainc : (k == 4) ? mainc : (k == 1) ? mainc : (k == 6) ? mainc : soft), N_HEAD, ZR, v(1, 1.23f, .29f));
-    sph_a(.147f * es, e0[0], e0[1], e0[2], gt, N_HEAD, ZR, v(1, 1.22f, .35f));
-    (void)e1;
-    lr(-ex, ey, 1, e0);
+    sph_a(.147f * es, e1[0], e1[1], e1[2], gt, N_HEAD, ZR, v(1, 1.22f, .35f));
+    lr(-ex, ey, 1.02f, e0);
     sph_a(((k == 3) ? .088f : .13f) * es, e0[0], e0[1], e0[2], ((k == 7) ? 0xb45cff : (k == 2) ? 0xffc21f : (k == 4) ? 0x62d840 : white), N_EYEL, ZR, v(1, 1.23f, .46f));
-    lr(ex, ey, 1, e0);
+    lr(ex, ey, 1.02f, e0);
     sph_a(((k == 3) ? .088f : .13f) * es, e0[0], e0[1], e0[2], ((k == 7) ? 0x59ff7a : (k == 2) ? 0xffc21f : (k == 4) ? 0x62d840 : white), N_EYER, ZR, v(1, 1.23f, .46f));
-    lr(-(ex - .05f), ey - .02f, 1.055f, e0);
+    lr(-(ex - .05f), ey - .02f, 1.08f, e0);
     sph_a(.0585f * es, e0[0], e0[1], e0[2], gt, N_PUPL, ZR, v(1, 1.15f, .85f));
-    lr(-(ex - .05f) + .05f, ey + .07f, 1.11f, e0);
+    lr(-(ex - .05f) + .05f, ey + .07f, 1.14f, e0);
     sphp(.02f, e0[0], e0[1], e0[2], white, N_PUPL);
-    lr(ex - .05f, ey - .02f, 1.055f, e0);
+    lr(ex - .05f, ey - .02f, 1.08f, e0);
     sph_a(.0585f * es, e0[0], e0[1], e0[2], gt, N_PUPR, ZR, v(1, 1.15f, .85f));
-    lr(ex - .05f + .05f, ey + .07f, 1.11f, e0);
+    lr(ex - .05f + .05f, ey + .07f, 1.14f, e0);
     sphp(.02f, e0[0], e0[1], e0[2], white, N_PUPR);
 
     switch (k) {
@@ -1585,5 +1584,106 @@ void fighter_tired(Fighter *f, float dt, float camYaw) {
     N[N_TAIL].scl = v3(1, 1, 1);
     ch_vis(f, 0);
 
+    rig_update(f->nodes, F_NODE_COUNT);
+}
+
+/* ------------------------------------------------------------------
+ * Pose de manejo (BUILD 79, Carreras de Karts): el luchador va
+ * SENTADO en el auto abierto, piernas estiradas al frente (dentro
+ * del cockpit) y manos agarrando el volante. steer inclina el
+ * torso hacia el lado del giro. celebrate: brazos arriba festejando
+ * (sigue sentado, con el kart detenido o en la grilla de llegada).
+ * ------------------------------------------------------------------ */
+void fighter_drive(Fighter *f, float dt, float x, float y, float z,
+                   float yaw, float steer, int celebrate) {
+    f->t += dt;
+    float ly = yaw - f->yaw;
+    ly = atan2f(sinf(ly), cosf(ly));
+    f->yaw += ly * (1.0f - expf(-14.0f * dt));
+    if (steer > 1.0f) steer = 1.0f;
+    if (steer < -1.0f) steer = -1.0f;
+
+    Node *N = f->nodes;
+    N[N_ROOT].pos = v3(x, y, z);
+    N[N_ROOT].rot = v3(0, f->yaw, 0);
+    N[N_ROOT].scl = v3(1, 1, 1);
+
+    float *tg = f->tgt;
+    memset(tg, 0, sizeof(float) * F_JOINTS * 3);
+#define S(j, x, y, z) do { tg[(j)*3+0]=(x); tg[(j)*3+1]=(y); tg[(j)*3+2]=(z); } while (0)
+    float r = sinf(f->t * 5.2f);
+    float d = 18.0f;
+
+    S(J_HIP, 0.05f, steer * 0.12f, -steer * 0.04f);
+    S(J_TORSO, 0.16f, steer * 0.28f, steer * 0.10f);
+    S(J_HEAD, -0.10f, steer * 0.18f, -steer * 0.06f);
+    if (celebrate) {
+        S(J_ARML, 0, 0, -2.55f + r * 0.16f);
+        S(J_ARMR, 0, 0, 2.55f - r * 0.16f);
+        S(J_FORL, 0, 0, 0);
+        S(J_FORR, 0, 0, 0);
+        S(J_TORSO, -0.15f, 0, r * 0.08f);
+        S(J_HEAD, -0.20f, 0, -r * 0.10f);
+    } else {
+        /* brazos al frente y adentro: las manos llegan al volante */
+        S(J_ARML, -1.28f, -steer * 0.22f, 0.38f);
+        S(J_ARMR, -1.28f, -steer * 0.22f, -0.38f);
+        S(J_FORL, -0.42f, 0, 0.10f);
+        S(J_FORR, -0.42f, 0, -0.10f);
+    }
+    /* piernas estiradas al frente, dentro del cockpit */
+    S(J_LEGL, -1.18f, 0, -0.10f);
+    S(J_LEGR, -1.18f, 0, 0.10f);
+    S(J_CAPE, 0.0f, 0, 0);
+#undef S
+
+    float k = 1.0f - expf(-d * dt);
+    for (int j = 0; j < F_JOINTS * 3; j++)
+        f->cur[j] += (tg[j] - f->cur[j]) * k;
+
+    N[N_HIP].rot   = v3(f->cur[0],  f->cur[1],  f->cur[2]);
+    N[N_TORSO].rot = v3(f->cur[3],  f->cur[4],  f->cur[5]);
+    N[N_HEAD].rot  = v3(f->cur[6],  f->cur[7],  f->cur[8]);
+    N[N_ARML].rot  = v3(f->cur[9],  f->cur[10], f->cur[11]);
+    N[N_ARMR].rot  = v3(f->cur[12], f->cur[13], f->cur[14]);
+    N[N_LEGL].rot  = v3(f->cur[15], f->cur[16], f->cur[17]);
+    N[N_LEGR].rot  = v3(f->cur[18], f->cur[19], f->cur[20]);
+    N[N_FORL].rot  = v3(f->cur[24], f->cur[25], f->cur[26]);
+    N[N_FORR].rot  = v3(f->cur[27], f->cur[28], f->cur[29]);
+    N[N_TAIL].rot.y = 0.0f;
+    N[N_TAIL].rot.z = sinf(f->t * 6.0f) * 0.12f;
+    N[N_FORL].scl = v3(1, 1, 1);
+    N[N_FORR].scl = v3(1, 1, 1);
+    N[N_TAIL].scl = v3(1, 1, 1);
+
+    /* cadera baja: sentado en el asiento del kart */
+    float kh = 1.0f - expf(-24.0f * dt);
+    f->hipCur += (0.44f - f->hipCur) * kh;
+    N[N_HIP].pos.y = f->hipCur;
+
+    /* cara: parpadeo como en menu, expresion de carrera */
+    f->blinkT -= dt;
+    if (f->blinkT < 0) {
+        f->blinkV = 1;
+        float rn = rand() / (float)RAND_MAX;
+        f->blinkT = (rn < 0.2f) ? 0.22f : 1.6f + rn * 3.4f;
+    }
+    f->blinkV -= dt * 7.5f;
+    if (f->blinkV < 0) f->blinkV = 0;
+    float bl = 1.0f - sinf(clampf(f->blinkV, 0, 1) * (float)M_PI);
+    f->eyeCur += (1.0f - f->eyeCur) * (1.0f - expf(-26.0f * dt));
+    float ey = f->eyeCur * bl;
+    if (ey < 0.07f) ey = 0.07f;
+    N[N_EYEL].scl.y = ey;
+    N[N_EYER].scl.y = ey;
+    f->jawCur += (0.15f - f->jawCur) * (1.0f - expf(-26.0f * dt));
+    N[N_JAW].scl.y = 1.0f + f->jawCur * 0.5f;
+    N[N_BROW].rot.x = 0.03f;
+    float gs = sinf(f->t * 3.1f) * 0.10f;
+    N[N_EARL].rot.x = gs;
+    N[N_EARR].rot.x = -gs;
+
+    gtr_vis(f, 0);
+    ch_vis(f, 0);
     rig_update(f->nodes, F_NODE_COUNT);
 }

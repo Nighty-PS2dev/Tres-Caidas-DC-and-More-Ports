@@ -1,0 +1,251 @@
+[TC] >> main: primer timer_ms_gettime64
+[TC] >> InitTimer
+[TC] << InitTimer; >> StartTimerSystemTime
+[TC] << timer ok
+[TC] << timer de main ok; >> pvr_init
+[TC] >> pvr_init dma_channel_initialize
+[TC] >> graph_vram_allocate fb0/fb1/zb
+[TC] << vram fb0=00000000 fb1=00025800 zb=0004b000 (0=sin VRAM)
+[TC] >> graph_set_mode entrelazado NTSC
+[TC] << graph_set_mode; >> graph_initialize
+[TC] << graph_initialize; >> memalign buffers de frame
+[TC] << pvr_init ok pk0=0x45d080 pk1=0x8f0e80 qwords=300000 (BSS)
+[TC] << pvr_init de main ok
+[TC] << r_init ok; >> font_init
+[TC] << font_init ok; >> audio_init
+[TC] >> sceSifInitRpc
+[TC] << sceSifInitRpc; >> SifLoadModule rom0:LIBSD
+[TC] << LIBSD ret=25; >> SifLoadModuleBuffer audsrv.irx (19693 bytes)
+[TC] << audsrv.irx ret=1432384; >> audsrv_init
+[TC] bind audsrv: br=0 bound=1 server=0x0
+[TC] hilo pads tid=3 (padInit espera al padman sin bloquear el juego)
+[TC] hilo audsrv tid=4; >> esperar init (timeout 2000 ms)
+[TC] !! audsrv sin respuesta (done=0 res=0): sigo sin audio
+[TC] << audio_init ok; >> fx_init/ui_init
+[TC] << fx/ui_init ok; >> audio_music
+[TC] << audio_music ok; >> arena_build
+[TC] << arena_build ok; >> tiles_build
+[TC] << tiles_build ok; >> fighter_build x8
+[TC] << fighters ok; >> powers/menu props
+[TC] << props ok; >> primer frame del juego
+[TC] >> primer snd_stream_poll (audsrv_ok=0)
+[TC] >> primer scene_begin: subir texturas (41 slots)
+[TC] >> upload tex 128x128 psm=2 host=0xdb0f50
+[TC] << tex 128x128 subida vram=614400 clut=0
+[TC] >> upload tex 128x128 psm=2 host=0xdb8f50
+[TC] << tex 128x128 subida vram=622592 clut=0
+[TC] >> upload tex 128x128 psm=2 host=0xdc0f50
+[TC] << tex 128x128 subida vram=630784 clut=0
+[TC] >> upload tex 128x128 psm=2 host=0xdc8f50
+[TC] << tex 128x128 subida vram=638976 clut=0
+[TC] >> upload tex 128x128 psm=2 host=0xdd0f50
+[TC] << tex 128x128 subida vram=647168 clut=0
+[TC] >> upload tex 128x128 psm=2 host=0xdd8f50
+[TC] << tex 128x128 subida vram=655360 clut=0
+[TC] >> upload tex 128x128 psm=2 host=0xde0f50
+[TC] << tex 128x128 subida vram=663552 clut=0
+[TC] >> upload tex 128x128 psm=2 host=0xde8f50
+[TC] << tex 128x128 subida vram=671744 clut=0
+[TC] >> upload tex 128x128 psm=2 host=0xdf0f50
+[TC] << tex 128x128 subida vram=679936 clut=0
+[TC] >> upload tex 128x128 psm=2 host=0xdf8f50
+[TC] << tex 128x128 subida vram=688128 clut=0
+[TC] >> upload tex 128x128 psm=2 host=0xe00f50
+[TC] << tex 128x128 subida vram=696320 clut=0
+[TC] >> upload tex 128x128 psm=2 host=0xe08f50
+[TC] << tex 128x128 subida vram=704512 clut=0
+[TC] >> upload tex 128x128 psm=2 host=0xe10f50
+[TC] << tex 128x128 subida vram=712704 clut=0
+[TC] >> upload tex 128x128 psm=2 host=0xe18f50
+[TC] << tex 128x128 subida vram=720896 clut=0
+[TC] >> upload tex 128x128 psm=2 host=0xe20f50
+[TC] << tex 128x128 subida vram=729088 clut=0
+[TC] >> upload tex 128x128 psm=2 host=0xe28f50
+[TC] << tex 128x128 subida vram=737280 clut=0
+[TC] >> upload tex 128x128 psm=2 host=0xe30f50
+[TC] << tex 128x128 subida vram=745472 clut=0
+[TC] >> upload tex 128x128 psm=2 host=0xe38f50
+[TC] << tex 128x128 subida vram=753664 clut=0
+[TC] >> upload tex 128x128 psm=2 host=0xe40f50
+[TC] << tex 128x128 subida vram=761856 clut=0
+[TC] >> upload tex 128x128 psm=2 host=0xe48f50
+[TC] << tex 128x128 subida vram=770048 clut=0
+[TC] >> upload tex 128x128 psm=2 host=0xe50f60
+[TC] << tex 128x128 subida vram=778240 clut=0
+[TC] >> upload tex 128x128 psm=2 host=0xe58f60
+[TC] << tex 128x128 subida vram=786432 clut=0
+[TC] >> upload tex 128x128 psm=2 host=0xe60f60
+[TC] << tex 128x128 subida vram=794624 clut=0
+[TC] >> upload tex 128x128 psm=2 host=0xe68f60
+[TC] << tex 128x128 subida vram=802816 clut=0
+[TC] >> upload tex 128x128 psm=2 host=0xe70f60
+[TC] << tex 128x128 subida vram=811008 clut=0
+[TC] >> upload tex 128x128 psm=2 host=0xe78f60
+[TC] << tex 128x128 subida vram=819200 clut=0
+[TC] >> upload tex 128x128 psm=2 host=0xe80f60
+[TC] << tex 128x128 subida vram=827392 clut=0
+[TC] >> upload tex 128x128 psm=2 host=0xe88f60
+[TC] << tex 128x128 subida vram=835584 clut=0
+[TC] >> upload tex 128x128 psm=2 host=0xe90f60
+[TC] << tex 128x128 subida vram=843776 clut=0
+[TC] >> upload tex 128x128 psm=2 host=0xe98f60
+[TC] << tex 128x128 subida vram=851968 clut=0
+[TC] >> upload tex 128x128 psm=2 host=0xea0f60
+[TC] << tex 128x128 subida vram=860160 clut=0
+[TC] >> upload tex 128x128 psm=2 host=0xea8f60
+[TC] << tex 128x128 subida vram=868352 clut=0
+[TC] >> upload tex 128x128 psm=2 host=0xeb0f60
+[TC] << tex 128x128 subida vram=876544 clut=0
+[TC] >> upload tex 128x128 psm=2 host=0xeb8f60
+[TC] << tex 128x128 subida vram=884736 clut=0
+[TC] >> upload tex 128x128 psm=2 host=0xec0f60
+[TC] << tex 128x128 subida vram=892928 clut=0
+[TC] >> upload tex 128x128 psm=2 host=0xec8f60
+[TC] << tex 128x128 subida vram=901120 clut=0
+[TC] >> upload tex 128x128 psm=2 host=0xed0f60
+[TC] << tex 128x128 subida vram=909312 clut=0
+[TC] >> upload tex 128x128 psm=2 host=0xed8f60
+[TC] << tex 128x128 subida vram=917504 clut=0
+[TC] >> upload tex 128x128 psm=2 host=0xee0f60
+[TC] << tex 128x128 subida vram=925696 clut=0
+[TC] >> upload tex 128x128 psm=2 host=0xee8f60
+[TC] << tex 128x128 subida vram=933888 clut=0
+[TC] >> upload tex 256x512 psm=19 host=0xef0f70
+[TC] << tex 256x512 subida vram=942080 clut=974848
+[TC] << primer scene_begin: texturas subidas
+[TC] frame 0 >> dma enviar 1 segs (18688 qwords)
+[TC] frame 0 << enviados; >> graph_wait_vsync
+[TC] frame 0 << vsync; >> draw_wait_finish
+[TC] >> main: primer timer_ms_gettime64
+[TC] >> InitTimer
+[TC] << InitTimer; >> StartTimerSystemTime
+[TC] << timer ok
+[TC] << timer de main ok; >> pvr_init
+[TC] >> pvr_init dma_channel_initialize
+[TC] >> graph_vram_allocate fb0/fb1/zb
+[TC] << vram fb0=00000000 fb1=00025800 zb=0004b000 (0=sin VRAM)
+[TC] >> graph_set_mode entrelazado NTSC
+[TC] << graph_set_mode; >> graph_initialize
+[TC] << graph_initialize; >> memalign buffers de frame
+[TC] << pvr_init ok pk0=0x45d180 pk1=0x8f0f80 qwords=300000 (BSS)
+[TC] << pvr_init de main ok
+[TC] << r_init ok; >> font_init
+[TC] << font_init ok; >> audio_init
+[TC] >> sceSifInitRpc
+[TC] << sceSifInitRpc; >> SifLoadModule rom0:LIBSD
+[TC] << LIBSD ret=25; >> SifLoadModuleBuffer audsrv.irx (19693 bytes)
+[TC] << audsrv.irx ret=1432512; >> audsrv_init
+[TC] bind audsrv: br=0 bound=1 server=0x0
+[TC] hilo pads tid=3 (padInit espera al padman sin bloquear el juego)
+[TC] hilo audsrv tid=4; >> esperar init (timeout 2000 ms)
+[TC] !! audsrv sin respuesta (done=0 res=0): sigo sin audio
+[TC] << audio_init ok; >> fx_init/ui_init
+[TC] << fx/ui_init ok; >> audio_music
+[TC] << audio_music ok; >> arena_build
+[TC] << arena_build ok; >> tiles_build
+[TC] << tiles_build ok; >> fighter_build x8
+[TC] << fighters ok; >> powers/menu props
+[TC] << props ok; >> primer frame del juego
+[TC] >> primer snd_stream_poll (audsrv_ok=0)
+[TC] >> primer scene_begin: subir texturas (41 slots)
+[TC] >> upload tex 128x128 psm=2 host=0xdb1050
+[TC] << tex 128x128 subida vram=614400 clut=0
+[TC] >> upload tex 128x128 psm=2 host=0xdb9050
+[TC] << tex 128x128 subida vram=622592 clut=0
+[TC] >> upload tex 128x128 psm=2 host=0xdc1050
+[TC] << tex 128x128 subida vram=630784 clut=0
+[TC] >> upload tex 128x128 psm=2 host=0xdc9050
+[TC] << tex 128x128 subida vram=638976 clut=0
+[TC] >> upload tex 128x128 psm=2 host=0xdd1050
+[TC] << tex 128x128 subida vram=647168 clut=0
+[TC] >> upload tex 128x128 psm=2 host=0xdd9050
+[TC] << tex 128x128 subida vram=655360 clut=0
+[TC] >> upload tex 128x128 psm=2 host=0xde1050
+[TC] << tex 128x128 subida vram=663552 clut=0
+[TC] >> upload tex 128x128 psm=2 host=0xde9050
+[TC] << tex 128x128 subida vram=671744 clut=0
+[TC] >> upload tex 128x128 psm=2 host=0xdf1050
+[TC] << tex 128x128 subida vram=679936 clut=0
+[TC] >> upload tex 128x128 psm=2 host=0xdf9050
+[TC] << tex 128x128 subida vram=688128 clut=0
+[TC] >> upload tex 128x128 psm=2 host=0xe01050
+[TC] << tex 128x128 subida vram=696320 clut=0
+[TC] >> upload tex 128x128 psm=2 host=0xe09050
+[TC] << tex 128x128 subida vram=704512 clut=0
+[TC] >> upload tex 128x128 psm=2 host=0xe11050
+[TC] << tex 128x128 subida vram=712704 clut=0
+[TC] >> upload tex 128x128 psm=2 host=0xe19050
+[TC] << tex 128x128 subida vram=720896 clut=0
+[TC] >> upload tex 128x128 psm=2 host=0xe21050
+[TC] << tex 128x128 subida vram=729088 clut=0
+[TC] >> upload tex 128x128 psm=2 host=0xe29050
+[TC] << tex 128x128 subida vram=737280 clut=0
+[TC] >> upload tex 128x128 psm=2 host=0xe31050
+[TC] << tex 128x128 subida vram=745472 clut=0
+[TC] >> upload tex 128x128 psm=2 host=0xe39050
+[TC] << tex 128x128 subida vram=753664 clut=0
+[TC] >> upload tex 128x128 psm=2 host=0xe41050
+[TC] << tex 128x128 subida vram=761856 clut=0
+[TC] >> upload tex 128x128 psm=2 host=0xe49050
+[TC] << tex 128x128 subida vram=770048 clut=0
+[TC] >> upload tex 128x128 psm=2 host=0xe51060
+[TC] << tex 128x128 subida vram=778240 clut=0
+[TC] >> upload tex 128x128 psm=2 host=0xe59060
+[TC] << tex 128x128 subida vram=786432 clut=0
+[TC] >> upload tex 128x128 psm=2 host=0xe61060
+[TC] << tex 128x128 subida vram=794624 clut=0
+[TC] >> upload tex 128x128 psm=2 host=0xe69060
+[TC] << tex 128x128 subida vram=802816 clut=0
+[TC] >> upload tex 128x128 psm=2 host=0xe71060
+[TC] << tex 128x128 subida vram=811008 clut=0
+[TC] >> upload tex 128x128 psm=2 host=0xe79060
+[TC] << tex 128x128 subida vram=819200 clut=0
+[TC] >> upload tex 128x128 psm=2 host=0xe81060
+[TC] << tex 128x128 subida vram=827392 clut=0
+[TC] >> upload tex 128x128 psm=2 host=0xe89060
+[TC] << tex 128x128 subida vram=835584 clut=0
+[TC] >> upload tex 128x128 psm=2 host=0xe91060
+[TC] << tex 128x128 subida vram=843776 clut=0
+[TC] >> upload tex 128x128 psm=2 host=0xe99060
+[TC] << tex 128x128 subida vram=851968 clut=0
+[TC] >> upload tex 128x128 psm=2 host=0xea1060
+[TC] << tex 128x128 subida vram=860160 clut=0
+[TC] >> upload tex 128x128 psm=2 host=0xea9060
+[TC] << tex 128x128 subida vram=868352 clut=0
+[TC] >> upload tex 128x128 psm=2 host=0xeb1060
+[TC] << tex 128x128 subida vram=876544 clut=0
+[TC] >> upload tex 128x128 psm=2 host=0xeb9060
+[TC] << tex 128x128 subida vram=884736 clut=0
+[TC] >> upload tex 128x128 psm=2 host=0xec1060
+[TC] << tex 128x128 subida vram=892928 clut=0
+[TC] >> upload tex 128x128 psm=2 host=0xec9060
+[TC] << tex 128x128 subida vram=901120 clut=0
+[TC] >> upload tex 128x128 psm=2 host=0xed1060
+[TC] << tex 128x128 subida vram=909312 clut=0
+[TC] >> upload tex 128x128 psm=2 host=0xed9060
+[TC] << tex 128x128 subida vram=917504 clut=0
+[TC] >> upload tex 128x128 psm=2 host=0xee1060
+[TC] << tex 128x128 subida vram=925696 clut=0
+[TC] >> upload tex 128x128 psm=2 host=0xee9060
+[TC] << tex 128x128 subida vram=933888 clut=0
+[TC] >> upload tex 256x512 psm=19 host=0xef1070
+[TC] << tex 256x512 subida vram=942080 clut=974848
+[TC] << primer scene_begin: texturas subidas
+[TC] frame 0 >> dma enviar 1 segs (33152 qwords)
+[TC] frame 0 << enviados; >> graph_wait_vsync
+[TC] frame 0 << vsync; >> esperar FINISH
+[TC] frame 0 !! FINISH no llego (spin=30000000) CSR=00000000551b600c
+[TC] frame 0 << finish; >> flip
+[TC] frame 0 ok overflow=0 tiras=2613 tex=898 dropeadas=0 bg=29,11,31
+[TC] frame 1 >> dma enviar 1 segs (33168 qwords)
+[TC] frame 1 << enviados; >> graph_wait_vsync
+[TC] frame 1 << vsync; >> esperar FINISH
+[TC] frame 1 !! FINISH no llego (spin=30000000) CSR=00000000551b600c
+[TC] frame 1 << finish; >> flip
+[TC] frame 1 ok overflow=0 tiras=5226 tex=1800 dropeadas=0 bg=29,11,31
+[TC] frame 2 >> dma enviar 1 segs (33204 qwords)
+[TC] frame 2 << enviados; >> graph_wait_vsync
+[TC] frame 2 << vsync; >> esperar FINISH
+[TC] frame 2 !! FINISH no llego (spin=30000000) CSR=00000000551b600c
+[TC] frame 2 << finish; >> flip
+[TC] frame 2 ok overflow=0 tiras=7842 tex=2702 dropeadas=0 bg=29,11,31

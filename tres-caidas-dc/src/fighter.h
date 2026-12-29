@@ -93,6 +93,11 @@ void fighter_party(Fighter *f, float dt, int fest, float camYaw);
 void fighter_tired(Fighter *f, float dt, float camYaw);
 /* animador de gameplay: port de update()+apply()+face() del original */
 void fighter_animate(Fighter *f, Sim *s, float dt);
+/* pose de manejo (BUILD 79, Carreras de Karts): sentado en el auto,
+   piernas al frente y manos al volante; steer -1..1 inclina el
+   torso; celebrate=1 levanta los brazos (ganador en el kart) */
+void fighter_drive(Fighter *f, float dt, float x, float y, float z,
+                   float yaw, float steer, int celebrate);
 void fighter_poke(Fighter *f, float e);
 
 extern const char *FIGHTER_NAMES[8];

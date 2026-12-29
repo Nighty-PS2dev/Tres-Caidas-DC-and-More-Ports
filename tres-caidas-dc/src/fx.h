@@ -28,6 +28,7 @@ void fx_burst(float x, float y, float z, int type, int n, int seed);
 #define FX_PUFF    2
 #define FX_BOOM    3
 #define FX_DROP    4
+#define FX_SMOKE   5
 
 /* explosión del KO vertical (estilo Smash): haz radial de estrellas
    + columnas ascendentes */

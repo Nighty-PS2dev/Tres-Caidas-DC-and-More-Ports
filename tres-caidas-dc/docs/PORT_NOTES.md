@@ -1817,6 +1817,310 @@ Verificado: test_host 13/13 + KOS make/disc OK (un error de parentesis
 en el ternario del cielo corregido y recompilado). md5 .gz
 3d8b971f3e81157988fc1a5398bde658.
 
+## BUILD 78 (PS2) — PORT A PS2 (idéntico, sin recortes) + fix crash en negro
+- Mismo código del juego (`src/` intacto; solo macros de etiquetas de
+  botones en `main.c` bajo `TC_PS2`, inofensivas en DC). Nueva carpeta
+  `ps2/` con la plataforma: shims de KOS (`dc/pvr.h`, video, maple,
+  timer, stream, biosfont) en `ps2/include`, backend GS en
+  `ps2/src/ps2_pvr.c` (traduce el stream PVR header+strips a paquetes
+  GIF/libdraw; FB 640×480 PSMCT16 x2 + ZBUF32, texturas perezosas
+  RGB565→CT16 y atlas ARGB4444→T8+CLUT, espejado UV por vértice,
+  segmentos DMA ≤60000 qwords), `ps2/src/ps2_platform.c` (libpad
+  DualShock 2 con bits normalizados a la posición DC, timer del EE,
+  snd_stream sobre audsrv/SPU2 con IRX embebido, glifos propios
+  12×24 generados por `ps2/tools/gen_glyphs.py`).
+- Toolchain: ps2dev precompilado (GCC EE 15.2) en `~/.cache/ps2dev`;
+  `ps2/Makefile` lo detecta (o `PS2DEV`/`PS2SDK` del sistema).
+  `--defsym music_adpcm=_music_adpcm` por el prefijo SH4 del incbin.
+- Salidas: `ps2/tres-caidas-ps2.elf` (2,6 MB, MIPS R3000) e
+  `ps2/tres-caidas-ps2.iso` (SYSTEM.CNF NTSC + TC3CAID.ELF;1) vía
+  `make` / `make iso` (pycdlib).
+- **Crash en negro en PCSX2 (0 FPS)** al primer arranque: fixes —
+  buffers de frame propios con `memalign` (nada de `packet_init(300000)`),
+  reglist texturado ST (DRAW_STQ_REGLIST) en vez de UV, `InitTimer(0)`
+  antes del timer del sistema, audsrv con guarda `audsrv_ok` (si el
+  servidor IOP no responde, el poll no bloquea jamás el frame),
+  checkpoints `[TC]` por printf (pvr_init / audio / pad / texturas /
+  frames 0-2) para localizar un cuelgue, y número de HUD por plataforma
+  (`BUILD_TXT`: PS2 = 78, DC = 79 cuando le toque; la siguiente
+  build compartida será la 79 en ambas). md5 ELF
+  `ae21828dd837cdbcee4161e7f3780273`, ISO
+  `e2c105228e0bcaf908da9c54381b5ba3` (entregados como
+  `tres-caidas-ps2-BUILD78.{elf,iso}`; los viejos BUILD79 de PS2 se borraron).
+- **Segunda prueba (mismo negro, sin ningun `[TC]` en el log):** el
+  `printf` del EE no llega al log de PCSX2 por defecto (hace falta
+  EnableEEConsole); los checkpoints pasaron a `tc_log` = **`sio_puts`
+  por el SIO del EE** (+ printf), con marcas antes/despues de cada
+  paso (timer, VRAM, graph_set_mode/initialize, memalign con fallback
+  de tamano y sin memset, audsrv paso a paso, padInit, subida de
+  texturas, etapas del envio DMA/vsync/flip de los frames 0-2) y
+  etapas `[TC]` en `main` bajo `TC_PS2` (r_init/font/audio/arena/
+  tiles/fighters). md5 ELF `26d6a787f8d2f26b134385fab5ba2d53`, ISO
+  `df45b9d99b9fecb6adda75387c8f0a8e`.
+- **Tercera prueba (ELF nuevo por host:, CRC PCSX2 `60B33D72`, mismo
+  negro y tampoco `[TC]` con sio_puts):** con el registro EE apagado
+  PCSX2 tampoco muestra el SIO. Diagnostico definitivo **en pantalla**:
+  `tc_stage(id)` rellena el FB visible con un color por etapa (flip
+  antes de esperar vsync): 1 rojo = tras `graph_initialize`, 2 verde =
+  `pvr_init` completo (7 naranja = sin buffers), 4 amarillo =
+  font_init/mundo construido, 3 azul = audsrv terminado (o degradado),
+  5 magenta = texturas del 1er frame subidas, 6 blanco = 1er frame
+  enviado. El color congelado senala el paso que cuelga.
+- **Resultado: ROJO congelado** (GS ok, nunca verde). El cuelgue estaba
+  en `memalign(64, 300000*16)` de los buffers de frame: el heap de
+  ps2sdk no entrega bloques de 4,8 MB en PCSX2 (y en la 1a build era el
+  NULL que crasheaba con el memset — el crash original). Fix: buffers
+  **estaticos en BSS** (`pkdata_bss[2][300000]`, 9,6 MB; BSS total
+  10,5 MB), sin memalign ni memset; y `tc_stage` ya no espera
+  vsync/finish (el flip basta para el checkpoint). md5 ELF
+  `621ad07a109885b2f5892ae30303601c`, ISO
+  `9d8b4cb38abc222a23b3305efab77e91`.
+- **Siguiente color: AMARILLO (el de tras el verde, = tras font_init)
+  congelado.** Cuelgue dentro de `audio_init`/`audsrv_init_once`
+  antes de su `tc_stage(3)`. Etapas finas nuevas antes de cada paso
+  IOP (8 rojo oscuro = antes de sceSifInitRpc, 9 verde oscuro = antes
+  de LIBSD, 10 azul oscuro = antes de audsrv.irx, 11 oliva = antes
+  del RPC audsrv_init, 12 purpura = antes de set_format) y guardas:
+  si LIBSD o el IRX no cargan (ret<0) se saltea audsrv_init (su RPC
+  sin servidor colgaba el frame) y el juego sigue sin audio. md5 ELF
+  `91ac7a9b66b2bc8962044aebad801f32`, ISO
+  `54feb3e97221a92ffbf190e607115602`.
+- **Crash identificado por el log de PCSX2:** `TLB Miss pc=0x12cf4c`
+  dentro de `_free_r` (newlib, _mallocr.c:2723) con fd/bk basura =
+  **heap corrupto por overflow**. Ocurrio tras pintar AMARILLO, en el
+  `packet_free` del checkpoint `tc_stage(4)` (o el malloc siguiente):
+  el paquete de `tc_stage` con `packet_init(32)` quedaba corto para
+  setup+xyoffset+tests+clear+finish (~26-34 qwords) y pisaba la
+  cabecera del chunk vecino (se manifesto al cambiar el layout tras
+  los mallocs de r_init/font_init). Fix: `packet_init(128)` en
+  tc_stage y `packet_init(256)` en upload_slot. md5 ELF
+  `a71fc3a33cda88750289aac99b480b75`, ISO
+  `f4e75065ad2d2cd3f7094a00c18f534e`.
+- **Tras el fix de packet_init(128): OLIVA (etapa 11) congelada.** LIBSD
+  y audsrv.irx cargaron OK (ret>=0); el cuelgue es el RPC
+  `audsrv_init()` (libaudsrv reintenta 16x su `sceSifCallRPC`, que
+  bloquea para siempre si el servidor IOP no contesta — confirmado
+  por desensamblado de libaudsrv.a). Fix: `audsrv_init`+set_format+
+  set_volume corren en un **hilo EE con timeout de 2 s** (gp heredado,
+  pila estatica 64 KB, espera con DelayThread); si no responde,
+  `audsrv_ok=0` y el juego sigue sin audio (poll ya guardado). Ademas
+  `tc_stage` reutiliza un paquete estatico sin malloc/free. md5 ELF
+  `34c7e615b89f6d1f0f74302e0afc1430`, ISO
+  `743e77986c5bf8bdd04c5124625e9f12`.
+- **Con el hilo de audio: azul OK y AMARILLO (2o, tras fighters)
+  congelado.** Etapas nuevas: 13 cyan tras powers/props, 14 lima
+  antes del loop, 15 rosa en la 1a iteracion (antes de audio_frame),
+  17 rojo claro antes del 1er `audsrv_wait_audio`, 18 menta tras el
+  1er play, 16 teal antes del 1er render, 19 violeta al entrar al
+  scene_begin (antes de subir texturas; el magenta 5 sigue tras la
+  subida). md5 ELF `6c7d1248dae75b16eb6b50242271bb7c`, ISO
+  `e2e992a1b6fe34ecdc20321251fdc06d`.
+- **ROSA (15) congelada:** entro al loop y colgo en la 1a iteracion
+  antes del render (audio_frame/input/logica). Etapas con BARRAS
+  (tc_stage id>=20: fondo negro + id-19 barras blancas): 20=1 barra
+  tras audio_frame, 22=3 barras al entrar al poll de audio, 21=2
+  barras tras padInit/padPortOpen. md5 ELF
+  `0e6f1f731c824ec799d750335902e46c`, ISO
+  `6ed2b0f3cbdebefd1c2932a40a42de17`.
+- **BLANCO (6) congelado: el 1er frame real salio completo**
+  (texturas/DMA/vsync/flip OK en scene_finish frame 0); se traba en
+  la 2a iteracion. Barras nuevas iter2: 23=4 barras (antes de
+  audio_frame), 24=5 barras (tras audio_frame), 25=6 barras (antes
+  de renderizar), 26=7 barras (2o frame enviado en scene_finish),
+  27=8 barras (inyeracion 3). libaudsrv no tiene get_audio_space:
+  wait_audio bloquea sin timeout conocido. md5 ELF
+  `c41ee6922f49a689838f2dc9d71226e1`, ISO
+  `9a0cce2eb6de308ad68c2d382eebb0b2`.
+- **BLANCO de nuevo sin 4 barras:** cuelgue entre el flip del frame 1
+  y el tope de la iteracion 2 (o el blanco era el propio frame 1 y el
+  tc_stage(6) colgaba en su dma_wait_fast). Desambiguacion: la marca
+  de "frame 1 enviado" pasa a 8 BARRAS (tc_stage 27) sobre negro, y
+  las marcas iter2 se mudan a scene_begin (23=4 barras, antes del
+  dma_wait_fast) y a la entrada de scene_finish del frame 2 (24=5
+  barras); se quitaron las del tope del loop. md5 ELF
+  `f61727b48908b62b02554d4d96025849`, ISO
+  `12c9592283796483b4a9068c7d86bc3f`.
+- **BLANCO otra vez, sin 8 barras:** la marca post-frame-1 nunca
+  flippaba. Experimento: se quitaron tc_stage 23/24/26/27 (post
+  frame1) y se agrego `dma_wait_fast()` en scene_finish tras enviar
+  segmentos (higiene DMAC antes de vsync/flip). Si el juego corre,
+  el cuelgue era el checkpoint tras la cadena grande. md5 ELF
+  `ec5919e4e585da6a7d895edab327ad2c`, ISO
+  `73cacd8aeeb72764ec238396cb0b7561`.
+- **Blanco aun sin checkpoints post-frame-1 y aun forzando magenta
+  los vertices sin textura:** el blanco NO viene de la geometria
+  sin textura. A pedido del usuario: `tc_log` tambien escribe a
+  **`host:tc.log`** (PCSX2 lo deja en Descargas junto al ELF) y el
+  test magenta ahora fuerza TODOS los vertices. md5 ELF
+  `03c689a9437a2f06c35ac6aaa661020a`, ISO
+  `993445edd86d7bde64a771af0ec21177`.
+- **1er tc.log (usuario):** VRAM fb0=0/fb1=0x25800/zb=0x4b000 sin
+  solapes; LIBSD ret=25; audsrv.irx ret=1431616 (0x15D8C0, carga IOP)
+  OK; hilo audsrv sin respuesta a los 2 s (timeout, audsrv_ok=0);
+  el log muere en `>> padInit` sin la linea << — `padInit(0)` no
+  volvio (sospecha: el RPC de audsrv abandonado traba la cola SIF del
+  IOP en PCSX2 y el bind de libpad nunca completa). Fixes: tc_log
+  escribe al archivo PRIMERO (log fiable aunque printf cuelgue) y
+  `pad_init_once()` corre ANTES de audsrv en snd_stream_init (bind
+  limpio). Sigue el test sin-tiras-texturadas + vertices magenta.
+  md5 ELF `4571b90125a7ec2a29b6a5cdd40aa9da`, ISO
+  `4407ae4e9037a5abf66dff497618d532`.
+- **2o tc.log:** muere en `>> padInit` ANTES de las lineas de audio:
+  al mover pads antes que audio, `padInit` quedo sin `sceSifInitRpc`
+  previo y su `sceSifBindRpc` interno (padPortInit x4, confirmado por
+  desensamblado de libpad.a) bloquea para siempre. Fix:
+  `tc_sif_init_once()` al inicio de snd_stream_init (antes de pads y
+  de audio; audsrv_init_once lo reutiliza). md5 ELF
+  `0bfd4e62e6a9399444a3cb3ba4d76cd2`, ISO
+  `3af3f920c04af43f749fef5d534205cc`.
+- **2o tc.log:** sigue muriendo en `>> padInit` aun con SIF
+  inicializado antes (padInit→padPortInit→sceSifBindRpc/CallRpc sin
+  timeout: el manager/padman no responde pegado al InitRpc en PCSX2;
+  en las corridas que llegaron al frame blanco padInit corria tarde,
+  en el loop). Estrategia final de audio: **sondeo bind
+  no-bloqueante** (`sceSifBindRpc(mode=1)` + poll a
+  `sceSifCheckStatRpc` 500 ms, sid audsrv `0x0870884e` sacado de
+  libaudsrv.a); sin servidor no hay hilo ni CallRpc (sin wedge SIF
+  para padInit). Pads vuelven a lazy en el loop. md5 ELF
+  `9b04a0e3992b7bfe39e37f6268850adb`, ISO
+  `cf5b147dc5784f80c667fe4337d0abd5`.
+- **3er tc.log:** bind audsrv `br=0 bound=1 server=NULL` (servidor
+  registrado) pero el hilo de audsrv_init sigue sin responder a los
+  2 s; el abandono traba la cola SIF y padInit (en el loop) muere
+  otra vez en `>> padInit`. Fix: `pad_init_once()` + DelayThread
+  300 ms ANTES de lanzar el hilo de audsrv_init (despues de cargar
+  LIBSD/IRX y del sondeo, antes de cualquier CallRpc de audsrv).
+  md5 ELF `2340cadef2fc6d06672b760a3b2d5bf4`, ISO
+  `fd9c2d4b8825591215c4762fb4ebf468`.
+- **4o tc.log:** muere en `>> padInit` aun tras cargar modulos +
+  300 ms: el padman del IOP todavia no esta registrado en ese
+  instante en PCSX2 (las corridas buenas lo llamaban segundos
+  despues, en el loop). Fix: sondeo no-bloqueante del padman (sid
+  `0x80000100` de libpad.a, poll a CheckStatRpc hasta 2,5 s) dentro
+  de pad_init_once; padInit solo si bound=1; si no, reintento cada
+  2 s desde maple_enum_type. md5 ELF
+  `e54911a0a5497091f59fbc726f42c55b`, ISO
+  `d58dbbbd72f6293d0fc42216c943449c`.
+- **5o tc.log:** el sondeo miente: `bound=1 server=0x0` y padInit
+  igual se cuelga (CheckStatRpc con bind modo 1 completa sin que
+  haya servidor servible). El padman tarda en registrarse en el
+  PCSX2 del usuario y todo BindRpc/CallRpc bloqueante de libpad
+  espera sin timeout. Fix definitivo: padInit+padPortOpen en un
+  **hilo trabajador** (stack estatico 64 KB, patron audsrv, sin
+  loguear adentro); el loop recoge `pad_thr_done` -> `pads_inited`
+  + tc_stage(21); `maple_dev_status` no lee hasta estar inited.
+  El juego jamas bloquea por los pads. md5 ELF
+  `aab7a0b73efa27d837b480a470a7e9a9`, ISO
+  `0af7611a1fe1692b4a5c433c7a693056`.
+- **6o tc.log + captura (breakthrough):** el loop llega a frames
+  (frame 0: 18688 qwords, 41 texturas subidas) PERO pantalla con
+  slabs magenta gigantes y el log muere en `>> draw_wait_finish`
+  (el DMA escribe directo al FB visible: se ve el frame 0 congelado).
+  Causa raiz por desensamblado de libdraw: `draw_prim_start` deja
+  un global a q+48 y `draw_prim_end` calcula NLOOP como
+  `(((q-global)>>4)-1)<<1 / regs`; sin la **rellena a 16 bytes**
+  que hace la muestra texture.c, un conteo impar de qwords corre
+  el NLOOP -> la cadena GIF se desincroniza -> triangulos basura
+  enormes + la senal FINISH se consume como dato -> cualquier
+  draw_wait_finish gira para siempre (esto era el "blanco" de
+  todas las builds: frame 0 desincronizado cubriendo la pantalla).
+  Fixes: (1) pad de 1 qword cero si `q & 15` antes de
+  draw_prim_end; (2) UV del GS = bits float de (u*Q, v*Q) como
+  draw_convert_st (antes fijo x65536: basura texturada);
+  (3) tiras texturadas reactivadas y magenta forzado eliminado;
+  (4) espera FINISH acotada (~0,8 s spin al CSR 0x12001000) con
+  log si no llega. md5 ELF `7fec880b7a6790efae306f908134cd86`,
+  ISO `8f69f24067da3b84526d99f9c6764add`.
+- **7o tc.log + captura:** el loop corre y hace flip (2613 tiras,
+  898 texturadas, overflow=0) pero FINISH nunca llega
+  (CSR=0x551b600c fijo, spin completo cada frame -> FPS 2) y la
+  imagen son rayas estiradas de colores. Bug real de unidades:
+  `qword_t` = 16 bytes (2 dw) y yo avanzaba `q += 2`/`q += 3`
+  como si regs fueran qword_t -> huecos de ceros entre vertices
+  y `dw[2]` pisando el qword siguiente; la rellena por paridad
+  absoluta tampoco aplicaba en flujo multi-tira. Fix: cursor
+  `u64 *dw` continuo como las muestras, rellena si `V*regs` impar.
+  md5 ELF `3bf03b29680d7dd0d141bddb6f0b93bb`, ISO
+  `e83d9f472219b9e40cc5f876ee6ed7fd`.
+- **8a captura:** la imagen ya es el juego (lobby completo, ring,
+  textos, BUILD 78) pero el HUD marcaba `cpu: 840ms` por frame.
+  Causa: `graph_wait_vsync` reescribe el CSR completo al entrar
+  (limpia VSINT) y **borra un FINISH ya puesto**; yo esperaba el
+  FINISH despues del vsync -> spin completo cada frame. Fix:
+  poll FINISH acotado (DelayThread 500us, max 200ms) ANTES del
+  vsync, orden de las muestras. md5 ELF
+  `7160ed36344f539f6fa397b725c47098`, ISO
+  `4173d9618cf29c1f1a0233b6439bfc30`.
+- **9a captura:** lobby completo a 25 FPS (cpu 40ms). Fixes:
+  (1) fuente: el generador escalaba uniforme para caber en 12px
+  -> O/S quedaban bajas e I pegada a la izquierda; ahora comprime
+  solo horizontal + centra (como el BIOS font DC), verificado en
+  fonttest.png. (2) clamp de XYZ2 a [0,65535]: vertices fuera de
+  pantalla desbordaban el u16 y reaparecian como slabs negros.
+- **10a captura:** fuente perfecta en pantalla. Quedaba una linea
+  negra fina en el cielo + fragmentos en el borde (triangulos del
+  cielo cruzando la ventana sin recorte). Fix: clip
+  Sutherland-Hodgman por triangulo a [-32,672]x[-32,512] en
+  flush_strip (solo si la tira sale del rect; recursivo con la
+  misma emision). md5 ELF `e34fe00efe527ff3db12f2452aa173a5`,
+  ISO `cd61c09a2357c77cd01c4604bc341358`. Siguiente: verificar
+  gameplay completo (controles/modos/match) en PCSX2.
+- **Botones muertos:** el log confirma que padInit nunca termina
+  (sin linea "listo"). Por desensamblado: padInit enlaza sids
+  0x80000100/10f/11f y reintenta hasta que `cd->server` (offset 36)
+  sea no-cero; en este PCSX2 la respuesta nunca lo completa y
+  libpad gira para siempre. Diagnostico directo al padman en el
+  hilo: binds modo 1 (100/11f), OPEN rpc1 sid11f (layout de
+  padPortOpen: {1,port,slot,?,buf}), vigilar buffer 256B, READ
+  rpc2 sid100 {port,slot}, y padInit al final. md5 ELF
+  `ddcec9f4b72caa10d031e0a6fdaeb54f`, ISO
+  `440b6dd6e178979162e1b6d997984524`.
+- **Diag pads 1 (tc-6):** OPEN rpc1 sid11f OK (ret=0 res=0); READ
+  rpc2 sid100 **cuelga para siempre** (sin servidor 100 en este
+  PCSX2 -> padInit tampoco puede pasar su primer bind); buffer sin
+  cambios tras 0xFF (padman no escribio o sin dispositivo).
+  Diag 2: READ rpc2 sobre 11f, bind modo0 sid100, OPEN sobre 100,
+  buffer prellenado 0xA5. md5 ELF
+  `667a6ecf6e75441f4cbe515c3b41fb9e`, ISO
+  `d6c4344f748ef52dffaf594ad2237b87`.
+- **Diag pads 2 (tc-7):** OPEN 11f OK pero buffer intacto tras
+  500 ms (0xA5...) y READ rpc2 cuelga tambien en 11f: el padman
+  acepta el registro pero no polea (sospecha: sin dispositivo en
+  puerto 1 y/o BIOS HLE en PCSX2). Diag 3 no-bloqueante: vigia del
+  buffer 30 s (cualquier palabra) + READ asincrono 11f + bind
+  modo0 100 al final. md5 ELF `c7f0c6abe6d6ce8bde9bc0b0b043e54d`, ISO
+  `c4b51a5d50ed2ec3ab51104a53982067`.
+- **Diag pads 3 (tc-8):** config de usuario CORRECTA (Port1
+  DualShock2 + teclado, BIOS europea). Buffer jamas escrito;
+  READ asincrono sin respuesta; bind100 modo0 sin retorno.
+  Diag 4: secuencia exacta de libpad (cmd16 registra array de
+  puertos 160B/puerto + cmd1 OPEN) + dump del array + vigia.
+  md5 ELF `61e6c18d8ea3f62d471ec65d1e100329`, ISO
+  `6411663ab0d21a1847206f2deafbc28e`.
+- **Diag pads 4 (tc-9):** el registro de array (cmd16) **nunca
+  responde** (stuck en etapa 3): el padman de este PCSX2 solo
+  contesta el OPEN suelto y nada mas (stub/HLE parcial, sospecha
+  backend SDL vs plugin LilyPad). Diag 5: bind modo0 a 11f (existe)
+  y a 100, para aislar si el reply SIF funciona en nuestro hilo.
+  md5 ELF `32b85f03ad68ea9df64023deba1214ff`, ISO
+  `35a8f59d9899a608533f20b4f1c34eb6`.
+- **Diag pads 5 (tc-10):** los binds modo0 DEVUELVEN (ret=0) en
+  ambos sids pero `cd->server` siempre 0 -> padInit reintenta
+  para siempre (quirk del padman HLE de PCSX2; en hardware real
+  server = hilo del padman, no-cero). Restaurado el trabajador
+  de produccion (padInit en hilo) para probar con plugin
+  LilyPad. md5 ELF `87832e697174c8140bf5faff07a46ff2`, ISO
+  `73e43a3e0f8445afcdc7211702ce4e78`.
+- **Diag pads 6:** OPEN@100 (nunca probado; antes se abria en 11f
+  y leia en 100) + READs asincronos rpc2 en ambos sids + vigia de
+  buffer. md5 ELF `2078f757ace4d44864fecbffe4151f02`, ISO
+  `46d3735b46792b6a8475bea70b1c4c05`..
+- Verificado: compilación EE limpia (solo warnings preexistentes del
+  código DC), KOS de `main.c` recompila igual, host 13/13. Pendiente
+  de prueba en PCSX2/hardware (mismo ciclo que Flycast); el backend
+  sigue los samples oficiales de libdraw (cube/teapot/texture/font).
+  Detalle completo en `ps2/README.md`.
+
 ## BUILD 78 — nadie nace sobre baldosa vacía + CPU que evita huecos
 - **Generación segura** (`tiles_safe_idx` / `tiles_nearest_safe` en
   tiles.c): baldosa sana = presente (no hueco del mapa), intacta
@@ -1891,3 +2195,503 @@ columnas y el subtitulo del campeon se cortaba a la derecha.
   momento campeon (fighter_party con su fest).
 Verificado: test_host 13/13 + KOS make/disc OK; sin llamadas
 ui_text_s en main.c. md5 .gz 64b3d04e830152403b6ab6eaa43b24b3.
+
+## BUILD 79 (DC) — Carreras de Karts (primera parte)
+- Nuevo modo GM_CARRERAS (6.º en el carrusel): solo aparecen los slots
+  conectados (1-3), cada uno en el auto elegido en la pestaña AUTOS del
+  vestidor (7 autos rojos sin techo de la imagen con flecha amarilla).
+- src/kart.c/h: modelos abiertos con volante agarrado (pose fighter_drive),
+  sombra de auto, pista elipse celeste sin decoracion (sky_mode 9),
+  camara detras del jugador, HUD de vuelta/posicion/velocidad.
+- Controles: A acelera, B frena, R salto; R mantenido girando = derrape
+  (0.5s amarillo, 1.1s verde, 1.8s rojo) y al soltar sale el impulso;
+  pasarse de 2.6s = trompo hasta velocidad 0. L sin objetos (aun):
+  L+izq/der empuja de costado, L+arriba salto fuerte que empuja al caer.
+- Fixes de fisica al probar en host: tope de velocidad real 17 (el
+  empuje ya no suma sobre el tope), agarre de derrape 2.6 + giro 1.15
+  para derrape sostenido. Verificado en host: assets, salto, derrape
+  nivel 3 -> boost, exceso -> trompo a vel 0, IA da vueltas, suite 13/13.
+- Pendiente: objetos con L (siguiente parte), validacion en Flycast.
+- Disco: tres-caidas-f9-BUILD79.cdi.gz md5 c2dab5c8978acd2c3c731496898c0b3f
+  (.cdi e292ea5312f1077b7c91426ee2ef81fb).
+
+## BUILD 80 (DC) — Acapulco: primera carrera real
+- Pista generica por spline cerrada (Catmull-Rom, 192 muestras por arco,
+  perimetro ~394 uds) en vez de la elipse de pruebas; salida en la recta
+  de playa mirando +X. Escenario segun boceto: edificios grises modernos
+  en sectores 4x4 con LOD cerca (pisos muro/vidrio) / lejos (caja+c remate)
+  por distancia a camara + corte a 260 uds, culling de frustum existente,
+  far plane dinamico 280 solo en carreras (r_set_far).
+- Arena movediza: 2 parches en la recta de playa (discos de arena mojada);
+  dentro: tope 4.5, empuje x0.35, arrastre fuerte, hundimiento visual y
+  aviso en HUD. Derrape carga lento sobre la arena.
+- Vuelta por puertas (25/50/75/meta en orden); atajar ya no cuenta.
+  Solo P1 (titular) en esta carrera, sin CPU ni otros jugadores.
+- Fix empuje L: combinacion MANTENIDA L+dir (antes solo valia el flanco
+  exacto de L) + flanco de direccion con L apretado; respuesta whoosh
+  aun sin blanco. L+ARR sigue requiriendo el flanco.
+- HUD: sin paneles de lucha en carreras, titulo con panel, minimapa
+  estilo MK64, avisos de arena/al reves, meta con tiempo final.
+- Verificado en host: perimetro/radios, IA 3 vueltas (111 s), atajo no
+  cuenta, arena frena, derrape nivel3+boost, suite 13/13.
+- Disco: tres-caidas-f9-BUILD80.cdi.gz (md5 abajo en la entrega).
+
+## BUILD 81 (DC) — fixes de la B79/80 reportados en Flycast
+- CAUSA RAIZ "el mapa no aparece": el winding de los quads planos de
+  pista (tq) y de los discos de arena quedaba al reves para la regla
+  de backface por area en clip de render.c; asfalto, bordes, suelo,
+  agua y meta se cullaban desde arriba (solo se salvaba lo recortado
+  por el near en la ruta lenta). Fix: mesh_quad(0,3,2,1) en tq y
+  triangulos de disco invertidos. Verificado con kcull (draw counts
+  por categoria) y dump host (pista completa visible).
+- Monster: ruedas nuevas (rin gris + bocina oscura + rayos finos
+  contenidos; antes los rayos cruzaban todo el neumatico como moños),
+  neumaticos de 10 lados, piso de caja oscuro, estribos, escapes
+  verticales tras la cabina y parrilla.
+- Hover: dos rectangulos laterales oscuros que conectan proa/tomas/
+  abanico; aro del ventilador continuo (anillo de tubos uniendo los
+  cubitos); aspas+bocina en nodo RLSP que gira en Z proporcional a
+  la velocidad (en las ruedas el giro sigue en X). Detenido no gira.
+- Empuje L: ademas de la combinacion mantenida (B80), respaldo de
+  teclado X=L / Y=R en carreras por si el gatillo analogico no llega
+  como eje; puff de aire al fallar el empuje lateral.
+- Presupuesto de dibujo en carreras 30000 -> 60000 (Acapulco dibuja
+  mas caras; el resto de modos queda igual).
+- Verificado: kcull, dump visual (pista/monster/hover), kfan (giros),
+  acap_check TODO OK, suite host 13/13, KOS disc OK.
+- Disco: tres-caidas-f9-BUILD81.cdi.gz (md5 en la entrega).
+
+## BUILD 82 (DC) — feedback B81: mapa nuevo, agua de barcos, LOD/culling
+- (1) Arenas movedizas FUERA (fisica, dibujo, aviso HUD y hundimiento;
+  revocado lo pedido en B80). En la playa se va a fondo (vel max 17.1).
+- (2) Edificios que desaparecian: NO era el frustum (mesh_bound es
+  conservador correcto) sino el corte de distancia del LOD (260) por
+  chunks 4x4 y el presupuesto de caras agotado antes de dibujarlos.
+  Ahora LOD por edificio: completo <110 uds, caja simple <=400 uds,
+  far plane de carreras 280 -> 420 y presupuesto 60000 -> 90000. El
+  frustum por esfera sigue descartando solo lo que no se ve ni un
+  pixel (fuera de pantalla, detras del jugador).
+- (3) Mapa nuevo mas grande segun boceto image-149 (19 controles,
+  perimetro 461, bounds x[-84..94] z[-48..44], salida en la recta de
+  playa). Dos atajos verdes como cintas de 11.9 de ancho que unen
+  recta norte<->oeste y este<->sureste; el progreso se interpola
+  entre extremos (las puertas de vuelta siguen mandando) y el HUD
+  avisa "¡ATAJO!". Ancho de calle 10.4 -> 14 (calles grandes).
+- (4) Agua con la textura/animacion del mar de los barcos del modo
+  normal (hdr_water, 20 frames): variante rectangular
+  r_draw_water_rect(x0,x1,z0,z1,t,camx,camz) en render.c/h, franja
+  sur z=44..170 tras la espuma de la orilla (z=46).
+- (5) Personitas: asomadas en ventanas (torso+cabeza tras el vidrio),
+  en balcones (cuerpo completo tras la baranda) y en la calle/playa
+  (54 repartidas en 4 mallas por cuadrante). Bordillos: cinta
+  blanca/roja alternada a HW+0.55..HW+1.65 a ras del borde en todo
+  el circuito y los atajos delimitan el paso.
+- Verificado en host: acap2 TODO OK (min-dist no-vecina 17.5 > ancho
+  14, IA 3 vueltas 82 s, atajos detectados, sin freno en playa,
+  derrape regresion), suite 13/13, dumps visuales (cenital con
+  agua/atajos/bordillos, atajo con personita en ventana, seccion
+  ciudad->playa->mar). KOS disc OK, BUILD 82 en 1st_read.bin x1.
+- Disco: tres-caidas-f9-BUILD82.cdi.gz md5 51b1720465ca8712f066f0cc3685e2a1
+  (cdi md5 f486120dcc35f67caa07fca3a4189bc4).
+
+## BUILD 83 (DC) — feedback B82: sin LOD, paredes, cajas en atajos, camara
+- SIN LOD en los mapas de carreras: edificios siempre completos (sin
+  caja lejana ni corte por distancia; solo frustum por esfera + far
+  420). Ventanas como quads planos (antes cajas) para compensar
+  caras. Presupuesto de carreras 90000 -> 120000.
+- Bordillos 3D como PAREDES (barrera roja/blanca de 0.85 de alto a
+  HW+1.05) que bloquean la salida del circuito: clamp de posicion +
+  quita de velocidad hacia afuera en kart_track_info, con huecos en
+  las bocas de los atajos (anclas +-2.5 muestras / extremos del
+  atajo). Las personitas quedan DETRAS de las paredes (offsets desde
+  HW+2.6, rechazo >= HW+1.9 en playa).
+- Atajos de ASFALTO (ya no verdes) con lineas blancas de borde y
+  barrera de CAJAS DE MADERA (18: 3 filas x 3 por atajo, t=0.34/0.5/
+  0.66): al atropellarlas salen volando girando, rebotan y se achican
+  hasta desvanecerse (0.85 s); renacen al completar la vuelta
+  (crates_respawn en el gate de meta). Solo se rompen si el kart va
+  clasificado on_shortcut (pasando por el principal quedan intactas).
+- Camara del vestidor: pestana AUTOS mas lejana (radio 5.6 -> 8.2,
+  fovy 34 -> 40, ojo y 1.7 -> 2.7) para ver el auto entero.
+- BUGS DE RAIZ corregidos (causaban mallas invisibles):
+  * mesh_new() no inicializaba bok/bounds (malloc): si el byte era
+    basura != 0, mesh_bound nunca corria y el culling descartaba la
+    malla. Inicializado en mesh_new.
+  * render.c saltaba en silencio toda malla con nv > MAX_SCRATCH
+    (420): la malla unica de paredes (7920 verts) no se dibujaba.
+    Scratch s_clip/s_wpos ahora CRECIENTE (scratch_ensure).
+- Verificado en host: acap2 TODO OK (pared clamp=7.85 exacto, hueco
+  en boca sin clamp, cajas rotas al cruzar el atajo y ninguna rota
+  por la IA en el principal, IA 3 vueltas), suite 13/13, dumps
+  (pared de cerca, atajo con cajas y paredes, calle con ciudad
+  completa y gente detras de los bordillos, cenital). KOS disc OK.
+- Disco: tres-caidas-f9-BUILD83.cdi.gz md5 4f0351807ff2ded4a3a75f09d26a3d45
+  (cdi md5 11dcf6639bfba2b60a8826d3d89e0ded).
+
+## BUILD 84 (DC) — feedback B83: camara centrada, atajos separados, meta por cruce
+- Camara de carrera CENTRADA en el personaje: objetivo sobre el kart
+  (0.4 adelante, y+0.9; antes 3.5 adelante y el kart quedaba abajo),
+  ojo y 2.5, yaw sigue mas rapido (4.5) y ojo suaviza a 6.0. Vestidor
+  AUTOS: camara corrida 1.9 uds a la izquierda del encuadre para que
+  el panel derecho no tape el auto.
+- Atajos rediseñados: largos y PARALELOS al circuito (izq: recta
+  norte -> arco oeste; der: bajada este -> recta sur), mismo ancho
+  que la principal (HW 7.0, antes 5.95), separados ~35 uds en el
+  medio con edificios entremedio (verificado en cenital). SC_NPTS
+  17 -> 25; cajas mas adentro del corredor (offsets +-4.2).
+- Colisiones mejoradas: clamp por UNION de corredores (principal |
+  atajos) en kart_track_info usando distancias firmadas a ambos
+  (last_main_sd/last_sc_sd): fuera de ambos se devuelve al borde mas
+  cercano (exceso <6), sin fugas por las bocas hacia el campo o entre
+  edificios; ya no depende de huecos visuales. Clasificacion de atajo
+  hasta HW+0.85.
+- Meta por CRUCE real: la vuelta cuenta solo al cruzar s=0 hacia
+  adelante (prev >=85% y actual <15%); antes disparaba en la ventana
+  del 5.5% (~25 uds antes de la linea).
+- Verificado en host: acap84 TODO OK (IA 3 vueltas con meta por cruce,
+  meta antes/cruzando, pared=limite exacto, corredor de atajo sin
+  clamp, fuga contenida, cajas solo en atajo), suite 13/13, dumps
+  (cenital con edificios entre calles, atajo con cajas, kart centrado
+  en calle y en recta de playa). KOS disc OK.
+- Disco: tres-caidas-f9-BUILD84.cdi.gz md5 e22e9b90d40156010e55b8124ab5cb9d
+  (cdi md5 f5677cd7d52a96ab011941700b29869d).
+
+## BUILD 85 (DC) — feedback B84: niebla + LOD grande, barricadas, muros recortados
+- Niebla de colores en carreras: r_set_fog(120,330) en render.c,
+  mezcla por parte hacia el color de horizonte (sky_mode) segun
+  distancia del centro del mesh a la camara; apagada fuera de carreras
+  (default 100000/101000). Reemplaza el anulado desde B77.
+- LOD de edificios en 3 niveles con rangos grandes: full (ventanas,
+  balcones, personitas) <140 uds; mid (bandas de piso sin ventanas ni
+  personas) 140-320; far (caja simple con remate, shade x0.88) 320-420;
+  mas lejos ni se envia. Detras de la niebla va el LOD mas extremo.
+  Esto supersede la orden B83 de "sin LOD" (FPS 14 / 945 caras en B84).
+- Muros-bordillo recortados: los segmentos que invaden el otro
+  corredor (a <HW+1.3 del eje del atajo/principal) se omiten, para que
+  no queden paredes sin colision cruzando las bocas de atajo.
+- Barricadas de cajas: en las entradas (t=0.05) y salidas (t=0.95) de
+  AMBOS atajos, piramide de 3 niveles (11+10+9 cajas, paso 1.26,
+  tapando todo el ancho), mas fila central de 3 a mitad de atajo:
+  126 cajas en total (CRATE_MAX 168, campo hy para respawn por nivel).
+  Romperlas exige estar sobre el atajo (on_shortcut) y claramente del
+  lado del atajo (discriminador |last_sc_sd| < |last_main_sd|-3.0),
+  asi la IA por la principal ya no las rompe rozandolas.
+- Verificado en host: acap84 TODO OK (IA 3 vueltas 83.1 s, barricada de
+  entrada: 0 rotas sin entrar / 5 al cruzar), suite 13/13, dumps
+  k85 (cenital, atajo con barricada, niebla en extremo este, calle,
+  pared-bordillo). KOS disc OK.
+- Disco: tres-caidas-f9-BUILD85.cdi.gz md5 09a85325e950bd3e195a58ea5f2f1ad9
+  (cdi md5 36f219de866d49a7db1da481a02931c4).
+
+## BUILD 86 (DC) — vestidor: pestanas corredizas, colores, estilos y piezas
+- Fila de pestanas del vestidor CORREDIZA: 7 pestanas (LUCHADOR,
+  TRAJES, FESTEJOS, AUTOS, COLORES, ESTILOS, PIEZAS); al cambiar, la
+  fila se mueve a la izquierda con la activa siempre visible dentro
+  del panel (ventana deslizante, sin superposiciones). La cajita
+  contador/J1 de AUTOS se corrio a x548 y los flavor se acortaron
+  para que no se pisen.
+- Velocidades por auto (topsp x12 = KM/H en pantalla): FORMULA
+  17.5/210, MUSCLE 17.2/206, SUPER 17.0/204, HOVER 16.5/198,
+  SEDAN 16.2/194, BUGGY 15.8/190, MONSTER 15.0/180. En la rejilla de
+  AUTOS el subtitulo "SIN TECHO" paso a "VEL XXX KM/H". Factor de
+  aceleracion propio por modelo (accel_f 0.88..1.08).
+- COLORES: 15 (rojo, azul, amarillo, verde, rosa, naranja, purpura,
+  negro, blanco, gris, marron, celeste, cian, gris oscuro, fucsia).
+  La carroceria se construye con paleta derivada del color elegido
+  (base, oscura x0.62, clara x1.16); tarjeta y celdas de AUTOS toman
+  el color elegido.
+- ESTILOS (disenos/vinilos, tenidos por el color base): LISO,
+  LLAMAS (lenguas amarillo/naranja barriendo el costado + capot),
+  PUNTOS (cuadrados negro/lima en catarata trasera), RAYAS (bandas
+  blancas/negra laterales + capot/tapa) y SALPICADURA (tajos
+  diagonales amarillo/negro).
+- PIEZAS (tuning, bits por slot, se adaptan por auto via tabla
+  ANCH): ALERON GT, ALA RALLY, COLA DE PATO, LABIO TRASERO, TOMA DE
+  AIRE, VENTILACIONES, FALDONES, ESCAPE DOBLE (titanio azul/morado),
+  ESCAPE VERT. (chimenea cromo) y TANQUES LAT. (cromo). Alerones y
+  tomas/vent se pintan con el color del auto. En PIEZAS, A activa/
+  desactiva y la camara se mueve (foco/direccion/distancia locales
+  por pieza en kart_part_focus) para ver la pieza en detalle.
+- Sistema de variantes: assets base rojos intactos (IA); cada slot
+  humano (0..2) construye su variante (car+color+estilo+piezas)
+  perezosamente (kart_set_paint/kart_paint_asset, KartState.paint).
+  KART_MAX_PARTS/POOL 128 -> 208 (variante maxima probada: buggy
+  todas las piezas + llamas = 117 parts).
+- Verificado en host: suite 13/13, acap84 TODO OK, dumps v86
+  (sedan azul llamas+GT+toma+escape, formula amarilla puntos+rally+
+  vents, muscle verde rayas+pato+tanques, monster fucsia
+  salpicadura+chimenea+GT, buggy cian todo, hover negro liso).
+  KOS disc OK.
+- Disco: tres-caidas-f9-BUILD86.cdi.gz md5 f1360dd188af2a05a98194878bd8d66c
+  (cdi md5 3727c82cf2e4edb54482218bbb81bea1).
+- Nota operativa: mkdcdisc usa TMPDIR para scratch (~740 MB);
+  /tmp es tmpfs de 992 MB y se lleno (bus error). Empaquetar con
+  TMPDIR=/home/user/tmpbuild. Se borraron los discos BUILD78..85.
+
+## BUILD 87 (DC) — feedback B86: camaras, cajas, ayudas, bordillos, nadadores, nubes
+- Camara de PIEZAS corregida: no aplica la corrida lateral de 1.9 uds
+  de la camara de AUTOS (a 3 uds de distancia sacaba el auto del
+  cuadro); foco = punto local rotado por sway, distancia +0.6.
+  Lista de piezas desplazable (7 filas visibles, filas de 25 uds).
+- Cajas con colision real: crates_touch reescrita: radio 1.55; rompe
+  al atropellar en el atajo o por solape profundo (<1.02) desde
+  cualquier lado; si solo roza de costado, empuja como pared (sale
+  del solape y cancela la velocidad entrante). Sin puerta de
+  velocidad minima ni discriminador de corredores.
+- ¡ATAJO!/derrape/trompo/cuenta regresiva ya no se dibujan sobre la
+  pausa (guard !paused en los banners de carrera).
+- Ayudas segun el modo: la pausa en CARRERAS muestra controles y
+  objetivo de carreras. Ajustes > CONTROLES: dos columnas, MODO
+  PELEA (un solo diagrama, los controles son iguales para todos) y
+  CARRERAS. Ajustes > COMO SE JUEGA: texto de OBJETIVOS de todos los
+  modos, desplazable con ARR/ABA (14 lineas, ventana de 9).
+- Vestidor: L/R (gatillos analogicos del editor) giran al personaje
+  y al personaje+auto (vest_rot_off sumado al sway; se reinicia al
+  entrar). Camara de luchador mas arriba (ojo y 2.3, centro y 1.18).
+  Hints acortados para que no se corten en el panel.
+- Bordillos: hueco solo del lado que diverge el atajo (wall_gap_side
+  por signo lateral, +-1.2 muestras), recorte contra el corredor
+  opuesto de HW+1.3 a HW+0.35, cajas mas largas (l*1.22+0.3) para
+  cerrar los huecos en curva. Orilla: arena hasta z=50, espuma
+  z46..49.2 y agua desde z=47 (el bordillo ya no flota sobre el agua).
+- Personitas en el agua (z>=47): sumergidas (y0=-0.72) con flotador
+  (anillo de 8 cajitas naranja/blanco). Nubes: 9 puffs de cajas
+  achatadas a y58..84 que derivan lento sobre Acapulco.
+- Arranque de carrera: durante la cuenta regresiva brake=0 y
+  velocidad en cero (antes brake=1 por 3 s dejaba el kart yendo en
+  reversa a -5 u/s: el "auto-retroceso" al largar).
+- Verificado en host: suite 13/13, acap84 TODO OK, dumps k87
+  (cenital con bordillos continuos y nubes, playa con orilla nueva,
+  curva este). KOS disc OK (TMPDIR en disco grande).
+- Disco: tres-caidas-f9-BUILD87.cdi.gz md5 14f9446353e92577f6a45b6d8ecb4a37
+  (cdi md5 c7f9bcc6e6cdae9f504d721c6f9afb65).
+
+## BUILD 88 (feedback Flycast B87: imagenes 183-191)
+- Vestidor: L/R ya NO gira el modelo; orbita la CAMARA (csway =
+  sway + vest_rot_off solo para la camara del editor, personaje y
+  auto/piezas; el modelo queda con el sway puro). Hint: L/R: ORBITAR.
+- Steering del jugador humano invertido en el input de carrera
+  (ki->steer = -ki->steer tras dpad/joystick; la IA no pasa por ahi).
+- Cajas: TODAS se las lleva el auto en movimiento (o en el atajo):
+  contacto 1.55 sin filtro de altura para el golpe (el filtro Y de
+  1.45 dejaba las altas inamovibles); quieto contra una caja empuja
+  como pared. Derrumbe en cadena: al romper una caja, las de arriba
+  de la columna (misma huella 1.05, hasta +3.6 de altura) caen con
+  vy menor. Sin regeneracion por vuelta (fuera crates_respawn);
+  kart_crates_reset() solo al largar cada carrera (start_game).
+- Bordillos: largo compensado por curvatura (l*1.12+0.3 + WO*|dyaw|
+  *0.6) para cerrar los huecos del lado exterior en curva; orilla
+  corrida: arena hasta z=58, espuma z55.5..58.5, agua visible desde
+  z=54 (nunca bajo los bordillos de la recta de playa). 14 nadado-
+  res sembrados en el agua (z54.5..62, lejos de la pista) con
+  flotador.
+- Nubes blancas puras y mas bajas (y34..48, cajas mas grandes):
+  visibles en el cielo de juego; la niebla solo las lava de lejos.
+- Sombra del auto como la de los luchadores: copia aplastada del
+  MISMO modelo (escala local Y 0.05, XZ x1.07, tinte negro opaco),
+  dibujada dentro de kart_draw en la lista OP justo antes del auto;
+  fuera el quad semitransparente anterior.
+- Empuje lateral MUY fuerte: rival 18.0 horizontal / 7.5 vertical
+  (antes 9.5/2.5); slam aereo 20.0/11.0 (antes 10.5/5.0). El propio
+  conserva retroceso corto.
+- Verificado en host: suite 13/13, acap84 TODO OK (barricada
+  rotas/volando=36, derrumbe en cadena), dumps k88 (cenital:
+  bordillos continuos, arena ancha entre bordillo y agua, nubes
+  sobre la pista; playa: sombra negra bajo el auto, bordillos
+  continuos, nadadores; cielo: nubes visibles).
+- Disco: tres-caidas-f9-BUILD88.cdi.gz md5 bc762e17daa6ab29801a6ba344ae1dba
+  (cdi md5 eebf7ee6d06dc8c51ab1061c9e64d7dc).
+
+## BUILD 89 (feedback Flycast B88: imagenes 192-201, vestidor)
+- Sombra del auto apoyada en la superficie bajo el kart: piso de la
+  pista en carrera (kart_set_shadow_floor(0)) y superficie del
+  podio en el vestidor (0.58, la altura del preview; antes la
+  sombra caia al piso del ring y se veia flotante bajo el podio).
+  En el aire la sombra se queda en el piso y se achica apenas.
+- FORMULA: brazos de suspension delanteros (2 por rueda, desde el
+  monocasco hasta la rueda) y traseros cortos: las ruedas ya no
+  flotan desconectadas de la nariz angosta.
+- Piezas adaptadas al FORMULA (add_tune, caso car==0):
+  * ALERON GT / ALA RALLY estilo F1 en la posicion del alerón de
+    fabrica (y1.32/1.44, z-1.90, plano ancho con endplates y
+    soportes centrales); con pieza de aleron el de fabrica NO se
+    construye (formula_no_wing en kart_paint_asset: ya no hay
+    doble aleron flotante sobre el motor).
+  * TOMA DE AIRE: sobre el motor detras del cockpit (airbox F1),
+    no sobre la nariz.
+  * VENTILACIONES: sobre los pontones laterales, no sobre el capo.
+  * COLA DE PATO / LABIO TRASERO: sobre el fin de la cubierta del
+    motor (z-1.42/-1.52) en vez de rear_z (aire sobre el difusor).
+  * TANQUES LATERALES pegados a los pontones (x=wid/2+0.03,
+    centrados en z=-0.35).
+  * ESCAPE VERTICAL mas bajo e integrado (techo floor+1.12).
+  * kart_part_focus del Formula: alerones (1.32/-1.85), toma
+    (1.08/-0.62) y ventilaciones (ponton 0.62/0.62/-0.35).
+- Verificado en host: suite 13/13, acap84 TODO OK (barricada 36),
+  dumps k89 del Formula (base/GT/Rally, 3/4 y lateral: suspension
+  completa, alerones F1 sin duplicar, toma sobre el motor,
+  ventilaciones en pontones, tanque pegado, sombra en el asfalto).
+- Disco: tres-caidas-f9-BUILD89.cdi.gz md5 a2a8a8dc971ef9b9256963c80a08afe8
+  (cdi md5 781e7be6e7899a1a0117f160dbe03766).
+
+## BUILD 90 (feedback Flycast B89: imagenes 202-207, Formula)
+- TOMA DE AIRE eliminada del FORMULA: add_tune no la dibuja en
+  car==0 y la lista PIEZAS del vestidor la omite para ese auto
+  (navegacion que esquiva el bit 4 + dibujo con mapeo fila->bit;
+  normalizacion al cambiar de auto a Formula).
+- Alerones EXCLUYENTES: encender GT apaga Rally y viceversa (toggle
+  en main.c; add_tune ademas prioriza GT si vienen ambos bits). Un
+  solo aleron por vez, en todos los autos.
+- FALDONES del Formula: lamina HORIZONTAL negra bajo el monocasco
+  (y0.29, ancho 1.20: sobresale apenas por los lados), pegada al
+  chasis entre ejes. Adios al rectangulo vertical flotante.
+- ESCAPE DOBLE del Formula pegado: sale del monocasco trasero,
+  baja bajo la cubierta y termina en el difusor apenas
+  sobresaliendo, con las puntas de color.
+- ESTILOS del Formula re-apoyados en su carroceria real
+  (add_livery_formula): LLAMAS dentro del ponton (sin las que
+  volaban arriba) + llama central sobre la nariz inclinada como
+  ella; PUNTOS en 2 filas dentro del ponton + sobre el techo del
+  monocasco (ya no flotan); RAYAS laterales en el ponton y dobles
+  sobre la nariz siguiendo su angulo; SALPICADURA con barras mas
+  cortas dentro del ponton y dos sobre el monocasco (sin el bloque
+  amarillo volando fuera de la nariz angosta).
+- Verificado en host: suite 13/13, acap84 TODO OK, dumps k90 del
+  Formula con los 4 estilos + faldones/escape (3/4 y lateral):
+  todo pegado a pontones/monocasco/nariz, faldon horizontal bajo
+  el auto, escapes al difusor.
+- Disco: tres-caidas-f9-BUILD90.cdi.gz md5 0d6a3cdc07bf1a60303cff9608fb841a
+  (cdi md5 10379a499c61f6bc2c97d119d0599af3).
+
+## BUILD 91 (feedback Flycast B90: imagenes 208-212 + optimizaciones)
+- COLA DE PATO y LABIO TRASERO excluyentes (toggle en main + precedencia
+  en add_tune: con pato no hay labio). Un solo accesorio de cola.
+- ESTILOS del SUPER re-apoyados (add_livery_super): llamas dentro del
+  lateral (sin las que volaban sobre el borde), puntos en 2 filas
+  dentro del cuerpo + sobre la cuna inclinada, rayas laterales/cuna/
+  tapa siguiendo pendientes, salpicadura con barras dentro del
+  contorno y dos sobre la cuna. Nada flotando.
+- MONSTER: escape doble remontado a la caja trasera (sale bajo el
+  porton, puntas apenas sobresaliendo; antes colgaba bajo el chasis
+  entre las ruedas). Piloto mas arriba: la altura del fighter suma
+  el exceso de floor_y (Monster +0.48, Hover +0.14) en carrera y en
+  el preview del vestidor.
+- CARGA de carrera: camara frontal-3/4 del kart foco (recto, de
+  frente con paneo suave) mostrando su auto configurado con
+  colores/piezas/estilos, en vez de de espaldas.
+- OPTIMIZACIONES (objetivo >=25-30 FPS en carreras):
+  * CHUNKING de pista: suelo/asfalto/atajos/checker/bordillos
+    fusionados en mallas por celda espacial de 48 uds (8x9 celdas)
+    con bounds propios. Antes cada quad era su propia malla/part
+    (~900 draws por frame); ahora ~50 chunks y el frustum culling
+    descarta celdas enteras fuera de pantalla. Normales por cara:
+    fusionar es seguro.
+  * Frustum culling ya existia por part (render.c); con chunks por
+    celda ahora descarta de verdad. Occlusion: la niebla (120/330)
+    + far 340 recortan lo invisible tras curvas; no hay occlusion
+    queries en PVR, el recorte por distancia cumple ese rol.
+  * Far de carreras 420->340 y LOD de edificios afinado
+    (full<110, mid<230, corte 340): menos prims enviados, aspecto
+    identico tras la niebla.
+  * IA escalonada: rivales a >45 uds del jugador actualizan su
+    input cada 3 frames (cache), fisica completa siempre.
+  * Colisionadores primitivos: ya era el sistema (segmentos con
+    normal para paredes, circulos para cajas); el rayo de
+    suspension no aplica (kart arcade, suelo plano en carreras).
+  * Audio: el mezclador ya acota voces (sin overflow, test 13); no
+    hay motores continuos por kart que priorizar.
+  * Pooling: FX/particulas ya pooled con arrays fijos; las cajas
+    rotas reutilizan su nodo/malla. Sin instancing en PVR: el
+    batching por chunk cumple el rol de envio unico por celda.
+- Verificado en host: suite 13/13, acap84 TODO OK, dumps k91
+  (cenital identico a B88: el chunking no rompe nada; Super con
+  los 4 estilos pegados; Monster con escape a la caja).
+- Disco: tres-caidas-f9-BUILD91.cdi.gz md5 0208b4cc73ca903cdad048c4cae3a2ce
+  (cdi md5 f34835b51aea3c1f299346947ad8ca18).
+
+## BUILD 92 (feedback Flycast B91: imagenes 213-217)
+- DERRAPE con limite de 45°: en kart_update, tras aplicar el giro,
+  clamp del angulo entre yaw y la velocidad a ±0.785 rad.
+- FUEGO del derrape/boost desde las LLANTAS TRASERAS: dos llamas
+  (una por rueda trasera, ±wheel_x a la altura del eje) en vez de
+  una sola centrada tras el auto.
+- CAMARA del vestidor (LUCHADOR) siempre centrada: el offset lateral
+  del objetivo (1.05) ahora rota con la orbita L/R (eje derecho de
+  vista), igual que en AUTOS; al orbitar el personaje ya no se
+  descentra en pantalla.
+- TOMAS DE AIRE y VENTILACIONES apoyadas con la pendiente real de
+  cada capot/cuna: campo hood_rx en ANCH (Super 0.18, Buggy 0.34,
+  Hover 0.25, Monster 0.16) y las piezas se rotan/offsetan con
+  tan(rx). Muscle: toma sobre el blower (y 1.16) y ventilaciones
+  frente al blower (z 1.66). Los estilos de capot genericos tambien
+  heredan la pendiente.
+- MENU DE MODOS: al resaltar CARRERAS (ms_row; gm_mode recien se fija
+  al confirmar) cada slot reclamado se muestra CON SU AUTO
+  configurado (color/estilo/piezas via kart_set_paint + instancia
+  por slot) con el piloto sentado; espaciamiento centrado por
+  cantidad de jugadores y MODE_CAMX[5] -2.40 -> -1.10.
+- CARAS sin parpadeo: capas de los ojos separadas (.97/.995/1.02/
+  1.08/1.14 en vez de .985/.992/1.0/1.055/1.11) y corregida la capa
+  rim del ojo derecho, que reusaba el centro .97 en vez del .995.
+- Verificado en host: suite 13/13, acap92 TODO OK, dumps k92
+  (fuego en ambas ruedas traseras del F1; tomas/ventilaciones
+  apoyadas en Sedan/Super/Buggy/Hover/Muscle/Monster; cara limpia).
+- Disco: tres-caidas-f9-BUILD92.cdi.gz md5 1dc1783d55a4e579406821b55d480b9c
+  (cdi md5 21114f85cbf11c2685fbab8e5380190a).
+
+## BUILD 93 (feedback Flycast B92: imagenes 218-221 + desarrollo del modo)
+- Fuera el texto "¡ATAJO!" flotante (el atajo en si sigue igual).
+- JALAPEÑOS VERDES: pads con forma de jalapeño en los 3 puntos del
+  boceto (s145 curva superior izquierda, s88 superior derecha, s26
+  recta de la playa). Al pasarlos: boost nivel 2 (llama verde,
+  pow 6, 1.15 s); renacen a los 8 s con pop-in. Sirven para todos.
+- CUENTA REGRESIVA: bips en 3-2-1 (A_TICK) + campana y cartel
+  "¡VAMOS!" verde al salir; el acelerador queda bloqueado hasta 0.
+- RIVALES en CARRERAS: al confirmar el modo ahora se elige rival
+  como en los demas modos. VS CPU llena la grilla de 3 (P1 + 2 CPU,
+  o 2 humanos + 1 CPU); VS OP corren los humanos reclamados
+  (P1+P2+P3) y suma 1 CPU solo si hay un solo humano.
+- CPU ALEATORIA: personaje (distinto, skin al azar), auto, color,
+  estilo y piezas al azar por slot libre. Antes de largar elige:
+  tomar atajos (si/no) y usar derrape (si/no) — la IA apunta a la
+  boca del atajo y lo recorre si eligio; si no, sigue el principal.
+- RUBBER-BAND: factor de velocidad maxima segun la brecha con el
+  titular (atras: hasta +14%; adelante: hasta -14%), suave.
+- L+ARR (salto fuerte): bocanada de humo grande (FX_SMOKE nuevo)
+  y el rival mas cercano (a <=15 u, CPU u humano) gira 2 s / 2
+  vueltas sobre su eje hasta estabilizarse (kart_start_spin con
+  duracion/giros; el trompo de derrape y el slam mantienen lo suyo).
+  La IA salta rara vez (solo con un rival a <9 u, cada ~13-31 s).
+- ESTIRADO CTR: al saltar el kart se estira (escala Y +32% en el
+  aire segun altura/vy) y al aterrizar se aplasta 0.18 s.
+- SALIDA RECTA: la grilla paso a la recta plena tras la linea
+  (s 3.0/1.2; antes salia en s~190 justo tras la kink del 187,
+  torcido). La pantalla de carga de carreras dice ACAPULCO con su
+  regla ("El circuito de la playa: arena, mar y derrapes.").
+- Verificado: suite host 13/13, acap84 TODO OK, test93 nuevo
+  (salida recta, jalapeño+respawn 8 s, IA con/sin atajo, trompo
+  de 2 s, estirado CTR) TODO OK; dumps k93 (jalapeño en s26,
+  grilla recta de 3). Compila DC OK (BUILD 93 en el binario).
+- Disco: tres-caidas-f9-BUILD93.cdi.gz md5 2e54afbbaf204d2678354b6b707061b2
+  (cdi md5 c126dfea18df46ed56da066fcd1a0f1b).
+
+## Port PC (BUILD 93) — 2026-12-29
+- `TresCaidas-PC-BUILD93.exe` (3.463.680 B, md5 `94d9c5b41a2ce88ce8a18082f578c1d5`): UN solo .exe con todo adentro (musica, agua, fuentes y codigo compilados; sin simbolos: enlazado con `-s`). Nada suelto para abrir.
+- Backend en `pc/`: rasterizador PVR por software (`pc_raster.c`, consume el mismo stream de primitivas: strips, texturas RGB565/ARGB4444, bilinear, listas OP/TR, depth segun header), plataforma Win32 con Zig cc (`pc_platform.c`: ventana 640x480 DIB, teclado + XInput en runtime, audio WinMM 22050 Hz mono via el mismo snd_stream), fuente BIOS horneada DejaVu en atlas 12x24 (`pc_bfont.c` + `pc_glyphs.h`), musica ADPCM como array C (`pc/music_pc.c`, generada de `assets/music.adpcm` porque el `.incbin` ELF no va en PE). Shims KOS/PVR en `pc/shim/`.
+- El juego compila con `-DTC_PC`: `main.c` renombra `main` a `tc_game_main` y `audio.c` habilita el stream tambien en PC. Subsistema PE parcheado a GUI (2) tras enlazar.
+- Validacion: harness Linux (mismo codigo, plataforma falsa) corrio 2600 frames sin crash; capturas PPM->PNG de lobby, vestidor (Ajolote con trajes/festejos), selector de modo y combates en arena con agua bilinear, HUD y puntajes OK.
+- Controles PC: flechas = D-Pad/stick; A=confirmar/salto, S=dash, W/D = X/Y, Enter=START, Q/E = gatillos L/R (E acelera). Gamepad Xbox (XInput) tambien.
+
+## Port PC BUILD 94 — 2026-12-29 (WASD + mouse + optimizacion)
+- `TresCaidas-PC-BUILD94.exe` (3.524.096 B, md5 `0e9ef691cf4f1636c979e8a903d8631c`), un solo .exe GUI sin simbolos.
+- **WASD** por defecto (menus y gameplay; flechas siguen como alternativo): Espacio=A, F/J=B, G/K=X, H/L=Y, Enter=START, Q/E gatillos L/R. En CARRERAS: Espacio acelera, F frena, E (o H) derrape/salto, Q (o G) accion; en PELEA: Espacio salto, F dash, G golpe. Gamepad XInput con gatillos analogicos LT/RT.
+- **Mouse en menus** (`tc_mouse_augment` en main.c, solo TC_PC): lee el estado real y las mismas coordenadas del dibujo — lobby (tarjetas: hover mueve cursor, click une/edita, bordes cambian luchador, JUGAR, iconos), vestidor (7 pestanas clicables + grillas de luchador/trajes/festejos/autos/colores/estilos/piezas, hover selecciona, click en la elegida = LISTO/toggle), modo de juego (columnas del carrusel, dots de duracion, Volver, iconos), paso rival (VS CPU/VS OP), ajustes (tarjetas + Volver + rueda/Click en la ayuda), podio (REVANCHA/MODO/LUCHADOR) y carga (click salta). Pulsos cada 6 frames; clicks con destino pendiente se completan solos (mueven y confirman). Textos de ayuda del PC bajo #ifdef TC_PC.
+- **Optimizacion** (el rasterizador era el cuello): pc_raster.c reescrito con scanline por segmentos + 54 variantes especializadas por macro (textura x blend x depth x perspectiva) generadas de `pc/tri_list.inc`; se decodifica el bit FLAT y se rellena con color constante sin divisiones; depth ALWAYS ya no toca zb; el framebuffer se dibuja directo en el DIB de la ventana (present sin memcpy). Medido en el harness: cpu de 35-46 ms a 7-11 ms (110-140 fps en este servidor lento; en una PC real va a 60 fps de sobra). Verificado con frames: lobby, vestidor (trajes), carrusel CARRERAS, rival, carrera Acapulco con minimapa y kart acelerando.
+
+## BUILD 94 (DC) + BUILD 95 (PC) — 2026-12-29: vestidor sin salir + JKL + boton PESTANA
+- **Vestidor (DC y PC)**: A confirma la eleccion SIN salir (se sigue editando traje/festejo/auto/colores/estilos/piezas sin re-entrar); salir con el boton VOLVER (B) o START. Textos DC: "A: ON/OFF  B: VOLVER" / "XY: PESTANA  B: VOLVER".
+- **DC**: `tres-caidas-f9-BUILD94.cdi.gz` (BUILD_TXT DC = "BUILD 94").
+- **PC**: `TresCaidas-PC-BUILD95.exe` (3.530.240 B, md5 `903d9e12f355b42fd36e62a65bdf7849`).
+  - Controles: **J=golpear (X), K=saltar (A), L=dash (B)**; alternativos Espacio=A, F=B, G=X, H=Y. WASD sigue moviendo. Textos de ayuda PC actualizados (lobby, HUD pelea/carreras, AJUSTES>CONTROLES).
+  - Boton "PESTANA >" al pie del panel del vestidor (click = pestana siguiente); la tarjeta del luchador y el icono play salen con VOLVER (B). Las pestanas de arriba siguen clickeables.
+  - Validado en harness: trajes por mouse, boton a AUTOS, salida por tarjeta (B) conservando el traje en lobby, carrera con K=acelerar (HUD "K: acelera L: frena E: derrape Q: empuja", BUILD 95).

@@ -54,11 +54,13 @@ static const int *fx_palette(int type, int *n) {
     static const int CONFI[5]  = { 0xffffc213, 0xffe31266, 0xff0c6f7c,
                                    0xff8b35d9, 0xff17a34f };
     static const int BOOM[3]   = { 0xfff79a14, 0xffd8202f, 0xfffff0c0 };
+    static const int SMOKE[3]  = { 0xffd9d9d9, 0xffb4b4b4, 0xff8f8f8f };
     switch (type) {
     case FX_STAR:  *n = 3; return STAR;
     case FX_PUFF:  *n = 1; return (const int[]) { 0xffffffff };
     case FX_BOOM:  *n = 3; return BOOM;
     case FX_DROP:  *n = 2; return DROP;
+    case FX_SMOKE: *n = 3; return SMOKE;
     default:       *n = 5; return CONFI;
     }
 }
@@ -71,11 +73,18 @@ void fx_burst(float x, float y, float z, int type, int n, int seed) {
         rnd(seed, k, &a, &b, &c);
         float ang = a * 2.0f * (float)M_PI;
         float sp = 1.5f + 4.5f * b;
-        float up = (type == FX_PUFF) ? 0.6f * c : 2.2f * c + 0.8f;
-        emit(x, y, z,
-             cosf(ang) * sp, up, sinf(ang) * sp,
-             0.55f + 0.45f * c, 0.09f + 0.10f * b,
-             pal[(int)(a * paln) % paln], (type == FX_STAR || type == FX_PUFF));
+        float up = (type == FX_PUFF) ? 0.6f * c
+                 : (type == FX_SMOKE) ? 0.7f + 1.1f * c : 2.2f * c + 0.8f;
+        if (type == FX_SMOKE)     /* humo grande y lento (BUILD 93) */
+            emit(x, y, z,
+                 cosf(ang) * sp * 0.7f, up, sinf(ang) * sp * 0.7f,
+                 0.85f + 0.85f * c, 0.65f + 0.55f * b,
+                 pal[(int)(a * paln) % paln], 0);
+        else
+            emit(x, y, z,
+                 cosf(ang) * sp, up, sinf(ang) * sp,
+                 0.55f + 0.45f * c, 0.09f + 0.10f * b,
+                 pal[(int)(a * paln) % paln], (type == FX_STAR || type == FX_PUFF));
     }
 }
 
