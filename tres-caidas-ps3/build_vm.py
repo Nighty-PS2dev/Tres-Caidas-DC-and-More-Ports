@@ -47,7 +47,7 @@ def write_image(path):
 
         for folder in ("dev", "sys", "proc", "tmp", "game/build"):
             put(folder, b"", 0o40755)
-        for pattern in ("Makefile", "src/*.cpp", "src/*.h", "src/*.hpp", "assets/*"):
+        for pattern in ("Makefile", "src/*.cpp", "src/*.h", "src/*.hpp", "assets/*.ttf","assets/*.adpcm","assets/*po"):
             for file in ROOT.glob(pattern):
                 if file.is_file():
                     put("game/" + file.relative_to(ROOT).as_posix(), file.read_bytes())
@@ -84,6 +84,8 @@ def package():
     def run(tool, *args):
         subprocess.run([SDK / (tool + ".exe"), *args], cwd=ROOT, check=True)
 
+    for name in ("lobby.argb","roster.bin","stars.argb","patterns.argb","dress.bin"):
+        shutil.copyfile(ROOT / "assets" / name, BUILD / "pkg/USRDIR" / name)
     app = "TCPS30001"
     target = "build/tres-caidas-ps3.pkg"
     shutil.copyfile(ROOT / "assets/ICON0.PNG", BUILD / "pkg/ICON0.PNG")

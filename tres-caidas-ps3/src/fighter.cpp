@@ -1,23 +1,3 @@
-/*
- * Luchador procedural — port de Pl/Ll/Lu/kE del original (Fase 3).
- *
- * Rig y pivotes REALES (Mt/Ud/BE/kE del bundle):
- *   hip (.6) -> torso (.62) -> head (1.08; centro de la bola = xt 1.42)
- *   armL/R (+-.44, 1.02) -> foreL/R (+-.545, .77)
- *   legL/R (+-.18, .5)  |  tail (0,.5,-.25)  |  cara: ojos/pupilas/brow/
- *   jaw/ears colgados de head. TODA la geometria se coloca en espacio
- *   absoluto del personaje (como en el bundle, donde las primitivas usan
- *   coords absolutas con tag de hueso) y part_abs() la convierte a
- *   local del nodo: BIND[node] - abs.
- *
- * update()/apply()/face() portados verbatim: set(k) usa slots = huesos
- * Mt (0 hip, 1 torso, 2 head, 3 armL, 4 armR, 5 legL, 6 legR, 7 cape,
- * 17/18 foreL/R = 0 en gameplay). Euler Rx*Ry*Rz = three.js XYZ.
- *
- * Paletas: las base _t (ff4b97...) son remapeadas por el shader GE del
- * original (uFr -> uTo); usamos los colores remapeados como aprox del
- * look final en pantalla.
- */
 #include "fighter.h"
 #include "mesh.h"
 #include <stdlib.h>
@@ -62,382 +42,78 @@ const uint32_t SKIN_C[9][3] = {
     { 0xe3177d, 0xffe98a, 0x0a8f97 },                   /* alebrije */
     { 0xffc21f, 0xfff7cf, 0xa35c06 },                   /* oro macizo */
 };
-const uint8_t SKIN_FULL[9] = { 1, 1, 1, 0, 1, 1, 0, 1, 1 };
+const uint8_t SKIN_FULL[9] = { 1, 1, 1, 0, 1, 1, 1, 1, 1 };
 
 /* --- FESTEJOS (port de Or, lista de festejos 24954-24995) --- */
 const char *FEST_NAMES[6] = {
     "BRAZOS ARRIBA", "CUMBIA", "FORZUDO", "TROMPO", "LAGARTIJAS", "MAROMA"
 };
 
-typedef struct {
-    uint32_t main, soft, deep, skin;
-    float eye_x, eye_y;          /* ay.eye (angulos de ojos) */
-    float ear_x, ear_y, ear_z;   /* ay.ear                   */
-    float jaw_p;                 /* ay.jaw (pitch de boca)   */
-} Pal;
+#include "bind.h"
 
-static const Pal PALS[6] = {
-    { 0xf59fc0, 0xfde7f3, 0xcd6091, 0xffe8d6,  .50f, .14f,  .42f,  .06f, -.05f, -.50f },
-    { 0xfff3d6, 0xbde3d9, 0x1e8fa0, 0xeee3c8,  .42f, .20f,  .36f,  .30f, -.05f, -.50f },
-    { 0xefe6d8, 0xf8f4ec, 0x3a3546, 0xe8d9be,  .40f, .10f,  .30f,  .34f, -.02f,  0.0f },
-    { 0xf7f1e6, 0xc7cfdd, 0x39394a, 0x2b2320,  .40f, .11f,  .44f,  .26f,  .02f, -.54f },
-    { 0x1b1f26, 0x3c4552, 0xe8c15c, 0xffe3c2,  .42f, .14f,  .32f,  .30f, -.03f,  0.0f },
-    { 0x4a4e69, 0xc3cadb, 0x28282e, 0xf3d9c0,  .44f, .16f,  .34f,  .28f, -.03f,  0.0f },
-};
-
-static Fighter *B;
-static float BIND[F_NODE_COUNT][3];
-
-static V3 v(float x, float y, float z) { return v3(x, y, z); }
-static const V3 ZR = { 0, 0, 0 }, UN = { 1, 1, 1 };
-
-/* posicion de superficie de cabeza: lr(lon, lat, t) del original
-   (Od = .52; escalas 1.04 / .96 / .98 de la bola) */
-static void lr(float lon, float lat, float t, float out[3]) {
-    float cl = cosf(lat);
-    out[0] = sinf(lon) * cl * 0.541f * t;
-    out[1] = 1.42f + sinf(lat) * 0.499f * t;
-    out[2] = cosf(lon) * cl * 0.510f * t;
-}
-
-static void part(Mesh *m, int node, V3 pos, V3 rot, V3 scl) {
-    if (B->nparts >= F_PART_COUNT || B->npool >= F_MESH_COUNT) {
-        mesh_free(m);
-        return;
+const int boneNode[19] = {1,2,3,12,13,16,17,19,4,5,6,7,8,9,10,11,18,14,15};
+void fighter_free(Fighter *) {} // Shared GPU buffers live for the whole session.
+void fighter_build_ext(Fighter *f, int idx, int skin) {
+    memset(f,0,sizeof(*f));
+    f->idx=idx;
+    f->skin=skin;
+    f->sq=f->eyeCur=1;
+    f->blinkT=1+(rand()%200)*.01f;
+    f->hipCur=f->previous.y=.6f;
+    static const int parent[19]={-1,0,1,1,1,0,0,1,2,2,8,9,2,2,2,2,0,3,4};
+    rig_init(f->nodes,-1,v3(0,0,0));
+    for(int j=0;j<19;j++){
+        int pa=parent[j];
+        V3 pos=bindPose[idx][j];
+        if(pa>=0) pos=v3_sub(pos,bindPose[idx][pa]);
+        rig_init(&f->nodes[boneNode[j]],pa<0?0:boneNode[pa],pos);
     }
-    B->pool[B->npool++] = m;
-    Part *p = &B->parts[B->nparts++];
-    p->mesh = m;
-    p->node = node;
-    p->tint = 0xffffff;
-    mat4_compose(&p->local, pos, rot, scl);
+    rig_update(f->nodes,F_NODE_COUNT);
 }
 
-/* parte en coordenadas ABSOLUTAS del personaje, colgada de node */
-static void part_abs(Mesh *m, int node, float ax, float ay, float az, V3 rot, V3 scl) {
-    part(m, node, v(ax - BIND[node][0], ay - BIND[node][1], az - BIND[node][2]), rot, scl);
-}
-
-/* esfera (we): LOD por tamano */
-static void sph_a(float rad, float ax, float ay, float az, uint32_t rgb, int node,
-                  V3 rot, V3 scl) {
-    Mesh *m = mesh_new();
-    if (rad >= .28f) mesh_uv_sphere(m, rad, 6, 5, rgb);
-    else if (rad >= .09f) mesh_uv_sphere(m, rad, 6, 3, rgb);
-    else mesh_uv_sphere(m, rad, 5, 3, rgb);
-    part_abs(m, node, ax, ay, az, rot, scl);
-}
-static void sphp(float rad, float ax, float ay, float az, uint32_t rgb, int node) {
-    sph_a(rad, ax, ay, az, rgb, node, ZR, UN);
-}
-/* tubo entre 2 puntos absolutos (Hi) */
-static void tub_a(float x0, float y0, float z0, float x1, float y1, float z1,
-                  float r0, float r1, uint32_t rgb, int node) {
-    float p0[3] = { x0 - BIND[node][0], y0 - BIND[node][1], z0 - BIND[node][2] };
-    float p1[3] = { x1 - BIND[node][0], y1 - BIND[node][1], z1 - BIND[node][2] };
-    Mesh *m = mesh_new();
-    mesh_seg_tube(m, p0, p1, r0, r1, 4, rgb);
-    part(m, node, ZR, ZR, UN);
-}
-/* lathe anclado en (ax,ay,az) (so) */
-static void lat_a(const float pts[][2], int np, int seg, float ax, float ay, float az,
-                  uint32_t rgb, int node, V3 scl) {
-    Mesh *m = mesh_new();
-    mesh_lathe(m, pts, np, seg, rgb);
-    part_abs(m, node, ax, ay, az, ZR, scl);
-}
-
-/* ------------------------------------------------------------ cuerpo
-   port de Pl(n, e, e.main, e.deep): t = main (pantalon), i = deep
-   (botas), s = skin (torso/brazos). Coords absolutas verbatim. */
-static void build_body(int k, const Pal *P) {
-    uint32_t mainc = P->main, soft = P->soft, deep = P->deep, skin = P->skin;
-
-    /* pelvis (lathe, hueso hip) */
-    static const float GUT[][2] = {
-        { 0, -.30f }, { .19f, -.295f }, { .27f, -.27f },
-        { .325f, -.20f }, { .345f, -.09f }, { .34f, 0 }
-    };
-    lat_a(GUT, 6, 8, 0, .62f, 0, mainc, N_HIP, v(1, 1, .86f));
-
-    /* torso (lathe, hueso torso) */
-    static const float TORSO[][2] = {
-        { .32f, 0 }, { .335f, .08f }, { .385f, .18f }, { .445f, .29f },
-        { .44f, .37f }, { .385f, .45f }, { .275f, .505f }, { .14f, .532f },
-        { 0, .54f }
-    };
-    lat_a(TORSO, 9, 10, 0, .6f, 0, skin, N_TORSO, v(1, 1, .82f));
-
-    /* ombligo: disco + emblema + bolita (abs y=.61) */
-    sph_a(.095f, 0, .61f, .31f, soft, N_TORSO, v(1.5708f, 0, 0), v(1.25f, 1, .42f));
-    sphp(.045f, 0, .61f, .335f, mainc, N_TORSO);
-
-    for (int r = -1; r <= 1; r += 2) {
-        int arm = r < 0 ? N_ARML : N_ARMR;
-        int fore = r < 0 ? N_FORL : N_FORR;
-        int leg = r < 0 ? N_LEGL : N_LEGR;
-
-        /* pectoral (k != CATRINA) */
-        if (k != 3)
-            sph_a(.17f, r * .16f, .915f, .295f, skin, N_TORSO,
-                  v(0, r * .3f, r * .1f), v(1.12f, .68f, .4f));
-
-        /* brazo: hombro, tubo, codo, antebrazo, puño, guante */
-        sphp(.175f, r * .455f, .995f, 0, skin, arm);
-        tub_a(r * .46f, .99f, 0, r * .548f, .755f, .02f, .145f, .105f, skin, arm);
-        sph_a(.122f, r * .522f, .875f, .035f, skin, arm, ZR, v(1, 1.2f, 1));
-        tub_a(r * .548f, .755f, .02f, r * .582f, .62f, .038f, .108f, .138f, skin, fore);
-        sph_a(.146f, r * .584f, .632f, .037f, soft, fore, v(0, 0, r * .2f), v(1, 1.04f, .68f));
-        sph_a(.175f, r * .6f, .5f, .055f, mainc, fore, ZR, v(.97f, .92f, 1.04f));
-
-        /* pierna: muslo (pantalon), rodilla, media, bota (deep), zapato */
-        tub_a(r * .175f, .52f, 0, r * .18f, .44f, .008f, .168f, .138f, mainc, leg);
-        sphp(.138f, r * .18f, .34f, .005f, mainc, leg);
-        sph_a(.105f, r * .18f, .355f, .11f, soft, leg, ZR, v(1, 1.1f, .5f));
-        static const float BOOT[][2] = { { .13f, 0 }, { .142f, .06f }, { .168f, .17f }, { .176f, .23f } };
-        lat_a(BOOT, 4, 6, r * .18f, .08f, 0, deep, leg, UN);
-        sph_a(.18f, r * .185f, .11f, .07f, deep, leg, ZR, v(.95f, .66f, 1.4f));
-
-        /* extras de brazo por luchador (Pl, verbatim) */
-        if (k == 0)
-            for (int j = 0; j < 2; j++)
-                sph_a(.05f, r * (.56f + j * .04f), 1.08f - j * .1f, -.03f, deep, arm,
-                      v(0, 0, -r * (.7f + j * .35f)), v(1, 3.2f, 1));
-        if (k == 1)
-            for (int j = 0; j < 5; j++)
-                sph_a(.02f, r * (.5f + (j % 3) * .07f), 1.15f - j * .055f,
-                      (j % 2 - .5f) * .14f, 0xfff3c4, arm,
-                      v((j % 2 - .5f) * .9f, 0, -r * (.4f + j * .25f)), v(1, 3, 1));
-        if (k == 2)
-            for (int j = 0; j < 3; j++)
-                sph_a(.1f, r * (.55f + j * .045f), 1.07f - j * .095f, 0,
-                      (j % 2) ? soft : mainc, arm, v(0, 0, r * .55f), v(.55f, 1.25f, 1));
-        if (k == 4)
-            for (int j = 0; j < 3; j++) {
-                static const float PT[3][3] = { { .6f, 1.05f, .06f }, { .57f, .92f, .11f }, { .5f, 1.14f, .08f } };
-                sphp(.042f, r * PT[j][0], PT[j][1], PT[j][2], deep, arm);
-            }
-    }
-
-    /* CATRINA: cinturon de 12 esferas (abs y=.53) */
-    if (k == 3)
-        for (int j = 0; j < 8; j++) {
-            float u = j / 8.0f * 6.2832f;
-            sph_a(.095f, sinf(u) * .345f, .53f, cosf(u) * .3f,
-                  (j % 2) ? soft : deep, N_HIP, v(0, u, 0), v(.9f, .8f, .65f));
-        }
-    /* TLACUACHE: flecos al frente del pecho */
-    if (k == 5)
-        for (int j = -3; j <= 3; j++)
-            sph_a(.055f, j * .065f, 1.055f - (j < 0 ? -j : j) * .012f,
-                  .27f - j * j * .008f, soft, N_TORSO,
-                  v(3.49f, 0, j * .12f), v(1, 3, 1));
-}
-
-/* ------------------------------------------------------------ cabeza
-   bola-mascara (Ll) + ojos (Lu) + boca/jaw + extras por luchador */
-static void build_head(int k, const Pal *P) {
-    uint32_t mainc = P->main, soft = P->soft, deep = P->deep, skin = P->skin;
-    uint32_t gt = 0x2a2a33, white = 0xfffaf0;
-    float e0[3], e1[3];
-
-    /* bola: we(Od, 44, 32) s(1.04,.96,.98) en (0,1.42,0) */
-    sph_a(.52f, 0, 1.42f, 0, mainc, N_HEAD, ZR, v(1.04f, .96f, .98f));
-
-    /* ojos (Lu): base soft + rim gt en head; blanco en eye; pupila + brillo en pup */
-    float ex = P->eye_x, ey = P->eye_y;
-    lr(-ex, ey, .985f, e0); lr(-ex, ey, .992f, e1);
-    sph_a(.172f, e0[0], e0[1], e0[2], soft, N_HEAD, ZR, v(1, 1.23f, .29f));
-    sph_a(.147f, e1[0], e1[1], e1[2], gt, N_HEAD, ZR, v(1, 1.22f, .35f));
-    lr(ex, ey, .985f, e0); lr(ex, ey, .992f, e1);
-    sph_a(.172f, e0[0], e0[1], e0[2], soft, N_HEAD, ZR, v(1, 1.23f, .29f));
-    sph_a(.147f, e0[0], e0[1], e0[2], gt, N_HEAD, ZR, v(1, 1.22f, .35f));
-    (void)e1;
-    lr(-ex, ey, 1, e0);
-    sph_a(.13f, e0[0], e0[1], e0[2], white, N_EYEL, ZR, v(1, 1.23f, .46f));
-    lr(ex, ey, 1, e0);
-    sph_a(.13f, e0[0], e0[1], e0[2], white, N_EYER, ZR, v(1, 1.23f, .46f));
-    lr(-(ex - .05f), ey - .02f, 1.055f, e0);
-    sph_a(.0585f, e0[0], e0[1], e0[2], gt, N_PUPL, ZR, v(1, 1.15f, .85f));
-    lr(-(ex - .05f) + .05f, ey + .07f, 1.11f, e0);
-    sphp(.02f, e0[0], e0[1], e0[2], white, N_PUPL);
-    lr(ex - .05f, ey - .02f, 1.055f, e0);
-    sph_a(.0585f, e0[0], e0[1], e0[2], gt, N_PUPR, ZR, v(1, 1.15f, .85f));
-    lr(ex - .05f + .05f, ey + .07f, 1.11f, e0);
-    sphp(.02f, e0[0], e0[1], e0[2], white, N_PUPR);
-
-    switch (k) {
-    case 0: {
-        /* AJOLOTE: boca + lengua + agallas con frills */
-        lr(0, -.38f, .95f, e0);
-        sph_a(.36f, e0[0], e0[1], e0[2], soft, N_HEAD, ZR, v(1, .55f, .19f));
-        sphp(.07f, 0, 1.20f, .42f, 0x7d1030, N_JAW);
-        sphp(.05f, 0, 1.16f, .46f, 0xff7fa8, N_JAW);
-        for (int r = -1; r <= 1; r += 2) {
-            int ear = r < 0 ? N_EARL : N_EARR;
-            for (int j = 0; j < 3; j++) {
-                float s = .62f - j * .52f;
-                float a = 1.42f + sinf(s) * .4f;
-                float l = .52f - (j < .6f ? (.6f - j) : (j - .6f)) * .06f;
-                float mx = r * (P->ear_x + .12f);
-                float my = 1.42f + P->ear_y;
-                float mz = P->ear_z;
-                float tx = r * (P->ear_x + .12f + cosf(s) * l * .5f);
-                float ty = a;
-                float tz = P->ear_z - .05f;
-                tub_a(mx, my, mz, tx, ty, tz, .085f, .03f, mainc, ear);
-                sph_a(.035f, tx, ty, tz, 0xff86b8, ear, ZR, v(1, 2.2f, 1));
-            }
-        }
-        break;
-    }
-    case 1: {
-        /* NOPALÓN: cresta + pico + papada */
-        sph_a(.08f, 0, 1.66f, .10f, deep, N_HEAD, ZR, v(1, 1.15f, 1));
-        sph_a(.08f, 0, 1.72f, 0, deep, N_HEAD, ZR, v(1, 1.15f, 1));
-        sph_a(.08f, 0, 1.66f, -.10f, deep, N_HEAD, ZR, v(1, 1.15f, 1));
-        tub_a(0, 1.40f, .30f, 0, 1.32f, .50f, .09f, .012f, 0x3d3b47, N_HEAD);
-        tub_a(0, 1.28f, .34f, 0, 1.22f, .46f, .06f, .01f, 0x3d3b47, N_HEAD);
-        sphp(.06f, 0, 1.16f, .30f, deep, N_HEAD);
-        break;
-    }
-    case 2: {
-        /* TECOLOTE: hocico en jaw + cuernos en abanico */
-        sph_a(.16f, 0, 1.22f, .30f, deep, N_JAW, ZR, v(1, .75f, 1.25f));
-        for (int r = -1; r <= 1; r += 2)
-            for (int j = 0; j < 3; j++)
-                sph_a(.1f - j * .025f, r * (.2f + j * .1f), 1.76f + j * .07f,
-                      -.06f - j * .06f, 0x22c1a8, N_HEAD, ZR, v(1, 1.6f, 1));
-        break;
-    }
-    case 3: {
-        /* CATRINA: hocico rosa en jaw + fosas + cuernos crema */
-        sph_a(.17f, 0, 1.24f, .34f, 0xc94c4c, N_JAW, ZR, v(1, .8f, 1.2f));
-        sphp(.035f, -.06f, 1.28f, .50f, deep, N_JAW);
-        sphp(.035f, .06f, 1.28f, .50f, deep, N_JAW);
-        sph_a(.07f, -.2f, 1.84f, -.05f, soft, N_HEAD, ZR, v(1, 1.5f, 1));
-        sph_a(.07f, .2f, 1.84f, -.05f, soft, N_HEAD, ZR, v(1, 1.5f, 1));
-        break;
-    }
-    case 4: {
-        /* JAGUAR: pico + capucha de bolitas */
-        tub_a(0, 1.38f, .30f, 0, 1.26f, .52f, .11f, .02f, deep, N_HEAD);
-        tub_a(0, 1.26f, .52f, 0, 1.22f, .46f, .03f, .005f, deep, N_HEAD);
-        for (int j = 0; j < 7; j++) {
-            float a = j / 7.0f * 6.2832f;
-            sphp(.075f, sinf(a) * .32f, 1.66f + cosf(a) * .10f, cosf(a) * .32f * .87f,
-                 skin, N_HEAD);
-        }
-        break;
-    }
-    default: {
-        /* TLACUACHE: cuernos espiral + cola (hueso tail) */
-        for (int r = -1; r <= 1; r += 2)
-            for (int j = 0; j < 3; j++)
-                sph_a(.12f - j * .03f, r * (.3f + j * .06f), 1.72f - j * .02f,
-                      -.1f - j * .08f, 0xf4a259, N_HEAD, ZR, v(1, 1.4f, 1));
-        for (int j = 0; j < 3; j++)
-            sph_a(.08f - j * .015f, 0, .52f - j * .10f, -.34f - j * .05f,
-                  deep, N_TAIL, ZR, UN);
-        break;
-    }
-    }
-}
-
-void fighter_free(Fighter *f) {
-    for (int i = 0; i < f->npool; i++)
-        mesh_free(f->pool[i]);
-    f->npool = 0;
-    f->nparts = 0;
-}
-
-static void fighter_build_pal(Fighter *f, int idx, const Pal *P) {
-    Mesh *old[F_MESH_COUNT];
-    int nold = f->npool;
-    if (nold < 0 || nold > F_MESH_COUNT) nold = 0;
-    memcpy(old, f->pool, sizeof(Mesh *) * nold);
-    memset(f, 0, sizeof(Fighter));
-    for (int i = 0; i < nold; i++)
-        mesh_free(old[i]);
-
-    f->idx = idx;
-    f->sq = 1.0f;
-    f->hipCur = 0.6f;
-    f->eyeCur = 1.0f;
-    f->blinkT = 1.0f + (rand() % 200) / 100.0f;
-
-    B = f;
-
-    /* BIND = BE del original (pivotes reales) */
-    static const float BE0[F_NODE_COUNT][3] = {
-        { 0, 0, 0 },         /* root extra (squash/pos) */
-        { 0, .6f, 0 },       /* hip   (BE0) */
-        { 0, .62f, 0 },      /* torso (BE1) */
-        { 0, 1.08f, 0 },     /* head  (BE2) — pivote cuello */
-        { 0, 0, 0 }, { 0, 0, 0 },          /* ojos (kE) */
-        { 0, 1.42f, 0 }, { 0, 1.42f, 0 },  /* pupilas (kE [0,xt,0]) */
-        { 0, 1.42f, 0 },                   /* brow (kE) */
-        { 0, 0, 0 },                       /* jaw (kE) */
-        { 0, 0, 0 }, { 0, 0, 0 },          /* ears (kE) */
-        { -.44f, 1.02f, 0 }, { .44f, 1.02f, 0 },
-        { -.545f, .77f, .02f }, { .545f, .77f, .02f },
-        { -.18f, .5f, 0 }, { .18f, .5f, 0 },
-        { 0, .5f, -.25f },   /* tail (kE) */
-    };
-    static const int PAR[F_NODE_COUNT] = {
-        -1, 0, 1, 2, 3, 3, 4, 5, 3, 3, 3, 3, 2, 2, 12, 13, 1, 1, 1
-    };
-    memcpy(BIND, BE0, sizeof(BE0));
-
-    float e[3];
-    lr(-P->eye_x, P->eye_y, 1, e);
-    BIND[N_EYEL][0] = e[0]; BIND[N_EYEL][1] = e[1]; BIND[N_EYEL][2] = e[2];
-    lr(P->eye_x, P->eye_y, 1, e);
-    BIND[N_EYER][0] = e[0]; BIND[N_EYER][1] = e[1]; BIND[N_EYER][2] = e[2];
-    if (idx == 2)      { BIND[N_JAW][1] = 1.30f; BIND[N_JAW][2] = .50f; }
-    else if (idx == 4) { BIND[N_JAW][1] = 1.18f; BIND[N_JAW][2] = .42f; }
-    else if (idx == 5) { BIND[N_JAW][1] = 1.16f; BIND[N_JAW][2] = .48f; }
-    else {
-        lr(0, P->jaw_p, 1, e);
-        BIND[N_JAW][1] = e[1]; BIND[N_JAW][2] = e[2];
-    }
-    BIND[N_EARL][0] = -P->ear_x; BIND[N_EARL][1] = 1.42f + P->ear_y; BIND[N_EARL][2] = P->ear_z;
-    BIND[N_EARR][0] =  P->ear_x; BIND[N_EARR][1] = 1.42f + P->ear_y; BIND[N_EARR][2] = P->ear_z;
-
-    for (int i = 0; i < F_NODE_COUNT; i++) {
-        int pa = PAR[i];
-        if (pa < 0) rig_init(&f->nodes[i], -1, v(BIND[i][0], BIND[i][1], BIND[i][2]));
-        else rig_init(&f->nodes[i], pa,
-                      v(BIND[i][0] - BIND[pa][0], BIND[i][1] - BIND[pa][1],
-                        BIND[i][2] - BIND[pa][2]));
-    }
-
-    build_body(idx, P);
-    build_head(idx, P);
-
-    rig_update(f->nodes, F_NODE_COUNT);
-    B = 0;
-}
-
-void fighter_poke(Fighter *f, float e) {
-    f->sqv += e;
-}
-
-/* ------------------------------------------------------------------
- * fighter_animate(): port verbatim de update(e,t,i,s,r,a) del bundle
- * (lineas 26090+). set(k) con k = hueso Mt; HE = [0..7,17,18].
- * ------------------------------------------------------------------ */void fighter_build_ext(Fighter *f, int idx, int skin) {
-    Pal P = PALS[idx];
-    if (skin > 0 && skin < 9) {
-        P.main = SKIN_C[skin][0];
-        P.soft = SKIN_FULL[skin] ? SKIN_C[skin][1] : P.soft;
-        P.deep = SKIN_C[skin][2];
-    }
-    fighter_build_pal(f, idx, &P);
-}
+void fighter_poke(Fighter *f,float e){ f->sqv+=e; }
 
 void fighter_build(Fighter *f, int idx) {
     fighter_build_ext(f, idx, 0);
+}
+
+// gm.face: shared facial animation and inertial response of ears and gills.
+static void face(Fighter *f,float dt,float eyeT,float brow,float jaw){
+    Node *N=f->nodes;
+    f->blinkT -= dt;
+    if (f->blinkT < 0) {
+        f->blinkV = 1;
+        float rn = rand() / (float)RAND_MAX;
+        f->blinkT = (rn < 0.2f) ? 0.22f : 1.6f + rn * 3.4f;
+    }
+    f->blinkV -= dt * 7.5f;
+    if (f->blinkV < 0) f->blinkV = 0;
+    float bl = 1.0f - sinf(clampf(f->blinkV, 0, 1) * (float)M_PI);
+    f->eyeCur += (eyeT - f->eyeCur) * (1.0f - expf(-26.0f * dt));
+    float ey = f->eyeCur * bl;
+    if (ey < 0.07f) ey = 0.07f;
+    N[N_EYEL].scl.y = ey;
+    N[N_EYER].scl.y = ey;
+
+    f->jawCur += (jaw - f->jawCur) * (1.0f - expf(-26.0f * dt));
+    float c=fmaxf(.001f,f->jawCur);
+    N[N_JAW].scl=f->idx==4?v3(1+.15f*c,1+1.7f*c,1+.25f*c):v3(.6f+.4f*c,c,fmaxf(.05f,c));
+    f->browCur+=(brow-f->browCur)*(1-expf(-26*dt));
+    N[N_BROW].rot.x=-f->browCur*.16f;
+    float a=clampf(dt,.0001f,.033f);
+    V3 pose=v3(f->cur[6]+f->cur[3]+f->cur[0],N[N_HIP].pos.y+N[N_ROOT].pos.y,
+               f->cur[8]+f->cur[5]+f->cur[2]);
+    V3 delta=v3_scale(v3_sub(pose,f->previous),1/a);
+    f->previous=pose;
+    auto spring=[a](float &pos,float &vel,float input){
+        vel+=(-190*pos-9*vel-input)*a;
+        pos=clampf(pos+vel*a,-.6f,.6f);
+    };
+    spring(f->ear.z,f->velocity.z,clampf(delta.z,-9,9)*16);
+    spring(f->ear.x,f->velocity.x,clampf(delta.y,-9,9)*22);
+    float pitch=-clampf(delta.x,-9,9)*.02f;
+    N[N_EARL].rot=v3(pitch,0,f->ear.z-f->ear.x);
+    N[N_EARR].rot=v3(pitch,0,f->ear.z+f->ear.x);
 }
 
 void fighter_animate(Fighter *f, Sim *s, float dt) {
@@ -564,7 +240,7 @@ void fighter_animate(Fighter *f, Sim *s, float dt) {
     N[N_ARMR].rot  = v3(f->cur[12], f->cur[13], f->cur[14]);
     N[N_LEGL].rot  = v3(f->cur[15], f->cur[16], f->cur[17]);
     N[N_LEGR].rot  = v3(f->cur[18], f->cur[19], f->cur[20]);
-    /* slot 7 = cape: sin malla, se ignora */
+    N[N_CAPE].rot = v3(f->cur[21],f->cur[22],f->cur[23]);
     N[N_FORL].rot  = v3(f->cur[24], f->cur[25], f->cur[26]);
     N[N_FORR].rot  = v3(f->cur[27], f->cur[28], f->cur[29]);
 
@@ -582,29 +258,7 @@ void fighter_animate(Fighter *f, Sim *s, float dt) {
     N[N_ROOT].scl = v3(sxz*s->scale, sy*s->scale, sxz*s->scale);
 
     /* face(a): parpadeo + expresion */
-    f->blinkT -= dt;
-    if (f->blinkT < 0) {
-        f->blinkV = 1;
-        float rn = rand() / (float)RAND_MAX;
-        f->blinkT = (rn < 0.2f) ? 0.22f : 1.6f + rn * 3.4f;
-    }
-    f->blinkV -= dt * 7.5f;
-    if (f->blinkV < 0) f->blinkV = 0;
-    float bl = 1.0f - sinf(clampf(f->blinkV, 0, 1) * (float)M_PI);
-    f->eyeCur += (eyeT - f->eyeCur) * (1.0f - expf(-26.0f * dt));
-    float ey = f->eyeCur * bl;
-    if (ey < 0.07f) ey = 0.07f;
-    N[N_EYEL].scl.y = ey;
-    N[N_EYER].scl.y = ey;
-
-    f->jawCur += (jaw - f->jawCur) * (1.0f - expf(-26.0f * dt));
-    N[N_JAW].scl.y = 1.0f + f->jawCur * 0.5f;
-    N[N_BROW].rot.x = -brow * 0.16f;
-
-    /* orejas: vaiven (spring aproximado de face()) */
-    float gs = sinf(f->t * 3.1f) * 0.10f;
-    N[N_EARL].rot.x = gs;
-    N[N_EARR].rot.x = -gs;
+    face(f,dt,eyeT,brow,jaw);
 
     /* invulnerable: parpadeo del cuerpo entero */
     if (s->inv > 0) {
@@ -719,6 +373,7 @@ void fighter_menu(Fighter *f, float dt, int celebrate, float camYaw) {
     N[N_ARMR].rot  = v3(f->cur[12], f->cur[13], f->cur[14]);
     N[N_LEGL].rot  = v3(f->cur[15], f->cur[16], f->cur[17]);
     N[N_LEGR].rot  = v3(f->cur[18], f->cur[19], f->cur[20]);
+    N[N_CAPE].rot = v3(f->cur[21],f->cur[22],f->cur[23]);
     N[N_FORL].rot  = v3(f->cur[24], f->cur[25], f->cur[26]);
     N[N_FORR].rot  = v3(f->cur[27], f->cur[28], f->cur[29]);
 
@@ -733,28 +388,8 @@ void fighter_menu(Fighter *f, float dt, int celebrate, float camYaw) {
     float sxz = 1.0f / sqrtf(sy);
     N[N_ROOT].scl = v3(sxz, sy, sxz);
 
-    /* face: en menu ojos abiertos, ceja/boca neutrales */
-    float eyeT = 1.0f, brow = 0.0f, jaw = 0.0f;
-    f->blinkT -= dt;
-    if (f->blinkT < 0) {
-        f->blinkV = 1;
-        float rn = rand() / (float)RAND_MAX;
-        f->blinkT = (rn < 0.2f) ? 0.22f : 1.6f + rn * 3.4f;
-    }
-    f->blinkV -= dt * 7.5f;
-    if (f->blinkV < 0) f->blinkV = 0;
-    float bl = 1.0f - sinf(clampf(f->blinkV, 0, 1) * (float)M_PI);
-    f->eyeCur += (eyeT - f->eyeCur) * (1.0f - expf(-26.0f * dt));
-    float ey = f->eyeCur * bl;
-    if (ey < 0.07f) ey = 0.07f;
-    N[N_EYEL].scl.y = ey;
-    N[N_EYER].scl.y = ey;
-    f->jawCur += (jaw - f->jawCur) * (1.0f - expf(-26.0f * dt));
-    N[N_JAW].scl.y = 1.0f + f->jawCur * 0.5f;
-    N[N_BROW].rot.x = -brow * 0.16f;
-    float gs = sinf(f->t * 3.1f) * 0.10f;
-    N[N_EARL].rot.x = gs;
-    N[N_EARR].rot.x = -gs;
+    float eyeT=1, brow=celebrate?1:0, jaw=celebrate?.75f:0;
+    face(f,dt,eyeT,brow,jaw);
 
     rig_update(f->nodes, F_NODE_COUNT);
 }
@@ -879,6 +514,7 @@ void fighter_party(Fighter *f, float dt, int fest, float camYaw) {
     N[N_ARMR].rot  = v3(f->cur[12], f->cur[13], f->cur[14]);
     N[N_LEGL].rot  = v3(f->cur[15], f->cur[16], f->cur[17]);
     N[N_LEGR].rot  = v3(f->cur[18], f->cur[19], f->cur[20]);
+    N[N_CAPE].rot = v3(f->cur[21],f->cur[22],f->cur[23]);
     N[N_FORL].rot  = v3(f->cur[24], f->cur[25], f->cur[26]);
     N[N_FORR].rot  = v3(f->cur[27], f->cur[28], f->cur[29]);
 
@@ -895,26 +531,7 @@ void fighter_party(Fighter *f, float dt, int fest, float camYaw) {
 
     /* face win: ojos abiertos, ceja 1, boca .75 */
     float eyeT = 1.0f, brow = 1.0f, jaw = 0.75f;
-    f->blinkT -= dt;
-    if (f->blinkT < 0) {
-        f->blinkV = 1;
-        float rn = rand() / (float)RAND_MAX;
-        f->blinkT = (rn < 0.2f) ? 0.22f : 1.6f + rn * 3.4f;
-    }
-    f->blinkV -= dt * 7.5f;
-    if (f->blinkV < 0) f->blinkV = 0;
-    float bl = 1.0f - sinf(clampf(f->blinkV, 0, 1) * (float)M_PI);
-    f->eyeCur += (eyeT - f->eyeCur) * (1.0f - expf(-26.0f * dt));
-    float ey = f->eyeCur * bl;
-    if (ey < 0.07f) ey = 0.07f;
-    N[N_EYEL].scl.y = ey;
-    N[N_EYER].scl.y = ey;
-    f->jawCur += (jaw - f->jawCur) * (1.0f - expf(-26.0f * dt));
-    N[N_JAW].scl.y = 1.0f + f->jawCur * 0.5f;
-    N[N_BROW].rot.x = -brow * 0.16f;
-    float gs = sinf(f->t * 3.1f) * 0.10f;
-    N[N_EARL].rot.x = gs;
-    N[N_EARR].rot.x = -gs;
+    face(f,dt,eyeT,brow,jaw);
 
     rig_update(f->nodes, F_NODE_COUNT);
 }

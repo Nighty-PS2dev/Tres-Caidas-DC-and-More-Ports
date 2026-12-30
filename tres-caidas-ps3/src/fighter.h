@@ -12,12 +12,11 @@
    Pivotes reales (BE): cadera .6, torso .62, cabeza 1.08 (el centro de
    la bola-cabeza es xt=1.42), hombros +-44/1.02, caderas piernas +-18/.5,
    antebrazos +-545/.77, cola (0,.5,-.25). + root squash. */
-#define F_NODE_COUNT 19
-#define F_MESH_COUNT 120
-#define F_PART_COUNT 120
+#define F_NODE_COUNT 20
+#define N_CAPE 19
 /* joints animados (set() del original usa indices de hueso Mt):
    slots: 0 hip, 1 torso, 2 head, 3 armL, 4 armR, 5 legL, 6 legR,
-   7 cape (sin malla: se ignora), 8 foreL, 9 foreR */
+   7 cape, 8 foreL, 9 foreR */
 #define F_JOINTS 10
 
 #define J_HIP   0
@@ -55,18 +54,15 @@
 typedef struct Fighter {
     int idx;
     Node nodes[F_NODE_COUNT];
-    Part parts[F_PART_COUNT];
-    int nparts;
-    Mesh *pool[F_MESH_COUNT];
-    int npool;
-
+    int skin;
     float t;
     float cur[F_JOINTS * 3], tgt[F_JOINTS * 3];
     /* face() del original */
     float blinkT, blinkV, eyeCur, jawCur;
     float sq, sqv;
     float yaw, phase;
-    float hipCur;
+    float hipCur,browCur;
+    V3 previous,ear,velocity;
 } Fighter;
 
 void fighter_build(Fighter *f, int idx);
@@ -94,4 +90,5 @@ extern const char *FEST_NAMES[6];
    camYaw: yaw de camara para que el luchador mire al frente. */
 void fighter_menu(Fighter *f, float dt, int celebrate, float camYaw);
 
+extern const int boneNode[19];
 #endif

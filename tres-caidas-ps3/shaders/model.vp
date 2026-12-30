@@ -1,0 +1,32 @@
+__internal float dot(float3 a,float3 b);
+__internal float dot(float4 a,float4 b);
+__internal float sqrt(float x);
+__internal float min(float a,float b);
+__internal float max(float a,float b);
+float saturate(float a){return min(1.0,max(a,0.0));}
+float3 lerp(float3 a,float3 b,float t){return a+t*(b-a);}
+void main(float3 pos : ATTR0, float3 norm : ATTR2, float3 rgb : ATTR3,
+          uniform float4 row0, uniform float4 row1, uniform float4 row2, uniform float4 row3,
+          uniform float4 light, uniform float4 view, uniform float4 style,
+          float4 mask : ATTR9, float4 uv : ATTR10,
+          uniform float4 primary, uniform float4 secondary, uniform float4 deep,
+          out float3 pattern : TEXCOORD0, out float4 clip : POSITION, out float4 color : COLOR0) {
+    float mainMask = mask.x + mask.w * primary.w;
+    float3 cloth = lerp(rgb,primary.xyz,mainMask);
+    cloth = lerp(cloth,secondary.xyz,mask.y);
+    cloth = lerp(cloth,deep.xyz,mask.z);
+    pattern.xy = uv.xy + (uv.zw-uv.xy)*secondary.w;
+    pattern.z = mainMask*(1-style.w)*(1-style.y);
+    float4 v = float4(pos + norm * style.x,1);
+    clip = float4(dot(v,row0),dot(v,row1),dot(v,row2),dot(v,row3));
+    float lit = saturate(dot(norm,light.xyz));
+    float facing = saturate(dot(norm,view.xyz));
+    float rim = saturate((0.50-facing)*5.55);
+    float spec = saturate((2*lit*facing-light.w-0.95)*25);
+    float3 base = cloth * (float3(.48,.32,.44) + float3(.65,.78,.68)*lit);
+    base = lerp(base,float3(1,.98,.92),.42*spec);
+    base = lerp(base,float3(.024,.003,.025),style.y);
+    base = lerp(base,float3(1,.87,.69),rim*style.z);
+    color = float4(lerp(float3(sqrt(base.r),sqrt(base.g),sqrt(base.b)),float3(.114,.043,.122),style.w),1);
+}
+

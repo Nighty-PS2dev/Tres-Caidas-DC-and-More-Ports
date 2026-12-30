@@ -35,6 +35,7 @@ static void system_event(u64 status, u64, void *) {
 #include "audio.h"
 #include "fx.h"
 #include "ui.h"
+#include "gpu.h"
 
 /* PS3 input mapping to KOS-style constants */
 #define CONT_DPAD_LEFT  0x01
@@ -504,12 +505,12 @@ int main(int argc, char **argv) {
     videoState vstate;
     videoGetState(0, 0, &vstate);
     videoResolution vres;
-    videoGetResolution(VIDEO_RESOLUTION_480, &vres);
+    videoGetResolution(VIDEO_RESOLUTION_720, &vres);
     videoConfiguration vcfg;
     memset(&vcfg, 0, sizeof(vcfg));
-    vcfg.resolution = VIDEO_RESOLUTION_480;
+    vcfg.resolution = VIDEO_RESOLUTION_720;
     vcfg.format = VIDEO_BUFFER_FORMAT_XRGB;
-    vcfg.aspect = VIDEO_ASPECT_4_3;
+    vcfg.aspect = VIDEO_ASPECT_16_9;
     vcfg.pitch = vres.width * 4;
     videoConfigure(0, &vcfg, NULL, 0);
 
@@ -518,13 +519,13 @@ int main(int argc, char **argv) {
     void *ioBuffer = NULL;
     ioBuffer = memalign(0x100000, ioSize);
     gcmContextData *context = NULL;
-    rsxInit(&context, 0x10000, ioSize, ioBuffer);
+    rsxInit(&context, 0x40000, ioSize, ioBuffer);
     gGcmContext = context;
     gcmSetFlipMode(GCM_FLIP_VSYNC);
     gcmResetFlipStatus();
 
-    int width = vres.width;   /* 720 */
-    int height = vres.height; /* 480 */
+    int width = vres.width;   /* 1280 */
+    int height = vres.height; /* 720 */
     void *colorBuffer[2];
     u32 colorOffset[2];
     colorBuffer[0] = rsxMemalign(64, width * height * 4);
@@ -534,13 +535,12 @@ int main(int argc, char **argv) {
     gcmSetDisplayBuffer(0, colorOffset[0], width * 4, width, height);
     gcmSetDisplayBuffer(1, colorOffset[1], width * 4, width, height);
 
-    // One mapped staging surface. The flip below is a fence for the DMA read.
-    u32 sourceOffset = 0;
-    const size_t stagingSize = 2 * 1024 * 1024;
-    void *staging = memalign(0x100000, stagingSize);
-    bool dma = staging && gcmMapMainMemory(staging, stagingSize, &sourceOffset) == 0;
-    if (dma) r_set_framebuffer(static_cast<uint32_t *>(staging));
-    for (int i = 0; i < 2; ++i) memset(colorBuffer[i], 0, width * height * 4);
+    u32 sourceOffset=0;
+    const u32 layerSize=2*1024*1024;
+    u8 *staging=(u8*)memalign(0x100000,layerSize*2);
+    if(!staging || gcmMapMainMemory(staging,layerSize*2,&sourceOffset)!=0 || !gpu_init(context))
+        return 1;
+    r_set_framebuffer((u32*)staging);
 
     sysUtilRegisterCallback(0,system_event,nullptr);
     struct timeval tv;
@@ -934,13 +934,9 @@ int main(int argc, char **argv) {
                     used[ch] = true;
                     display[s] = ch;
                     Fighter *lf = &fs[ch];
-                    fighter_menu(lf, frame_dt, s == featured, -.2f - .22f * (s - 1));
-                    // Match the three podium centres at 640 x 480.
-                    const float px[] = {202.f, 320.f, 455.f};
-                    float depth = s == featured ? 5.8f : 6.4f;
-                    float pixel = depth / 659.3946f;
-                    lf->nodes[N_ROOT].pos = v3((px[s]-320)*pixel,
-                        1.f - (s == 0 ? 104.f : 93.f)*pixel, 5.8f-depth);
+                    fighter_menu(lf, frame_dt, s == featured, -.2f - (s==featured?.1f:.26f)*(s-1));
+                    const float px[]={-1.309477f,.000809f,1.717523f};
+                    lf->nodes[N_ROOT].pos=v3(px[s],s==0?.03f:0,s==0?.35f:-1);
                     rig_update(lf->nodes, F_NODE_COUNT);
                 }
             } else if (mode == M_CHARSEL) {
@@ -985,9 +981,9 @@ int main(int argc, char **argv) {
                          cam_look.y + rad * 0.55f,
                          cam_look.z + cosf(cam_yaw) * rad);
         } else if (mode == M_LOBBY || mode == M_MODESEL) {
-            cam.center = v3(0, 1, 0);
-            cam.fovy = 40.0f * (float)M_PI / 180.0f;
-            cam.eye = v3(0, 1, 5.8f);
+            cam.center = v3(0, 1.196f, 0);
+            cam.fovy = 34.0f * (float)M_PI / 180.0f;
+            cam.eye = v3(0, 1.25663f, 9.10809f);
         } else {
             cam.center = v3(cosf(myaw) * 0.95f, 1.05f, -sinf(myaw) * 0.95f);
             cam.fovy = 34.0f * (float)M_PI / 180.0f;
@@ -1002,24 +998,12 @@ int main(int argc, char **argv) {
 
 
         r_budget_begin(90000);
-        r_draw_sky();
+        const bool lobby=mode==M_LOBBY || mode==M_MODESEL;
+        r_set_framebuffer((u32*)staging);
+        if(!lobby) r_draw_sky();
         if (mode == M_GAME) {
             r_draw_parts(arena.nodes, arena.parts, arena.nparts);
             tiles_draw(&tiles);
-        }
-        caras = 0;
-        if (mode == M_GAME) {
-            for (int p = 0; p < nply; p++)
-                if (!plys[p].elim)
-                    caras += r_draw_parts(plys[p].f->nodes, plys[p].f->parts,
-                                          plys[p].f->nparts);
-        } else if (mode == M_LOBBY || mode == M_MODESEL) {
-            for (int s = 0; s < 3; s++) {
-                Fighter *lf = &fs[display[s]];
-                caras += r_draw_parts(lf->nodes, lf->parts, lf->nparts);
-            }
-        } else {
-            caras = (pv_ch >= 0) ? r_draw_parts(pv.nodes, pv.parts, pv.nparts) : 0;
         }
         if (mode == M_GAME && gm_mode == GM_CINTURON && winner == -1) {
             if (belt_holder >= 0) {
@@ -1033,7 +1017,7 @@ int main(int argc, char **argv) {
             }
         }
 
-        r_draw_beams((float)(now % 10000000) * 0.001f);
+        if(!lobby) r_draw_beams((float)(now % 10000000) * 0.001f);
         if (mode == M_GAME) {
             for (int p = 0; p < nply; p++) {
                 Ply *P = &plys[p];
@@ -1042,35 +1026,32 @@ int main(int argc, char **argv) {
                     r_draw_shadow(P->f->nodes, 0, 0.40f, 0x46);
             }
         }
-        fx_draw(cam.eye.x, cam.eye.y, cam.eye.z);
+        if(!lobby) fx_draw(cam.eye.x,cam.eye.y,cam.eye.z);
+        __asm__ volatile("sync" ::: "memory");
+        gpu_begin(colorOffset[curBuf],lobby,sourceOffset);
+        caras=0;
+        if(mode==M_GAME){
+            for(int p=0;p<nply;p++) if(!plys[p].elim)
+                caras+=gpu_fighter(*plys[p].f,0,0,cam.eye);
+        } else if(lobby){
+            for(int s=0;s<3;s++)
+                caras+=gpu_fighter(fs[display[s]],s==featured?0:.74f,s==featured?.7f:.08f,cam.eye);
+        } else if(pv_ch>=0) caras=gpu_fighter(pv,0,.6f,cam.eye);
+        bool overlay=mode!=M_LOBBY || diagnostics || featured!=0;
+        for(int s=0;s<3;s++) if(slots[s].claimed>=0) overlay=true;
+        r_set_framebuffer((u32*)(staging+layerSize));
+        if(overlay) memset(r_fb(),0,640*480*4);
         font_begin();
-        if (mode == M_GAME && winner == -1) pickup.draw();
-        if (mode == M_LOBBY) {
-            ui_text(15, 5, UI_TXT, "LOBBY");
-            ui_text(142, 5, UI_TXT, "X: unirse/editar   O: soltar");
-            ui_text(510, 5, UI_SEL, "START");
-            int ch = display[featured];
-            ui_panel(446, 63, 188, 30, UI_PANEL2, UI_BOR);
-            ui_text(458, 62, UI_TXT, "En esta esquina");
-            ui_text(612 - 12 * (int)strlen(FIGHTER_NAMES[ch]), 94, UI_TXT, FIGHTER_NAMES[ch]);
-            for (int s = 0; s < 3; ++s) {
-                float x = 154.f + 118.f * s;
-                bool claimed = slots[s].claimed >= 0;
-                ui_panel(x, 384, 115, 62, UI_PANEL2, s == featured ? UI_YU : UI_BOR);
-                snprintf(line, sizeof(line), "Jugador %d", s + 1);
-                ui_text(x + 4, 382, UI_TXT, line);
-                ui_text(x + 4, 408, claimed ? UI_SEL : UI_TXT,
-                        claimed ? FIGHTER_NAMES[display[s]] : "Entra X");
-                for (int c = 0; c < 3; ++c) {
-                    if (!ctrls[c].connected || ctrls[c].cur != s) continue;
-                    snprintf(line, sizeof(line), "M%d", c + 1);
-                    ui_slot(x + c*37, 447, 35, 29, UI_RO);
-                    ui_text(x + 4 + c*37, 444, UI_TXT, line);
+        if(mode==M_GAME && winner==-1)pickup.draw();
+        if(mode==M_LOBBY){
+            for(int s=0;s<3;s++){
+                int x=160+s*111;
+                if(slots[s].claimed>=0){
+                    ui_quad(x+3,390,x+96,419,UI_PANEL);
+                    ui_text(x+4,392,UI_SEL,FIGHTER_NAMES[display[s]]);
                 }
+                if(featured==s && overlay)ui_quad(x+6,421,x+94,424,UI_SEL);
             }
-            ui_panel(511, 384, 122, 62, (slots[0].claimed >= 0 || slots[1].claimed >= 0 || slots[2].claimed >= 0) ? UI_YU : UI_PANEL2, UI_BOR);
-            ui_text(540, 382, UI_TXT, "START");
-            ui_text(526, 408, UI_TXT, "\xa1Jugar!");
         } else if (mode == M_CHARSEL) {
             int s = editor_slot;
             if (s >= 0) {
@@ -1297,17 +1278,8 @@ int main(int argc, char **argv) {
             ui_text(16,452,0xff2ee66b,line);
         }
         ui_flush();
-        const int inset = (width - r_fb_w()) / 2;
-        if (dma) {
-            __asm__ volatile("sync" ::: "memory");
-            rsxSetTransferData(context, GCM_TRANSFER_MAIN_TO_LOCAL,
-                colorOffset[curBuf] + 4 * inset, 4 * width, sourceOffset,
-                4 * r_fb_w(), 4 * r_fb_w(), r_fb_h());
-        } else {
-            auto dst = static_cast<uint32_t *>(colorBuffer[curBuf]);
-            for (int y = 0; y < r_fb_h(); ++y)
-                memcpy(dst + y * width + inset, r_fb() + y * r_fb_w(), r_fb_w() * 4);
-        }
+        __asm__ volatile("sync" ::: "memory");
+        gpu_ui(mode==M_LOBBY?display[featured]:-1,sourceOffset+layerSize,overlay);
         /* flip */
         if (gcmSetFlip(context, curBuf) != 0) break;
         rsxFlushBuffer(context);

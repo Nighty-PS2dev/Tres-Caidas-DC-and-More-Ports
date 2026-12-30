@@ -11,11 +11,6 @@ alignas(128) static uint32_t local_fb[W * H];
 static uint32_t *fb = local_fb;
 void r_set_framebuffer(uint32_t *pixels) { fb = pixels ? pixels : local_fb; }
 
-#ifdef __PS3__
-extern const uint32_t lobby_argb[];
-__asm__(".section .rodata\n.balign 128\n.globl lobby_argb\n"
-        "lobby_argb:\n.incbin \"assets/lobby.argb\"\n.section .text\n");
-#endif
 static float zbuf[W * H];
 
 static Mat4 s_vp;
@@ -130,13 +125,6 @@ void r_init(void) {
 }
 
 void r_draw_sky(void) {
-#ifdef __PS3__
-    if (sky_mode == 1) {
-        memcpy(fb, lobby_argb, W*H*sizeof(*fb));
-        std::fill_n(zbuf, W*H, 0.f);
-        return;
-    }
-#endif
     static const float SKY_A[3] = { 1.00f, 0.76f, 0.12f };
     static const float SKY_B[3] = { 1.00f, 0.45f, 0.09f };
     static const float SKY_C[3] = { 0.89f, 0.07f, 0.40f };
@@ -351,3 +339,4 @@ void r_draw_belt(float x, float y, float z, float yaw, float sc) {
 void r_fb_present(void) {
     /* no-op here; main handles flip */
 }
+const Mat4 &r_projection_view(){return s_vp;}
