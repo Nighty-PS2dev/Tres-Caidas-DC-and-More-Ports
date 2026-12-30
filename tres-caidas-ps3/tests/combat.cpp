@@ -2,6 +2,8 @@
 #include "sim.h"
 #include "ps3_audio_block.hpp"
 #include "tiles.h"
+#include "arena.h"
+#include <vector>
 #include <cassert>
 #include <cmath>
 #include <cstdio>
@@ -110,6 +112,40 @@ int main() {
     r_set_framebuffer(nullptr);
     assert(r_fb() == fallback && fallback[2*640+2] == 0xffaa1234);
     std::puts("OK: XRGB, mezcla, profundidad y cambio de framebuffer");
+    FlatVertex data[6];
+    SceneBatch batch={data,0,6};
+    r_set_batch(&batch);
+    triangle(64.f/.12f,0xff00ff00);
+    triangle(64.f/60.f,0xffff0000);
+    triangle(1,0xff000000);
+    assert(batch.count==6 && data[0].g==1 && data[3].r==1);
+    assert(fabs(data[0].z+1)<1e-5 && fabs(data[3].z-1)<1e-5);
+    r_set_batch(nullptr);
+    assert(blend_pixel(0x80000000,0xffffffff,128)==0xc0aaaaaa);
+    Arena arena={};
+    arena_build(&arena);
+    std::vector<FlatVertex> stream(5*1024*1024/sizeof(FlatVertex));
+    SceneBatch scene={stream.data(),0,unsigned(stream.size())};
+    Camera camera={v3(0,6,12),v3(0,0,0),.75f};
+    r_set_camera(&camera);
+    r_budget_begin(90000);
+    r_set_batch(&scene);
+    r_draw_sky();
+    assert(scene.count==24*6);
+    r_draw_parts(arena.nodes,arena.parts,arena.nparts);
+    unsigned arenaEnd=scene.count;
+    tiles_draw(&ring);
+    assert(arenaEnd>144 && scene.count>arenaEnd);
+    assert(scene.count==144+3u*r_tris_total() && scene.count<scene.capacity);
+    unsigned opaque=scene.count;
+    r_draw_shadow(owl.nodes,0,.4f,70);
+    assert(scene.count==opaque+48 && stream[opaque].a<1);
+    for(unsigned i=0;i<scene.count;i++){
+        auto &v=stream[i];
+        assert(std::isfinite(v.x+v.y+v.z+v.w) && v.a>0 && v.a<=1);
+    }
+    printf("RSX batch: %u vertices, %u bytes\n",scene.count,unsigned(scene.count*sizeof(FlatVertex)));
+    r_set_batch(nullptr);
     Ps3AudioBlock converter;
     int16_t pcm[600]{};
     float stereo[512]{};

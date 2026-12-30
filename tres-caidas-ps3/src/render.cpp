@@ -11,6 +11,24 @@ alignas(128) static uint32_t local_fb[W * H];
 static uint32_t *fb = local_fb;
 void r_set_framebuffer(uint32_t *pixels) { fb = pixels ? pixels : local_fb; }
 
+static SceneBatch *batch;
+void r_set_batch(SceneBatch *b){batch=b;}
+void SceneBatch::triangle(const float *a,const float *b,const float *c,uint32_t color){
+    if(count+3>capacity)return;
+    FlatVertex v={0,0,0,1,((color>>16)&255)/255.f,((color>>8)&255)/255.f,
+                  (color&255)/255.f,(color>>24)/255.f};
+    for(auto p:{a,b,c}){
+        v.x=p[0];v.y=p[1];v.z=p[2];v.w=p[3];
+        data[count++]=v;
+    }
+}
+
+// Recover the camera's OpenGL depth from the legacy 64/w screen coordinate.
+static void screenPoint(float *p,float x,float y,float z){
+    p[0]=x/320-1;p[1]=1-y/240;
+    p[2]=(60.f+.12f-2*.12f*60.f*z/64)/(60.f-.12f);
+    p[3]=1;
+}
 static float zbuf[W * H];
 
 static Mat4 s_vp;
@@ -41,6 +59,13 @@ void r_fb_clear(void) {
 void r_rast_tri(float x0, float y0, float z0, uint32_t color,
                 float x1, float y1, float z1, uint32_t,
                 float x2, float y2, float z2, uint32_t, int mode) {
+    if(batch){
+        float a[4],b[4],c[4];
+        screenPoint(a,x0,y0,z0);screenPoint(b,x1,y1,z1);screenPoint(c,x2,y2,z2);
+        if(mode==2)a[2]=b[2]=c[2]=.99999f;
+        batch->triangle(a,b,c,color);
+        return;
+    }
     if (y0>y1) { std::swap(y0,y1); std::swap(x0,x1); std::swap(z0,z1); }
     if (y1>y2) { std::swap(y1,y2); std::swap(x1,x2); std::swap(z1,z2); }
     if (y0>y1) { std::swap(y0,y1); std::swap(x0,x1); std::swap(z0,z1); }
@@ -145,9 +170,13 @@ void r_draw_sky(void) {
         float g = (SKY_C[1] + ((SKY_B[1] + (SKY_A[1] - SKY_B[1]) * t1) - SKY_C[1]) * t2) * 255.0f;
         float b = (SKY_C[2] + ((SKY_B[2] + (SKY_A[2] - SKY_B[2]) * t1) - SKY_C[2]) * t2) * 255.0f;
         uint32_t argb = 0xff000000u | ((uint32_t)r << 16) | ((uint32_t)g << 8) | (uint32_t)b;
-        std::fill(fb + i*W*H/NB, fb + (i+1)*W*H/NB, argb);
+        if(batch){
+            float top=1-2.f*i/NB,bottom=1-2.f*(i+1)/NB;
+            float a[]={-1,top,1,1},b[]={1,top,1,1},c[]={1,bottom,1,1},d[]={-1,bottom,1,1};
+            batch->triangle(a,b,c,argb);batch->triangle(a,c,d,argb);
+        }else std::fill(fb + i*W*H/NB, fb + (i+1)*W*H/NB, argb);
     }
-    std::fill_n(zbuf, W*H, 0.f);
+    if(!batch)std::fill_n(zbuf, W*H, 0.f);
 }
 
 void r_draw_beams(float t) {
@@ -247,6 +276,14 @@ int r_draw_parts(Node *nodes, Part *parts, int nparts) {
 
             int nn = (f->n == 4) ? 4 : 3;
             const float *cw[4] = { s_clip[i0], s_clip[i1], s_clip[i2], s_clip[i3] };
+            if(batch){
+                if(nn==4){
+                    batch->triangle(cw[0],cw[1],cw[3],argb);
+                    batch->triangle(cw[1],cw[2],cw[3],argb);
+                }else batch->triangle(cw[0],cw[1],cw[2],argb);
+                s_faces++;
+                continue;
+            }
             int ahead = 0;
             for (int k = 0; k < nn; k++) if (cw[k][3] >= 0.12f) ahead++;
             if (ahead != nn) continue;
@@ -284,28 +321,29 @@ int r_draw_parts(Node *nodes, Part *parts, int nparts) {
 void r_draw_shadow(Node *nodes, int node, float half, uint8_t alpha) {
     Node *nd = &nodes[node];
     float cx = nd->world.m[3], cy = nd->world.m[7], cz = nd->world.m[11];
-    float y = cy + 0.012f;
-    uint32_t argb = ((uint32_t)alpha << 24);
-    float px[4] = { cx - half, cx + half, cx + half, cx - half };
-    float pz[4] = { cz - half, cz - half, cz + half, cz + half };
-    float sx[4], sy[4], sz[4];
-    int ok = 1;
-    for (int i = 0; i < 4; i++) {
-        int zo = i == 2 ? 3 : (i == 3 ? 2 : i);
-        float ox, oy, oz, ow;
-        mat4_point(&s_vp, px[zo], y, pz[zo], &ox, &oy, &oz, &ow);
-        if (ow < 0.05f) { ok = 0; break; }
-        float invw = 1.0f / ow;
-        sx[i] = 320.0f + ox * invw * 320.0f;
-        sy[i] = 240.0f - oy * invw * 240.0f;
-        float z = 64.0f * invw * 1.02f + 0.02f;
-        if (z < 0.01f) z = 0.01f;
-        sz[i] = z;
+    // Project a contact ellipse onto the floor even during a jump.
+    float fade=1/(1+std::max(0.f,cy)*.65f);
+    uint32_t argb=(uint32_t(alpha*fade)<<24)|0x240c25;
+    float center[4],prev[4],next[4];
+    auto project=[&](float *p,float x,float z){
+        mat4_point(&s_vp,x,.009f,z,p,p+1,p+2,p+3);
+    };
+    project(center,cx,cz);
+    project(prev,cx+half,cz);
+    for(int i=1;i<=16;i++){
+        float a=i*(2.f*M_PI/16);
+        project(next,cx+half*cosf(a),cz+.72f*half*sinf(a));
+        if(batch)batch->triangle(center,prev,next,argb);
+        else if(center[3]>.12f && prev[3]>.12f && next[3]>.12f){
+            float x[3],y[3],z[3];int j=0;
+            for(auto p:{center,prev,next}){
+                emit_vert_screen(x+j,y+j,z+j,p[0],p[1],p[2],p[3]);
+                j++;
+            }
+            r_rast_tri(x[0],y[0],z[0],argb,x[1],y[1],z[1],argb,x[2],y[2],z[2],argb,1);
+        }
+        memcpy(prev,next,sizeof(prev));
     }
-    if (!ok) return;
-    /* alpha blend quad */
-    r_rast_tri(sx[0],sy[0],sz[0],argb, sx[1],sy[1],sz[1],argb, sx[2],sy[2],sz[2],argb, 1);
-    r_rast_tri(sx[0],sy[0],sz[0],argb, sx[2],sy[2],sz[2],argb, sx[3],sy[3],sz[3],argb, 1);
 }
 
 void r_draw_belt(float x, float y, float z, float yaw, float sc) {

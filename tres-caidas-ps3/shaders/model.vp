@@ -6,27 +6,40 @@ __internal float max(float a,float b);
 float sat(float x){return min(1,max(0,x));}
 float smooth(float x){float a=sat(x);return a*a*(3-2*a);}
 float3 mix3(float3 a,float3 b,float t){return a+(b-a)*t;}
-void main(float3 pos:ATTR0,float id:ATTR1,float3 n:ATTR2,float3 rgb:ATTR3,
-          uniform float4 bones[57],uniform float4 vp[4],uniform float4 eye,
+void main(float3 pos:ATTR0,
+#ifndef WORLD_SPACE
+          float id:ATTR1,
+#endif
+          float3 n:ATTR2,float3 rgb:ATTR3,
+          #ifndef WORLD_SPACE
+          uniform float4 bones[57],
+#endif
+          uniform float4 vp[4],uniform float4 eye,
           uniform float4 style,uniform float4 bounce,
           out float4 clip:POSITION,out float4 color:COLOR0){
+#ifdef WORLD_SPACE
+    float4 w=float4(pos,1);
+    float3 N=n;
+#else
     int j=int(id);
     float4 a=bones[j],b=bones[j+1],c=bones[j+2];
-    float4 p=float4(pos+n*style.x,1);
+    float4 p=float4(pos,1);
     float4 w=float4(dot(p,a),dot(p,b),dot(p,c),1);
-    clip=float4(dot(w,vp[0]),dot(w,vp[1]),dot(w,vp[2]),dot(w,vp[3]));
     float3 N=float3(dot(n,a.xyz),dot(n,b.xyz),dot(n,c.xyz));
+ #endif
     N=N/sqrt(max(dot(N,N),.000001));
+    w.xyz+=N*style.x;
+    clip=float4(dot(w,vp[0]),dot(w,vp[1]),dot(w,vp[2]),dot(w,vp[3]));
     float3 V=eye.xyz-w.xyz;
     V=V/sqrt(max(dot(V,V),.000001));
     float3 L=float3(.2196,.8346,.5052);
     float d=dot(N,L),lit=smooth(d),f=dot(N,V);
     float3 base=rgb*(float3(.48,.32,.44)+float3(.56,.71,.60)*lit+.16*smooth((N.y-.35)*1.54)*lit);
     float spec=smooth((2*d*f-dot(L,V)-.960)*48);
-    base=mix3(base,float3(1,.98,.92),.42*spec*lit);
+    base=mix3(base,float3(1,.98,.92),.27*spec*lit);
     base=mix3(base,rgb*.5+bounce.xyz*.75,.62*smooth((.15-N.y)*1.053)*smooth((1.7-w.y)*.667)*bounce.w);
     base=mix3(base,float3(.0685,.0052,.0395),style.y);
     float rim=smooth((.5-f)*5.55)*smooth((max(N.x,-N.x)-.12)*2.083)*smooth((N.y+.75)*1.176);
-    base=mix3(base,float3(1,.87,.527),rim*style.z);
+    base=mix3(base,float3(1,.87,.527),rim*.32*style.z);
     color=float4(mix3(float3(sqrt(base.x),sqrt(base.y),sqrt(base.z)),float3(.114,.043,.122),style.w),1);
 }

@@ -43,16 +43,16 @@ for model in range(6):
     print(model, count//3, size//3)
 assert off==len(raw) and low==len(lod)
 
-for name, mask in (("model",15),("layer",9)):
+for name, mask in (("model",15),("layer",9),("world",13),("flat",9)):
     vp = (assets / (name+".vpo")).read_bytes()
-    fp = (assets / (name+".fpo")).read_bytes()
+    fp = (assets / ("model.fpo" if name in ("world","model") else "layer.fpo")).read_bytes()
     assert vp[:4]==fp[:4]==b"RSXS"
     assert struct.unpack_from(">I",vp,36)[0]==mask
     assert struct.unpack_from(">H",fp,40)[0]==0
     count, offset = struct.unpack_from(">HI", vp, 26)
-    if name=="model":
+    if name in ("world","model"):
         regs = [struct.unpack_from(">I", vp, offset+20*i)[0] for i in range(count)]
-        assert min(regs)==64 and max(regs)<468 and len(set(regs))==count
+        assert min(regs)==(7 if name=="world" else 64) and max(regs)<468 and len(set(regs))==count
         assert 0 < vp[52] <= 32
     for shader in (vp,fp):
         start, size = struct.unpack_from(">II",shader,12)

@@ -66,7 +66,8 @@ build/pkg/USRDIR/EBOOT.BIN: $(TARGET).elf
 pkg: build/pkg/USRDIR/EBOOT.BIN assets/ICON0.PNG
 	cp assets/*.argb assets/*.bin build/pkg/USRDIR/
 	cp assets/ICON0.PNG build/pkg/
-	$(PS3DEV)/bin/sfo --title "$(TITLE)" --appid "$(APPID)" -f $(PS3DEV)/bin/sfo.xml build/pkg/PARAM.SFO
+	sed 's/01[.]00/01.02/g' $(PS3DEV)/bin/sfo.xml > build/pkg.xml
+	$(PS3DEV)/bin/sfo --title "$(TITLE)" --appid "$(APPID)" -f build/pkg.xml build/pkg/PARAM.SFO
 	$(PS3DEV)/bin/pkg --contentid $(CONTENTID) build/pkg/ $(TARGET).pkg
 	$(PS3DEV)/bin/package_finalize $(TARGET).pkg
 

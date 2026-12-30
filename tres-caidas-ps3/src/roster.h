@@ -26,6 +26,31 @@ struct Model {
     unsigned first[20];
 };
 extern Model models[6];
+struct WorldVertex { V3 p,n; };
+struct PoseCache {
+    const Model *model;
+    float rows[19][12];
+};
+inline unsigned skinWorld(const Model &m,const Fighter &f,WorldVertex *out,PoseCache &cache){
+    unsigned changed=0;
+    for(int j=0;j<19;j++){
+        const float *a=f.nodes[boneNode[j]].world.m;
+        if(cache.model==&m && !memcmp(a,cache.rows[j],48))continue;
+        memcpy(cache.rows[j],a,48);
+        changed+=m.first[j+1]-m.first[j];
+        for(unsigned i=m.first[j];i<m.first[j+1];i++){
+            const V3 &p=m.vertices[i].p,&n=m.vertices[i].n;
+            out[i].p=v3(a[0]*p.x+a[1]*p.y+a[2]*p.z+a[3],
+                        a[4]*p.x+a[5]*p.y+a[6]*p.z+a[7],
+                        a[8]*p.x+a[9]*p.y+a[10]*p.z+a[11]);
+            out[i].n=v3(a[0]*n.x+a[1]*n.y+a[2]*n.z,
+                        a[4]*n.x+a[5]*n.y+a[6]*n.z,
+                        a[8]*n.x+a[9]*n.y+a[10]*n.z);
+        }
+    }
+    cache.model=&m;
+    return changed;
+}
 
 extern Pixel *stage,*names,*patterns;
 extern Pixel paper[960*720];

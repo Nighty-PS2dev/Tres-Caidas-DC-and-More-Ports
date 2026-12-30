@@ -1,6 +1,6 @@
 """Build with a local Linux/PS3DEV initramfs when WSL is unavailable."""
 import base64
-from publish import RESOURCES, classify, publish
+from publish import RESOURCES, classify, publish, metadata
 from pathlib import Path
 import shutil
 import subprocess
@@ -88,18 +88,29 @@ def package():
     for name in sorted(RESOURCES):
         shutil.copyfile(ROOT / "assets" / name, BUILD / "pkg/USRDIR" / name)
     app = "TCPS30001"
-    target = "build/tres-caidas-ps3.pkg"
     template = (SDK / "psl1ght/tools/sfo_pkg/sfo.xml").read_text()
-    (BUILD/"release.xml").write_text(template.replace("01.00", "01.01"))
-    shutil.copyfile(ROOT / "assets/ICON0.PNG", BUILD / "pkg/ICON0.PNG")
+    release = template.replace("01.00", "01.02")
+    (BUILD/"pkg.xml").write_text(release)
     run("sfo", "--title", "Tres Caidas PS3", "--appid", app, "-f",
-        BUILD / "release.xml", "build/pkg/PARAM.SFO")
-    if classify(BUILD/"pkg") != "FULL":
-        raise ValueError("Se esperaba un instalador completo")
-    run("pkg", "--contentid", f"UP0001-{app}_00-TRESCAIDASPS3001", "build/pkg/", target)
-    run("pkg", "-l", target)
-    run("package_finalize", target)
-    publish(ROOT / target, BUILD / 'pkg')
+        BUILD/"pkg.xml", BUILD/"pkg/PARAM.SFO")
+    shutil.copyfile(ROOT/"assets/ICON0.PNG", BUILD/"pkg/ICON0.PNG")
+    for kind, folder, suffix in (("FULL", "pkg", ""), ("PATCH", "patch", "-patch")):
+        stage = BUILD / folder
+        target = f"build/tres-caidas-ps3{suffix}.pkg"
+        if kind == "PATCH":
+            # The base is a bootable HDD title. Overlay its executable and
+            # metadata without replacing its launcher with disc game data.
+            (stage/"USRDIR").mkdir(parents=True, exist_ok=True)
+            for name in ("USRDIR/EBOOT.BIN", "PARAM.SFO", "ICON0.PNG"):
+                shutil.copyfile(BUILD/"pkg"/name, stage/name)
+        fields = metadata((stage/"PARAM.SFO").read_bytes())
+        if classify(stage) != kind or fields["APP_VER"] != "01.02" or fields["BOOTABLE"] != 1:
+            raise ValueError(f"Invalid {kind} metadata")
+        run("pkg", "--contentid", f"UP0001-{app}_00-TRESCAIDASPS3001", f"build/{folder}/", target)
+        run("pkg", "-l", target)
+        run("package_finalize", target)
+        if "--no-publish" not in sys.argv:
+            publish(ROOT / target, stage)
 
 
 if __name__ == "__main__":

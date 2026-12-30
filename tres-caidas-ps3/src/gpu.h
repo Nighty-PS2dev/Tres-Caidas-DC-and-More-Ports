@@ -4,6 +4,12 @@
 extern unsigned gpu_draws;
 void gpu_reset_stage();
 bool gpu_init(gcmContextData *context);
+constexpr unsigned MB=1024*1024;
+constexpr unsigned SceneBytes=5*MB, SkinBytes=3*MB, UiBytes=5*MB;
+constexpr unsigned FrameBytes=SceneBytes+SkinBytes+UiBytes;
+void gpu_scene(void *buffer,bool hybrid);
+void gpu_transparent();
+void gpu_effects();
 void gpu_begin(u32 target, bool lobby,int star,int slot,u32 *pixels,u32 address);
 int gpu_fighter(const Fighter &f, float ghost, float rim, V3 eye);
 void gpu_ui(void *buffer,u32 address);

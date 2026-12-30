@@ -41,6 +41,11 @@ def classify(stage):
             raise ValueError(name)
     if sfo["CATEGORY"] == "HG" and sfo["BOOTABLE"] == 1 and files == required:
         return "FULL"
+    if (stage == ROOT/"build/patch" and sfo["CATEGORY"] == "HG" and sfo["BOOTABLE"] == 1
+            and files == {"USRDIR/EBOOT.BIN", "PARAM.SFO", "ICON0.PNG"}):
+        base = ROOT/"build/pkg"
+        if classify(base) == "FULL" and all((base/f).read_bytes() == (stage/f).read_bytes() for f in files):
+            return "PATCH"
     if sfo["CATEGORY"] == "GD" and "USRDIR/EBOOT.BIN" in files and any("USRDIR/"+n not in files for n in RESOURCES):
         return "PATCH"
     raise ValueError("Paquete ambiguo o incompleto")
@@ -74,7 +79,8 @@ def publish(pkg, stage):
         if existing.stat().st_size == total and hashlib.sha256(existing.read_bytes()).hexdigest() == digest:
             print(existing, total, digest)
             return existing
-    dest = folder/f"Tres Caidas PS3 - {kind} - {version}.pkg"
+    release = metadata((stage/"PARAM.SFO").read_bytes())["APP_VER"]
+    dest = folder/f"Tres Caidas PS3 - {kind} - {release} - {version}.pkg"
     if dest.exists():
         dest = dest.with_stem(dest.stem + "-" + digest[:12])
     with dest.open("xb") as out:

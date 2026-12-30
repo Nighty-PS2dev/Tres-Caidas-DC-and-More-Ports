@@ -53,7 +53,7 @@ int compat_draw(const Fighter &f,float ghost,float rim,V3 eye){
             Pixel c=m.colors[i];
             c=0xff000000|((((c&0xff00ff)*k)>>8)&0xff00ff)|((((c&0xff00)*k)>>8)&0xff00);
             if(shade)c=blend_pixel(c,0xff2a0a2c,shade);
-            if(facing<.5f && rim>0)c=blend_pixel(c,0xffffedc0,unsigned(rim*230*clampf((.5f-facing)*5.55f,0,1)));
+            if(facing<.5f && rim>0)c=blend_pixel(c,0xffffedc0,unsigned(rim*74*clampf((.5f-facing)*5.55f,0,1)));
             s.color=c;
         }
     }
@@ -68,45 +68,30 @@ int compat_draw(const Fighter &f,float ghost,float rim,V3 eye){
     return count/3;
 }
 
-// Cover an empty run with a single background copy. Compute the outline
-// at source resolution once, before expanding each 2x2 block into 3x3.
-void compat_present(Pixel *out,bool lobby){
-    const Pixel *src=r_fb();
-    for(int y=0;y<480;y++){
-        const Pixel *row=src+y*640;
-        int dy=y*3/2+(y&1);
-        Pixel *dst=out+dy*960;
-        const Pixel *bg=paper+dy*960;
-        bool twice=!(y&1);
-        if(lobby){
-            memcpy(dst,bg,960*4);
-            if(twice)memcpy(dst+960,bg+960,960*4);
+// Same 4:3 safe area as RSX. Sample both layers directly without an
+// intermediate expanded frame or a second pass over the output.
+void compat_safe(Pixel *out,bool lobby){
+    static int ix[912],bx[912];
+    static bool ready=false;
+    if(!ready){
+        for(int x=0;x<912;x++){
+            ix[x]=(2*x+1)*640/1824;
+            bx[x]=(2*x+1)*960/1824;
         }
-        const Pixel *up=y?row-640:row;
-        const Pixel *down=y<479?row+640:row;
-        for(int x=0;x<640;x+=2,dst+=3){
-            if(lobby && x && x<=622 && !(x&15)){
-                Pixel mask=row[x-1]|row[x+16];
-                for(int k=x;k<x+16;k++)mask|=row[k]|up[k]|down[k];
-                if(!mask){x+=14;dst+=21;continue;}
+        ready=true;
+    }
+    for(int y=0;y<684;y++){
+        int sy=(2*y+1)*480/1368;
+        const Pixel *row=r_fb()+640*sy,*bg=paper+960*((2*y+1)*720/1368);
+        for(int x=0;x<912;x++){
+            int i=ix[x];
+            Pixel c=row[i];
+            if(lobby && !c){
+                bool edge=(i && row[i-1]) || (i<639 && row[i+1]) ||
+                          (sy && row[i-640]) || (sy<479 && row[i+640]);
+                c=edge?0xff1d0b1f:bg[bx[x]];
             }
-            Pixel a=row[x],b=row[x+1];
-            if(lobby){
-                const Pixel ink=0xff1d0b1f;
-                bool left=a || b || up[x] || down[x] || (x && row[x-1]);
-                bool right=b || a || up[x+1] || down[x+1] || (x<638 && row[x+2]);
-                if(left){
-                    dst[0]=dst[1]=a?a:ink;
-                    if(twice)dst[960]=dst[961]=dst[0];
-                }
-                if(right){
-                    dst[2]=b?b:ink;
-                    if(twice)dst[962]=dst[2];
-                }
-            }else{
-                dst[0]=dst[1]=a;dst[2]=b;
-            }
+            *out++=c;
         }
-        if(!lobby && twice)memcpy(dst,dst-960,960*4);
     }
 }

@@ -8,6 +8,8 @@ using namespace roster;
 
 #define ASSET(name,path) extern const u8 name[]; \
     __asm__(".section .rodata\n.balign 128\n.globl " #name "\n" #name ":\n.incbin \"assets/" path "\"\n.section .text\n")
+ASSET(world_vp,"world.vpo");
+ASSET(flat_vp,"flat.vpo");
 ASSET(model_vp,"model.vpo");
 ASSET(model_fp,"model.fpo");
 ASSET(layer_vp,"layer.vpo");
@@ -55,7 +57,26 @@ struct Program {
         rsxLoadFragmentProgramLocation(ctx,&fp,frag,GCM_LOCATION_RSX);
     }
 };
-static Program model,layer;
+static Program model,world,flat,layer;
+static SceneBatch scene;
+static bool cpuSkin;
+// Fixed player slots keep unchanged joint ranges valid across flips.
+static PoseCache poses[2][3];
+static unsigned opaqueEnd,player,flipSlot;
+static u8 *frame;
+static u32 frameAddress;
+void gpu_scene(void *buffer,bool hybrid){
+    frame=(u8*)buffer;
+    cpuSkin=hybrid;
+    player=0;
+    scene={(FlatVertex*)buffer,0,SceneBytes/sizeof(FlatVertex)};
+    r_set_batch(&scene);
+}
+void gpu_transparent(){opaqueEnd=scene.count;}
+static void bind(int attr,u32 addr,int stride,int count,u8 loc=GCM_LOCATION_RSX){
+    rsxBindVertexArrayAttrib(ctx,attr,0,addr,stride,count,GCM_VERTEX_DATA_TYPE_F32,loc);
+}
+
 
 struct Packed {V3 p;float bone;V3 normal;};
 struct GpuMesh {u32 vb,ib,lod,count,color[9];bool ready[9];};
@@ -64,40 +85,43 @@ static int currentStar[2]={-2,-2};
 static const int W=912,H=684,X=(1280-W)/2,Y=(720-H)/2;
 static bool lobbyScene;
 unsigned gpu_draws;
-static bool clearBorder[2];
+
 void gpu_reset_stage(){
     currentStar[0]=currentStar[1]=-2;
-    clearBorder[0]=clearBorder[1]=true;
+
 }
-static unsigned short sourceX[2][W];
+static unsigned short sourceX[W];
 static void cacheColors(int idx,int skin){
     GpuMesh &g=meshes[idx];
     if(g.ready[skin])return;
     Model &m=models[idx];
     dress(m,skin);
-    float linear[256];
-    for(int i=0;i<256;i++){
+    static float linear[256];
+    if(!linear[255])for(int i=0;i<256;i++){
         float c=i/255.f;
         linear[i]=c<=.04045f?c/12.92f:powf((c+.055f)/1.055f,2.4f);
     }
     unsigned n=m.source->vertices;
-    V3 *rgb=new V3[n];
+    static V3 rgb[32768];
     for(unsigned i=0;i<n;i++){
         u32 c=m.colors[i];
         rgb[i]=skin?v3(linear[(c>>16)&255],linear[(c>>8)&255],linear[c&255]):m.vertices[i].color;
     }
     g.color[skin]=upload(rgb,n*sizeof(V3));
-    delete[] rgb;
+    __asm__ volatile("sync" ::: "memory");
     g.ready[skin]=!failed;
 }
 
 bool gpu_init(gcmContextData *context){
     ctx=context;
     for(int x=0;x<W;x++){
-        sourceX[0][x]=(2*x+1)*640/(2*W);
-        sourceX[1][x]=(2*x+1)*960/(2*W);
+        sourceX[x]=(2*x+1)*960/(2*W);
     }
     static_assert(sizeof(Packed)==28 && sizeof(V3)==12,"RSX attribute layout");
+    static_assert(3*32768*sizeof(WorldVertex)<=SkinBytes,"three player streams");
+    static_assert(150000*sizeof(FlatVertex)<=SceneBytes,"scene budget");
+    world.init(world_vp,model_fp);
+    flat.init(flat_vp,layer_fp);
     model.init(model_vp,model_fp);
     layer.init(layer_vp,layer_fp);
     depth=upload(nullptr,1280*720*4);
@@ -123,31 +147,19 @@ bool gpu_init(gcmContextData *context){
 void gpu_begin(u32 target,bool lobby,int star,int slot,u32 *pixels,u32 address){
     gpu_draws=0;
     lobbyScene=lobby;
-    if(!lobby || currentStar[slot]!=star){
-        if(lobby)composeStage(star);
-        int w=lobby?960:640,h=lobby?720:480;
-        const u32 *src=lobby?paper:r_fb();
+    frameAddress=address;
+    flipSlot=slot;
+    r_set_batch(nullptr);
+    if(lobby && currentStar[slot]!=star){
+        composeStage(star);
         for(int y=0;y<H;y++){
-            const u32 *row=src+((2*y+1)*h/(2*H))*w;
-            for(int x=0;x<W;x++)
-                pixels[y*W+x]=row[sourceX[lobby][x]];
+            const u32 *row=paper+((2*y+1)*720/(2*H))*960;
+            for(int x=0;x<W;x++)pixels[y*W+x]=row[sourceX[x]];
         }
-        currentStar[slot]=lobby?star:-2;
-        __asm__ volatile("sync" ::: "memory");
     }
-    // PPU mode uses a larger viewport. Erase its margins once per slot.
-    if(clearBorder[slot]){
-        u32 *black=pixels+W*H;
-        memset(black,0,1280*18*4);
-        __asm__ volatile("sync" ::: "memory");
-        u32 blank=address+W*H*4;
-        for(int y : {0,720-18})
-            rsxSetTransferData(ctx,GCM_TRANSFER_MAIN_TO_LOCAL,target+y*1280*4,1280*4,blank,1280*4,1280*4,18);
-        for(int x : {160,X+W})
-            rsxSetTransferData(ctx,GCM_TRANSFER_MAIN_TO_LOCAL,target+(Y*1280+x)*4,1280*4,blank,24*4,24*4,H);
-        clearBorder[slot]=false;
-    }
-    rsxSetTransferData(ctx,GCM_TRANSFER_MAIN_TO_LOCAL,target+(Y*1280+X)*4,1280*4,address,W*4,W*4,H);
+    currentStar[slot]=lobby?star:-2;
+    __asm__ volatile("sync" ::: "memory");
+    if(lobby)rsxSetTransferData(ctx,GCM_TRANSFER_MAIN_TO_LOCAL,target+(Y*1280+X)*4,1280*4,address,W*4,W*4,H);
     gcmSurface s={};
     s.colorFormat=GCM_SURFACE_X8R8G8B8;s.colorTarget=GCM_SURFACE_TARGET_0;
     s.colorOffset[0]=target;s.colorPitch[0]=1280*4;
@@ -161,32 +173,63 @@ void gpu_begin(u32 target,bool lobby,int star,int slot,u32 *pixels,u32 address){
     rsxSetScissor(ctx,0,0,1280,720);
 
     rsxSetClearDepthStencil(ctx,0xffffff00);
-    rsxClearSurface(ctx,GCM_CLEAR_Z);
+    rsxSetClearColor(ctx,0xff000000);
+    rsxClearSurface(ctx,lobby?GCM_CLEAR_Z:GCM_CLEAR_M);
     float scale[]={W*.5f,-H*.5f,.5f,0},bias[]={640,360,.5f,0};
     rsxSetViewport(ctx,X,Y,W,H,0,1,scale,bias);
     rsxSetScissor(ctx,X,Y,W,H);
     rsxSetBlendEnable(ctx,0);
     rsxSetDepthTestEnable(ctx,1);
+    rsxInvalidateVertexCache(ctx);
+    if(!lobby && opaqueEnd){
+        rsxSetDepthFunc(ctx,GCM_LEQUAL);
+        rsxSetCullFaceEnable(ctx,0);
+        flat.use();
+        bind(0,address,32,4,GCM_LOCATION_CELL);
+        bind(3,address+16,32,4,GCM_LOCATION_CELL);
+        rsxDrawVertexArray(ctx,GCM_TYPE_TRIANGLES,0,opaqueEnd);
+        gpu_draws++;
+    }
     rsxSetDepthFunc(ctx,GCM_LESS);
     rsxSetFrontFace(ctx,GCM_FRONTFACE_CCW);
     rsxSetCullFaceEnable(ctx,1);
-    rsxInvalidateVertexCache(ctx);
-    model.use();
-    rsxLoadVertexProgramParameterBlock(ctx,57,4,r_projection_view().m);
+    (cpuSkin?world:model).use();
+    rsxLoadVertexProgramParameterBlock(ctx,cpuSkin?0:57,4,r_projection_view().m);
 }
 
-static void bind(int attr,u32 addr,int stride,int count,u8 loc=GCM_LOCATION_RSX){
-    rsxBindVertexArrayAttrib(ctx,attr,0,addr,stride,count,GCM_VERTEX_DATA_TYPE_F32,loc);
+void gpu_effects(){
+    if(lobbyScene || scene.count==opaqueEnd)return;
+    rsxSetDepthWriteEnable(ctx,0);
+    rsxSetCullFaceEnable(ctx,0);
+    rsxSetBlendEnable(ctx,1);
+    rsxSetBlendFunc(ctx,GCM_SRC_ALPHA,GCM_ONE_MINUS_SRC_ALPHA,GCM_ONE,GCM_ZERO);
+    flat.use();
+    bind(0,frameAddress,32,4,GCM_LOCATION_CELL);
+    bind(3,frameAddress+16,32,4,GCM_LOCATION_CELL);
+    rsxDrawVertexArray(ctx,GCM_TYPE_TRIANGLES,opaqueEnd,scene.count-opaqueEnd);
+    gpu_draws++;
 }
+
 int gpu_fighter(const Fighter &f,float ghost,float rim,V3 eye){
     if(unsigned(f.idx)>=6 || unsigned(f.skin)>=9)return 0;
     GpuMesh &g=meshes[f.idx];
     cacheColors(f.idx,f.skin);
-    bind(0,g.vb,28,3);bind(1,g.vb+12,28,1);bind(2,g.vb+16,28,3);
+    if(cpuSkin){
+        const Model &m=models[f.idx];
+        if(player>=3)return 0;
+        const unsigned skinCursor=SceneBytes+player*MB;
+        if(skinWorld(m,f,(WorldVertex*)(frame+skinCursor),poses[flipSlot][player]))
+            __asm__ volatile("sync" ::: "memory");
+        player++;
+        bind(0,frameAddress+skinCursor,24,3,GCM_LOCATION_CELL);
+        bind(2,frameAddress+skinCursor+12,24,3,GCM_LOCATION_CELL);
+    }else{
+        bind(0,g.vb,28,3);bind(1,g.vb+12,28,1);bind(2,g.vb+16,28,3);
+        float rows[19][12];
+        for(int j=0;j<19;j++)memcpy(rows[j],f.nodes[boneNode[j]].world.m,48);
+        rsxLoadVertexProgramParameterBlock(ctx,0,57,rows[0]);
+    }
     bind(3,g.color[g.ready[f.skin]?f.skin:0],12,3);
-    float rows[19][12];
-    for(int j=0;j<19;j++)memcpy(rows[j],f.nodes[boneNode[j]].world.m,48);
-    rsxLoadVertexProgramParameterBlock(ctx,0,57,rows[0]);
     const V3 root=f.nodes[N_ROOT].pos;
     float distance=v3_len(v3_sub(eye,root));
     bool far=distance>10 && (!lobbyScene || ghost>.5f);
@@ -195,17 +238,19 @@ int gpu_fighter(const Fighter &f,float ghost,float rim,V3 eye){
                              {.26f,.036f,.69f},{.93f,.33f,.007f},{.007f,.51f,.46f}};
     V3 bc=colors[f.idx];
     float params[]={eye.x,eye.y,eye.z,1,0,ghost,rim,0,bc.x,bc.y,bc.z,lobbyScene?1.f:0.f};
-    rsxLoadVertexProgramParameterBlock(ctx,61,3,params);
+    rsxLoadVertexProgramParameterBlock(ctx,cpuSkin?4:61,3,params);
     rsxSetCullFace(ctx,GCM_CULL_BACK);
     rsxDrawIndexArray(ctx,GCM_TYPE_TRIANGLES,far?g.lod:g.ib,count,GCM_INDEX_TYPE_16B,GCM_LOCATION_RSX);
     gpu_draws++;
     // Skip the shell for dimmed silhouettes and very small distant models.
     if(ghost<.5f && distance<20){
-        float ink[]={lobbyScene?.028f:.019f,0,0,1};
-        rsxLoadVertexProgramParameterBlock(ctx,62,1,ink);
+        float ink[]={clampf(distance*.002f,.008f,.024f),0,0,1};
+        rsxLoadVertexProgramParameterBlock(ctx,cpuSkin?5:62,1,ink);
+        rsxSetDepthWriteEnable(ctx,0);
         rsxSetCullFace(ctx,GCM_CULL_FRONT);
         rsxDrawIndexArray(ctx,GCM_TYPE_TRIANGLES,g.lod,g.count,GCM_INDEX_TYPE_16B,GCM_LOCATION_RSX);
         gpu_draws++;
+        rsxSetDepthWriteEnable(ctx,1);
         count+=g.count;
     }
     return count/3;
@@ -223,7 +268,7 @@ void gpu_ui(void *buffer,u32 address){
             if(!c){x++;continue;}
             int start=x++;
             while(x<640 && row[x]==c)x++;
-            if((count+4)*sizeof(Point)>5*1024*1024)break;
+            if((count+4)*sizeof(Point)>UiBytes)break;
             float left=start/320.f-1,right=x/320.f-1,top=1-y/240.f,bottom=1-(y+1)/240.f;
             Point v={left,top,((c>>16)&255)/255.f,((c>>8)&255)/255.f,(c&255)/255.f,(c>>24)/255.f};
             out[count++]=v;v.y=bottom;out[count++]=v;

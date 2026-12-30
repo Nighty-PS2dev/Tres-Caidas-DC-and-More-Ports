@@ -540,19 +540,39 @@ int main(int argc, char **argv) {
 #ifdef RSX_COMPAT
     const u32 layerSize=3*1024*1024;
 #else
-    const u32 layerSize=8*1024*1024;
+    u32 layerSize=FrameBytes;
 #endif
     u8 *staging=(u8*)memalign(0x100000,layerSize*2);
     static_assert(960*720*4<=3*1024*1024,"DMA staging size");
-    if(!staging || gcmMapMainMemory(staging,layerSize*2,&sourceOffset)!=0)return 1;
+    if(!staging || gcmMapMainMemory(staging,layerSize*2,&sourceOffset)!=0){
+#ifdef RSX_COMPAT
+        return 1;
+#else
+        free(staging);
+        layerSize=3*1024*1024;
+        staging=(u8*)memalign(0x100000,layerSize*2);
+        if(!staging || gcmMapMainMemory(staging,layerSize*2,&sourceOffset)!=0)return 1;
+#endif
+    }
     memset(colorBuffer[0],0,width*height*4);
     memset(colorBuffer[1],0,width*height*4);
     if(!compat_init())return 1;
     r_set_framebuffer(nullptr);
     // RPCS3 can freeze on the first vertex program, before a fallback is possible.
-    bool accelerated=false;
+    bool accelerated=false,choosing=false;
 #ifndef RSX_COMPAT
-    bool gpuAttempted=false,gpuReady=false;
+    choosing=layerSize==FrameBytes;
+    bool gpuAttempted=false,gpuReady=false,hybrid=true;
+    auto selectRoute=[&](bool rsx,bool ppu){
+        if(rsx && !gpuAttempted){
+            gpuAttempted=true;
+            gpuReady=layerSize==FrameBytes && gpu_init(context);
+        }
+        hybrid=ppu;
+        accelerated=rsx && gpuReady;
+        gpu_reset_stage();
+        choosing=false;
+    };
 #endif
 
     sysUtilRegisterCallback(0,system_event,nullptr);
@@ -649,15 +669,19 @@ int main(int argc, char **argv) {
             }
             ctrls[c].connected = connected;
             uint32_t press = btn & ~prev_btn[c];
+#ifndef RSX_COMPAT
+            if(choosing){
+                if(press&CONT_CIRCLE)selectRoute(false,false);
+                else if(press&CONT_CROSS)selectRoute(true,true);
+                else if(press&CONT_TRIANGLE)selectRoute(true,false);
+                prev_btn[c]=btn;
+                continue;
+            }
+#endif
             if (press & 0x800) {
 #ifndef RSX_COMPAT
                 if(mode==M_LOBBY && (btn&CONT_L1) && (btn&CONT_R1)){
-                    if(!gpuAttempted){
-                        gpuAttempted=true;
-                        gpuReady=gpu_init(context);
-                    }
-                    accelerated=gpuReady && !accelerated;
-                    gpu_reset_stage();
+                    selectRoute(!accelerated || hybrid,!accelerated);
                     diagnostics=true;
                 } else
 #endif
@@ -1034,6 +1058,10 @@ int main(int argc, char **argv) {
         r_budget_begin(90000);
         const bool lobby=mode==M_LOBBY || mode==M_MODESEL;
         if(lobby && !accelerated)compat_begin(mode==M_LOBBY?display[featured]:-1);
+        u32 offset=curBuf*layerSize;
+#ifndef RSX_COMPAT
+        if(accelerated)gpu_scene(staging+offset,hybrid);
+#endif
         if(!lobby) r_draw_sky();
         if (mode == M_GAME) {
             r_draw_parts(arena.nodes, arena.parts, arena.nparts);
@@ -1051,6 +1079,9 @@ int main(int argc, char **argv) {
             }
         }
 
+#ifndef RSX_COMPAT
+        if(accelerated)gpu_transparent();
+#endif
         if(!lobby) r_draw_beams((float)(now % 10000000) * 0.001f);
         if (mode == M_GAME) {
             for (int p = 0; p < nply; p++) {
@@ -1062,7 +1093,6 @@ int main(int argc, char **argv) {
         }
         if(!lobby) fx_draw(cam.eye.x,cam.eye.y,cam.eye.z);
         auto drawModel=compat_draw;
-        u32 offset=curBuf*layerSize;
 #ifndef RSX_COMPAT
         if(accelerated){
             drawModel=gpu_fighter;
@@ -1074,7 +1104,7 @@ int main(int argc, char **argv) {
         if(mode==M_GAME){
             for(int p=0;p<nply;p++) if(!plys[p].elim)
                 caras+=drawModel(*plys[p].f,0,0,cam.eye);
-        } else if(lobby){
+        } else if(lobby && !choosing){
             for(int s=0;s<3;s++)
                 caras+=drawModel(fs[display[s]],s==featured?0:.74f,s==featured?.7f:.885f,cam.eye);
         } else if(pv_ch>=0) caras=drawModel(pv,0,.6f,cam.eye);
@@ -1082,9 +1112,18 @@ int main(int argc, char **argv) {
         for(int s=0;s<3;s++) if(slots[s].claimed>=0) overlay=true;
 #ifndef RSX_COMPAT
 
+        if(accelerated)gpu_effects();
         if(accelerated && overlay) memset(r_fb(),0,640*480*4);
 #endif
         font_begin();
+        if(choosing){
+            ui_panel(62,146,516,180,0xf51d0b1f,UI_BOR);
+            ui_text(86,160,UI_SEL,"TRES CAIDAS   01.02   /   VIDEO");
+            ui_text(86,197,UI_TXT,"X           PPU + RSX");
+            ui_text(86,224,UI_TXT,"Triangulo   RSX + skinning GPU");
+            ui_text(86,251,UI_TXT,"Circulo     PPU + DMA");
+            ui_text(86,289,UI_SEL,"Intel HD 5500 con error mix: Circulo");
+        }
         if(mode==M_GAME && winner==-1)pickup.draw();
         if(mode==M_LOBBY){
             for(int s=0;s<3;s++){
@@ -1320,7 +1359,7 @@ int main(int argc, char **argv) {
             const char *route="PPU+DMA";
             unsigned draws=0;
 #ifndef RSX_COMPAT
-            if(accelerated){route="RSX";draws=gpu_draws+1;} // panel adds one batch
+            if(accelerated){route=hybrid?"PPU+RSX":"GPU+RSX";draws=gpu_draws+1;} // panel adds one batch
             else if(gpuAttempted && !gpuReady)route="DMA ERR";
 #endif
             snprintf(line,sizeof(line),"%s  %d FPS  %u.%u ms  %d tri  %u DC",route,fps_show,
@@ -1334,14 +1373,14 @@ int main(int argc, char **argv) {
         ui_flush();
 #ifndef RSX_COMPAT
         if(accelerated){
-            if(overlay)gpu_ui(staging+offset+3*1024*1024,sourceOffset+offset+3*1024*1024);
+            if(overlay)gpu_ui(staging+offset+SceneBytes+SkinBytes,sourceOffset+offset+SceneBytes+SkinBytes);
         } else
 #endif
         {
-            compat_present((u32*)(staging+offset),lobby);
+            compat_safe((u32*)(staging+offset),lobby);
             __asm__ volatile("sync" ::: "memory");
             rsxSetTransferData(context,GCM_TRANSFER_MAIN_TO_LOCAL,
-                               colorOffset[curBuf]+160*4,width*4,sourceOffset+offset,960*4,960*4,720);
+                               colorOffset[curBuf]+(18*1280+184)*4,width*4,sourceOffset+offset,912*4,912*4,684);
         }
         unsigned beforeWait=diagnostics?micros():0;
         /* flip */

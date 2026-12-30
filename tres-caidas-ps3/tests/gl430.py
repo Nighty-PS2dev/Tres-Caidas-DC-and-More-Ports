@@ -25,12 +25,23 @@ def test(src):
  gl('DeleteShader',None,I)(sh)
  print("OK" if ok.value else "FAIL",b.value.strip()[:500])
 
+ return bool(ok.value)
+
 log = Path(sys.argv[1]).read_text(encoding="utf8", errors="replace")
 end = log.rindex("// RPCS3 hash: 8CAA542CC7EE9955.vp")
 source = log[log.rindex("#version 430", 0, end):end]
 integer = "_select(bits - 65536, bits, sign_check)"
-floating = "mix(vec4(bits - 65536), vec4(bits), sign_check)"
+floating = "_select(vec4(bits - 65536), vec4(bits), sign_check)"
 assert source.count(integer) == 1 and "a0.x+" in source
+# Specialize the captured descriptor, leaving the common decoder intact.
+field="attribute_desc desc = fetch_desc(location);"
+assert source.count(field)==1
+for fmt in ("FLOAT32","FLOAT16","UNORM8","SINT16","COMP32"):
+    variant=source.replace(field,field+" desc.type = uint(VTX_FMT_"+fmt+");")
+    print(fmt, end=" ")
+    test(variant)
+print("unused decoder",end=" ")
+test(source[:source.index("void vs_main")]+"void main(){gl_Position=vec4(1.);}")
 for label, shader in [
     ("original", source),
     ("static bone indices", source.replace("a0.x+", "0+")),
@@ -39,7 +50,8 @@ for label, shader in [
         "#version 430\n#extension GL_EXT_shader_integer_mix : enable")),
 ]:
     print(label, end=" ")
-    test(shader)
+    ok=test(shader)
+    if label=="float mix": assert ok
 fn(l.wglMakeCurrent,I,P,P)(None,None)
 fn(l.wglDeleteContext,I,P)(rc)
 fn(u.ReleaseDC,I,P,P)(win,dc)
