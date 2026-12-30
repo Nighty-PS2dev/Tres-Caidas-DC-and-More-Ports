@@ -57,8 +57,8 @@ void fighter_build_ext(Fighter *f, int idx, int skin) {
     memset(f,0,sizeof(*f));
     f->idx=idx;
     f->skin=skin;
-    f->sq=f->eyeCur=1;
-    f->blinkT=1+(rand()%200)*.01f;
+    f->sq=f->eyeCur=f->eyeRight=1;
+    f->blinkT=1+idx*.7f;
     f->hipCur=f->previous.y=.6f;
     static const int parent[19]={-1,0,1,1,1,0,0,1,2,2,8,9,2,2,2,2,0,3,4};
     rig_init(f->nodes,-1,v3(0,0,0));
@@ -78,7 +78,7 @@ void fighter_build(Fighter *f, int idx) {
 }
 
 // gm.face: shared facial animation and inertial response of ears and gills.
-static void face(Fighter *f,float dt,float eyeT,float brow,float jaw){
+static void face(Fighter *f,float dt,float eyeT,float brow,float jaw,float right=-1,float gaze=0){
     Node *N=f->nodes;
     f->blinkT -= dt;
     if (f->blinkT < 0) {
@@ -89,11 +89,14 @@ static void face(Fighter *f,float dt,float eyeT,float brow,float jaw){
     f->blinkV -= dt * 7.5f;
     if (f->blinkV < 0) f->blinkV = 0;
     float bl = 1.0f - sinf(clampf(f->blinkV, 0, 1) * (float)M_PI);
-    f->eyeCur += (eyeT - f->eyeCur) * (1.0f - expf(-26.0f * dt));
-    float ey = f->eyeCur * bl;
-    if (ey < 0.07f) ey = 0.07f;
-    N[N_EYEL].scl.y = ey;
-    N[N_EYER].scl.y = ey;
+    const float ease=1-expf(-26*dt);
+    static const float look[]={.11f,.12f,.10f,.13f,.12f,.06f};
+    f->eyeCur+=(eyeT-f->eyeCur)*ease;
+    f->eyeRight+=((right<0?eyeT:right)-f->eyeRight)*ease;
+    f->gaze+=(gaze-f->gaze)*ease;
+    N[N_EYEL].scl.y=fmaxf(.07f,f->eyeCur*bl);
+    N[N_EYER].scl.y=fmaxf(.07f,f->eyeRight*bl);
+    N[N_PUPL].rot.y=N[N_PUPR].rot.y=look[f->idx]*f->gaze;
 
     f->jawCur += (jaw - f->jawCur) * (1.0f - expf(-26.0f * dt));
     float c=fmaxf(.001f,f->jawCur);
@@ -277,7 +280,7 @@ void fighter_animate(Fighter *f, Sim *s, float dt) {
  * Celebrate: brazos arriba + brinco (win && fest==="brazos").
  * La cola (apply/hip/squash/face) es la misma de fighter_animate.
  */
-void fighter_menu(Fighter *f, float dt, int celebrate, float camYaw) {
+void fighter_menu(Fighter *f, float dt, int celebrate, float camYaw,int focus) {
     f->t += dt;
     int i = f->idx;
 
@@ -298,7 +301,7 @@ void fighter_menu(Fighter *f, float dt, int celebrate, float camYaw) {
 
     float s = sinf(f->t * 2.6f + (float)i * 1.7f);
     float r = sinf(f->t * 5.2f + (float)i);
-    float g = 0.6f, d = 9.0f;
+    float g = 0.6f+s*.015f, d = 9.0f;
 
     /* b[16] (cola) en idle de menu: (0, 0, s*.25) */
     N[N_TAIL].rot.z = s * 0.25f;
@@ -306,7 +309,7 @@ void fighter_menu(Fighter *f, float dt, int celebrate, float camYaw) {
 
     if (celebrate) {
         /* win + fest brazos: brazos arriba, brinco con |r| */
-        d = 12.0f;
+        S(J_CAPE,.5f+r*.12f,0,0);
         g = 0.6f + fabsf(r) * 0.2f;
         S(J_TORSO, -0.15f, 0, s * 0.08f);
         S(J_HEAD, -0.2f, 0, -s * 0.12f);
@@ -389,7 +392,26 @@ void fighter_menu(Fighter *f, float dt, int celebrate, float camYaw) {
     N[N_ROOT].scl = v3(sxz, sy, sxz);
 
     float eyeT=1, brow=celebrate?1:0, jaw=celebrate?.75f:0;
-    face(f,dt,eyeT,brow,jaw);
+    float right=eyeT,gaze=0;
+    if(!celebrate){
+        if(!focus){
+            brow=.5f;
+            jaw=.35f;
+        }else{
+            gaze=focus<0?-.8f:.8f;
+            if(i==1){eyeT=right=.8f;brow=.9f;}
+            if(i==2){
+                brow=-.35f;
+                float phase=fmodf(f->t,4.8f);
+                if(phase<1.2f){
+                    eyeT=phase<.6f?.08f:1.1f;
+                    right=phase<.6f?1.1f:.08f;
+                }
+            }
+        }
+    }
+    face(f,dt,eyeT,brow,jaw,right,gaze);
+
 
     rig_update(f->nodes, F_NODE_COUNT);
 }

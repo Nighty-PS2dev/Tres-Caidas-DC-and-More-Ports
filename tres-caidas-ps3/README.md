@@ -79,3 +79,97 @@ ejecuta `python extract.py` y `python dress.py` con Playwright, Edge,
 Pillow, fontTools y Brotli. La variable EDGE permite indicar el ejecutable.
 La extracciÃ³n se hace en memoria sin sobrescribir el HTML. Para regenerar
 los programas experimentales usa `python shaders.py RUTA_A_RSX-CGC`.
+## Renderizado RSX y compatibilidad
+
+La compilación normal usa `COMPAT=0`. La PPU anima los huesos y dibuja la
+arena, los efectos y los controles 2D. El RSX dibuja a los luchadores en
+3D sobre el fondo transferido por DMA. Se reservan 18 píxeles arriba y
+abajo de la salida 1280 × 720. Escenario, personajes e interfaz comparten
+el rectángulo 4:3 de 912 × 684. La cámara del lobby usa los 34 grados del
+HTML y la posición muestreada durante la extracción. Los tres puntos de
+apoyo corresponden a los podios de la captura fija. El destacado usa una
+pose de reposo en lugar del salto de victoria.
+
+En la HD 5500, RPCS3 0.0.44-20798 con OpenGL 4.3 solicitó GLSL 4.50 al
+cargar texturas. Esta ruta evita las llamadas a rsxLoadTexture y los
+samplers. El código Cg se compila para RSX. RPCS3 decide el GLSL emitido
+y sus programas internos. La compatibilidad en ese controlador y los FPS
+siguen pendientes de prueba. Para recuperar la rasterización PPU en Linux
+usa `make clean && make COMPAT=1 pkg`. Limpia también antes de volver al
+modo normal. La ruta PPU conserva el encuadre antiguo de 960 × 720.
+
+### Costes y decisiones
+
+- El lobby anterior proyectaba y sombreaba cada vértice en PPU, recorría
+  143 596 triángulos de los tres primeros personajes y buscaba bordes
+  vecinos al componer 691 200 píxeles por cuadro. El coste se deduce del
+  código y los recursos. No se ha perfilado el controlador.
+- Se ordenan los vértices por hueso una vez, se resta el pivote y se
+  cargan posiciones, normales e índices de 16 bits en memoria local RSX.
+  El peso único de cada vértice permite usar tres filas por hueso. Cada
+  luchador recibe 912 bytes de matrices por cuadro. El programa de vértices
+  selecciona las filas mediante ATTR1. Los colores de cada traje se
+  calculan al primer uso y quedan residentes. El patrón se interpola
+  entre vértices, con menos detalle que una textura por fragmento.
+- El cuerpo usa una llamada indexada por personaje. Antes, la variante
+  experimental enviaba hasta 19 por pasada. El contorno usa una segunda
+  llamada con caras delanteras descartadas e índices reducidos. Se omite
+  en las figuras atenuadas y a partir de 20 unidades. El lobby inicial
+  envía cuatro llamadas de personajes. La interfaz dinámica se agrupa en
+  una llamada de quads por tramos de color. El límite es 54 613 tramos.
+- La luz, el brillo, el rebote de color y el borde siguen aproximaciones
+  por vértice de las fórmulas del HTML. Las sombras del podio son elipses
+  de contacto. La arena conserva su propia profundidad por software, así
+  que puede haber diferencias de oclusión con objetos de primer plano.
+  Las miradas y guiños reproducen parte de las expresiones del lobby.
+- Dos áreas de memoria mapeada permiten preparar el cuadro siguiente
+  mientras se presenta el anterior. Solo se espera el flip previo antes
+  de encolar otro. El fondo del lobby se recompone al cambiar la selección.
+  Sigue habiendo una copia DMA de 2 495 232 bytes por cuadro. En combate
+  también hay rasterización y escalado de la arena en PPU.
+- No se añadió trabajo SPU. Con el skinning en RSX, trasladar 19 matrices
+  por personaje a una tarea SPU añadiría comunicación y sincronización.
+  Si el tiempo PPU en combate es alto, conviene medir la arena y el
+  escalado por separado antes de repartir bloques entre SPU.
+
+### Detalle y reproducción
+
+`python lod.py` genera `assets/lod.bin` a partir de `roster.bin`. Contrae
+aristas cortas de color coincidente y normales cercanas, comprueba vecinos
+y orientación, y mantiene los índices de la cabeza, ojos, pupilas, cejas,
+mandíbula, orejas, capa y cola. El cuerpo usa el nivel reducido a más de
+10 unidades, salvo el destacado del lobby. Los conteos excluyen el contorno.
+
+| Luchador | Original | Reducido |
+|---|---:|---:|
+| Ajolote | 48 396 | 43 142 |
+| Nopalón | 48 820 | 43 558 |
+| Tecolote | 46 380 | 40 274 |
+| Catrina | 56 316 | 48 684 |
+| Jaguar | 56 028 | 49 918 |
+| Tlacuache | 44 220 | 38 966 |
+
+Los recursos están incluidos. Para renovar las mallas ejecuta
+`python extract.py`, `python dress.py` y `python lod.py` con Playwright,
+Edge, Pillow, fontTools y Brotli. EDGE indica el ejecutable. El HTML se
+instrumenta en memoria. Si cambian los tamaños, actualiza las validaciones
+en roster.h y gpu.cpp. Para recompilar los programas usa
+`python shaders.py RUTA_A_RSX-CGC`. Comprueba los registros de model.vp
+antes de cambiar de compilador. Los huesos usan c0–56, la cámara c57–61,
+el estilo c62 y el rebote c63.
+
+### Medición en RPCS3
+
+Instala el PKG completo. Compara con el respaldo usando la misma resolución,
+controlador y configuración. Tras calentar la caché, mide 30 segundos en
+el lobby inicial, en el editor y en una partida de tres luchadores. SELECT
+muestra FPS, triángulos del cuerpo, milisegundos de preparación PPU desde
+el inicio del render y espera del flip anterior. Los tiempos se promedian
+cada segundo. La espera incluye VSync y no mide exclusivamente GPU.
+El panel añade trabajo de interfaz. Contrasta también con el contador de
+RPCS3 sin el panel. Para 60 FPS el presupuesto total es 16,67 ms por cuadro.
+Verifica pies, botones inferiores, pestañeo, cambios de traje y contornos.
+
+Ejecuta tambiÃ©n `python tests/assets.py` para comprobar los Ã­ndices por
+hueso, los atributos y constantes de los shaders y la proyecciÃ³n de las
+tres raÃ­ces a menos de cinco pÃ­xeles de los centros de los podios.

@@ -1,143 +1,15 @@
-#include "compat.h"
-#include <algorithm>
-#include <cstdio>
-#include <cstdlib>
-#include <cstring>
-
-extern const Mat4 &r_projection_view();
-extern void r_clear_depth();
+#include "roster.h"
 namespace {
-using Pixel=uint32_t;
-struct Bone {uint32_t count; V3 bind;};
-struct Source {uint32_t vertices,indices; Bone joint[19];};
-struct Vertex {V3 p,n,color;};
-struct Dress {float mask[4],uv[4];};
-struct Projected {float x,y,z;Pixel color;};
-struct Model {
-    Source *source;
-    Vertex *vertices;
-    uint16_t *indices;
-    Dress *dress;
-    Pixel *colors;
-    int skin;
-    unsigned first[20];
-};
-static Model models[6];
 static Projected screen[32768];
-static Pixel *stage,*names,*patterns;
-static Pixel paper[960*720];
-static int lastStar=-2;
-
-static void *readFile(const char *name,size_t size){
-    char path[128];
-    snprintf(path,sizeof(path),"/dev_hdd0/game/TCPS30001/USRDIR/%s",name);
-    FILE *fp=fopen(path,"rb");
-    if(!fp)return nullptr;
-    void *p=malloc(size);
-    bool ok=p && fread(p,1,size,fp)==size;
-    fclose(fp);
-    if(!ok){ free(p);return nullptr; }
-    return p;
-}
-static unsigned srgb(float x){
-    float c=x<=.0031308f?12.92f*x:1.055f*powf(x,1/2.4f)-.055f;
-    return unsigned(clampf(c,0,1)*255+.5f);
-}
-static void dress(Model &m,int skin){
-    if(m.skin==skin)return;
-    m.skin=skin;
-    for(unsigned i=0;i<m.source->vertices;i++){
-        const V3 &c=m.vertices[i].color;
-        const Dress &d=m.dress[i];
-        Pixel rgb=0xff000000|(srgb(c.x)<<16)|(srgb(c.y)<<8)|srgb(c.z);
-        if(skin){
-            for(int k=0;k<3;k++)if(d.mask[k])rgb=0xff000000|SKIN_C[skin][k];
-            if(d.mask[0] || (d.mask[3] && SKIN_FULL[skin])){
-                rgb=0xff000000|SKIN_C[skin][0];
-                int j=(skin==3||skin==6)?2:0;
-                int x=int(floorf(d.uv[j]*256))&255,y=int(floorf(d.uv[j+1]*256))&255;
-                Pixel pat=patterns[skin*65536+y*256+x];
-                rgb=blend_pixel(rgb,pat,pat>>24);
-            }
-        }
-        m.colors[i]=rgb;
-    }
-}
 static V3 localDir(const Mat4 &m,V3 d){
     const float *a=m.m;
     return v3_norm(v3(a[0]*d.x+a[4]*d.y+a[8]*d.z,a[1]*d.x+a[5]*d.y+a[9]*d.z,a[2]*d.x+a[6]*d.y+a[10]*d.z));
 }
 }
 
-bool compat_init(){
-    stage=(Pixel*)readFile("lobby.argb",960*720*4);
-    names=(Pixel*)readFile("stars.argb",6*320*144*4);
-    patterns=(Pixel*)readFile("patterns.argb",9*256*256*4);
-    auto data=(unsigned char*)readFile("roster.bin",7721304);
-    auto uv=(Dress*)readFile("dress.bin",5260864);
-    if(!stage || !names || !patterns || !data || !uv)return false;
-    auto end=data+7721304;
-    auto uvEnd=uv+5260864/sizeof(Dress);
-    for(Model &m:models){
-        if(end-data<(int)sizeof(Source))return false;
-        m.source=(Source*)data;
-        data+=sizeof(Source);
-        unsigned n=m.source->vertices,count=m.source->indices;
-        if(n>32768 || count>300000 || uvEnd-uv<n ||
-           size_t(end-data)<n*sizeof(Vertex)+((count*2+3)&~3u))return false;
-        m.vertices=(Vertex*)data;
-        m.dress=uv;uv+=n;
-        data+=n*sizeof(Vertex);
-        m.indices=(uint16_t*)data;
-        data+=(count*2+3)&~3u;
-        m.colors=(Pixel*)malloc(n*sizeof(Pixel));
-        if(!m.colors)return false;
-        m.skin=-1;
-        // Three.js uses a single bone with unit weight per vertex.
-        // Sort once by bone, retaining every triangle and its winding.
-        Vertex *sorted=(Vertex*)malloc(sizeof(Vertex)*n);
-        Dress *fabric=(Dress*)malloc(sizeof(Dress)*n);
-        int *map=(int*)malloc(n*sizeof(int));
-        if(!sorted || !fabric || !map)return false;
-        std::fill_n(map,n,-1);
-        unsigned w=0,idx=0;
-        for(int j=0;j<19;j++){
-            const Bone &b=m.source->joint[j];
-            if(b.count%3 || b.count>count-idx)return false;
-            m.first[j]=w;
-            for(unsigned k=0;k<b.count;k++,idx++){
-                unsigned old=m.indices[idx];
-                if(old>=n)return false;
-                if(map[old]<0){
-                    sorted[w]=m.vertices[old];
-                    sorted[w].p=v3_sub(sorted[w].p,b.bind);
-                    fabric[w]=m.dress[old];
-                    map[old]=w++;
-                }
-                if(unsigned(map[old])<m.first[j])return false;
-                m.indices[idx]=map[old];
-            }
-        }
-        m.first[19]=w;
-        if(idx!=count || w!=n)return false;
-        memcpy(m.vertices,sorted,n*sizeof(Vertex));
-        memcpy(m.dress,fabric,n*sizeof(Dress));
-        free(map);free(sorted);free(fabric);
-        dress(m,0);
-    }
-    return data==end && uv==uvEnd;
-}
-
+bool compat_init(){return loadRoster();}
 void compat_begin(int star){
-    if(star!=lastStar){
-        memcpy(paper,stage,sizeof(paper));
-        if(star>=0)for(int y=0;y<144;y++)for(int x=0;x<320;x++){
-            Pixel c=names[(star*144+y)*320+x];
-            Pixel &p=paper[(80+y)*960+640+x];
-            p=blend_pixel(p,c,c>>24);
-        }
-        lastStar=star;
-    }
+    composeStage(star);
     r_clear_depth();
     memset(r_fb(),0,640*480*4);
 }

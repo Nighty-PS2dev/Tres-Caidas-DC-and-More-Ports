@@ -1,4 +1,5 @@
 #include "gpu.h"
+#include "roster.h"
 #include <cstring>
 #include <cmath>
 #include <cstdio>
@@ -6,17 +7,6 @@
 
 #define ASSET(name,path) extern const u8 name[]; \
     __asm__(".section .rodata\n.balign 128\n.globl " #name "\n" #name ":\n.incbin \"assets/" path "\"\n.section .text\n")
-static u8 *loadAsset(const char *name,long expected){
-    char path[128];
-    snprintf(path,sizeof(path),"/dev_hdd0/game/TCPS30001/USRDIR/%s",name);
-    FILE *fp=fopen(path,"rb");
-    if(!fp)return nullptr;
-    u8 *p=(u8*)malloc(expected);
-    bool ok=p && fread(p,1,expected,fp)==(size_t)expected;
-    fclose(fp);
-    if(!ok){free(p);return nullptr;}
-    return p;
-}
 ASSET(model_vp,"model.vpo");
 ASSET(model_fp,"model.fpo");
 ASSET(layer_vp,"layer.vpo");
@@ -25,7 +15,7 @@ ASSET(layer_fp,"layer.fpo");
 extern const Mat4 &r_projection_view();
 extern const int boneNode[19];
 static gcmContextData *ctx;
-static u32 depth,background,names,quad,patterns;
+static u32 depth;
 static bool failed;
 
 static u32 upload(const void *src,u32 size) {
@@ -65,66 +55,88 @@ struct Program {
     }
 };
 static Program model,layer;
-struct Bone {u32 count; V3 bind;};
-struct Source {u32 vertices,indices; Bone joint[19];};
-struct Model {const Source *src;u32 vb,ib,uv;};
-static Model models[6];
+
+struct Packed {V3 p;float bone;V3 normal;};
+struct GpuMesh {u32 vb,ib,lod,count,color[9];bool ready[9];};
+static GpuMesh meshes[6];
+static int currentStar[2]={-2,-2};
+static const int W=912,H=684,X=(1280-W)/2,Y=(720-H)/2;
+static bool lobbyScene;
+static unsigned short sourceX[2][W];
+static void cacheColors(int idx,int skin){
+    GpuMesh &g=meshes[idx];
+    if(g.ready[skin])return;
+    Model &m=models[idx];
+    dress(m,skin);
+    float linear[256];
+    for(int i=0;i<256;i++){
+        float c=i/255.f;
+        linear[i]=c<=.04045f?c/12.92f:powf((c+.055f)/1.055f,2.4f);
+    }
+    unsigned n=m.source->vertices;
+    V3 *rgb=new V3[n];
+    for(unsigned i=0;i<n;i++){
+        u32 c=m.colors[i];
+        rgb[i]=skin?v3(linear[(c>>16)&255],linear[(c>>8)&255],linear[c&255]):m.vertices[i].color;
+    }
+    g.color[skin]=upload(rgb,n*sizeof(V3));
+    delete[] rgb;
+    g.ready[skin]=!failed;
+}
 
 bool gpu_init(gcmContextData *context){
     ctx=context;
+    for(int x=0;x<W;x++){
+        sourceX[0][x]=(2*x+1)*640/(2*W);
+        sourceX[1][x]=(2*x+1)*960/(2*W);
+    }
+    if(!loadRoster())return false;
     model.init(model_vp,model_fp);
     layer.init(layer_vp,layer_fp);
     depth=upload(nullptr,1280*720*4);
-    u8 *stage=loadAsset("lobby.argb",960*720*4);
-    u8 *stars=loadAsset("stars.argb",6*320*144*4);
-    u8 *roster=loadAsset("roster.bin",7721304);
-    u8 *dresses=loadAsset("dress.bin",5260864);
-    u8 *maps=loadAsset("patterns.argb",9*256*256*4);
-    if(!stage || !stars || !roster || !dresses || !maps)return false;
-    patterns=upload(maps,9*256*256*4);
-    free(maps);
-    const u8 *uv=dresses;
-    background=upload(stage,960*720*4);
-    names=upload(stars,6*320*144*4);
-    free(stage);free(stars);
-    const float q[]={-1,1,0,1,0,0, -1,-1,0,1,0,1, 1,1,0,1,1,0, 1,-1,0,1,1,1};
-    quad=upload(q,sizeof(q));
-    const u8 *data=roster;
-    for(auto &m:models){
-        m.src=(const Source*)data;
-        data+=sizeof(Source);
-        m.uv=upload(uv,m.src->vertices*32);
-        uv+=m.src->vertices*32;
-        m.vb=upload(data,m.src->vertices*36);
-        data+=m.src->vertices*36;
-        m.ib=upload(data,m.src->indices*2);
-        data+=(m.src->indices*2+3)&~3u;
+    const size_t size=1587276;
+    u8 *lod=(u8*)readFile("lod.bin",size);
+    if(!lod)return false;
+    size_t off=0;
+    for(int k=0;k<6;k++){
+        Model &m=models[k];
+        GpuMesh &g=meshes[k];
+        unsigned n=m.source->vertices;
+        Packed *v=new Packed[n];
+        for(int j=0;j<19;j++)
+            for(unsigned i=m.first[j];i<m.first[j+1];i++)
+                v[i]={m.vertices[i].p,float(3*j),m.vertices[i].n};
+        g.vb=upload(v,n*sizeof(Packed));
+        delete[] v;
+        g.ib=upload(m.indices,m.source->indices*2);
+        if(off+4>size)return false;
+        memcpy(&g.count,lod+off,4);off+=4;
+        if(!g.count || g.count%3 || g.count>m.source->indices || off+2*g.count>size)return false;
+        for(unsigned i=0;i<g.count;i++)if(((u16*)(lod+off))[i]>=n)return false;
+        g.lod=upload(lod+off,g.count*2);
+        off+=(2*g.count+3)&~3u;
+        cacheColors(k,0);
     }
-    free(dresses);
-    return !failed;
+    free(lod);
+    return !failed && off==size;
 }
-static void viewport(int x=160,int y=0,int w=960,int h=720){
-    float scale[]={w*.5f,-h*.5f,.5f,0},bias[]={x+w*.5f,y+h*.5f,.5f,0};
-    rsxSetViewport(ctx,x,y,w,h,0,1,scale,bias);
-    rsxSetScissor(ctx,x,y,w,h);
-}
-static void texture(u32 addr,int w,int h,u8 location,int wrap){
-    gcmTexture t={};
-    t.format=GCM_TEXTURE_FORMAT_A8R8G8B8|GCM_TEXTURE_FORMAT_LIN;
-    t.mipmap=1;t.dimension=GCM_TEXTURE_DIMS_2D;t.remap=0xaae4;
-    t.width=w;t.height=h;t.depth=1;t.location=location;t.pitch=w*4;t.offset=addr;
-    rsxLoadTexture(ctx,0,&t);
-    rsxTextureControl(ctx,0,1,0,0,GCM_TEXTURE_MAX_ANISO_1);
-    rsxTextureFilter(ctx,0,0,GCM_TEXTURE_LINEAR,GCM_TEXTURE_LINEAR,GCM_TEXTURE_CONVOLUTION_QUINCUNX);
-    rsxTextureWrapMode(ctx,0,wrap,wrap,wrap,0,GCM_TEXTURE_ZFUNC_LESS,0);
-}
-static void plane(u32 addr,int w,int h,u8 location){
-    texture(addr,w,h,location,GCM_TEXTURE_CLAMP_TO_EDGE);
-    rsxBindVertexArrayAttrib(ctx,0,0,quad,24,4,GCM_VERTEX_DATA_TYPE_F32,GCM_LOCATION_RSX);
-    rsxBindVertexArrayAttrib(ctx,8,0,quad+16,24,2,GCM_VERTEX_DATA_TYPE_F32,GCM_LOCATION_RSX);
-    rsxDrawVertexArray(ctx,GCM_TYPE_TRIANGLE_STRIP,0,4);
-}
-void gpu_begin(u32 target,bool lobby,u32 pixels){
+
+// Lobby pixels change only on selection. Each flip owns its DMA source.
+void gpu_begin(u32 target,bool lobby,int star,int slot,u32 *pixels,u32 address){
+    lobbyScene=lobby;
+    if(!lobby || currentStar[slot]!=star){
+        if(lobby)composeStage(star);
+        int w=lobby?960:640,h=lobby?720:480;
+        const u32 *src=lobby?paper:r_fb();
+        for(int y=0;y<H;y++){
+            const u32 *row=src+((2*y+1)*h/(2*H))*w;
+            for(int x=0;x<W;x++)
+                pixels[y*W+x]=row[sourceX[lobby][x]];
+        }
+        currentStar[slot]=lobby?star:-2;
+        __asm__ volatile("sync" ::: "memory");
+    }
+    rsxSetTransferData(ctx,GCM_TRANSFER_MAIN_TO_LOCAL,target+(Y*1280+X)*4,1280*4,address,W*4,W*4,H);
     gcmSurface s={};
     s.colorFormat=GCM_SURFACE_X8R8G8B8;s.colorTarget=GCM_SURFACE_TARGET_0;
     s.colorOffset[0]=target;s.colorPitch[0]=1280*4;
@@ -136,83 +148,78 @@ void gpu_begin(u32 target,bool lobby,u32 pixels){
     rsxSetColorMask(ctx,GCM_COLOR_MASK_R|GCM_COLOR_MASK_G|GCM_COLOR_MASK_B|GCM_COLOR_MASK_A);
     rsxSetDepthWriteEnable(ctx,1);
     rsxSetScissor(ctx,0,0,1280,720);
-    rsxSetClearColor(ctx,0xff000000);rsxSetClearDepthStencil(ctx,0xffffff00);
-    rsxClearSurface(ctx,GCM_CLEAR_M);
-    viewport();
-    rsxSetBlendEnable(ctx,0);rsxSetCullFaceEnable(ctx,0);
-    rsxSetDepthTestEnable(ctx,0);rsxSetDepthWriteEnable(ctx,0);
-    rsxInvalidateTextureCache(ctx,GCM_INVALIDATE_TEXTURE);
-    layer.use();
-    if(lobby)plane(background,960,720,GCM_LOCATION_RSX);
-    else plane(pixels,640,480,GCM_LOCATION_CELL);
-    rsxSetDepthTestEnable(ctx,1);rsxSetDepthWriteEnable(ctx,1);
+
+    rsxSetClearDepthStencil(ctx,0xffffff00);
+    rsxClearSurface(ctx,GCM_CLEAR_Z);
+    float scale[]={W*.5f,-H*.5f,.5f,0},bias[]={640,360,.5f,0};
+    rsxSetViewport(ctx,X,Y,W,H,0,1,scale,bias);
+    rsxSetScissor(ctx,X,Y,W,H);
+    rsxSetBlendEnable(ctx,0);
+    rsxSetDepthTestEnable(ctx,1);
     rsxSetDepthFunc(ctx,GCM_LESS);
-    rsxSetFrontFace(ctx,GCM_FRONTFACE_CCW);rsxSetCullFaceEnable(ctx,1);
+    rsxSetFrontFace(ctx,GCM_FRONTFACE_CCW);
+    rsxSetCullFaceEnable(ctx,1);
     model.use();
+    rsxLoadVertexProgramParameterBlock(ctx,57,4,r_projection_view().m);
 }
-static V3 localDir(const Mat4 &m,V3 d){
-    const float *a=m.m;
-    return v3_norm(v3(a[0]*d.x+a[4]*d.y+a[8]*d.z,a[1]*d.x+a[5]*d.y+a[9]*d.z,a[2]*d.x+a[6]*d.y+a[10]*d.z));
+
+static void bind(int attr,u32 addr,int stride,int count,u8 loc=GCM_LOCATION_RSX){
+    rsxBindVertexArrayAttrib(ctx,attr,0,addr,stride,count,GCM_VERTEX_DATA_TYPE_F32,loc);
 }
 int gpu_fighter(const Fighter &f,float ghost,float rim,V3 eye){
-    const Model &m=models[f.idx];
-    const int skin=f.skin;
-    texture(patterns+skin*256*256*4,256,256,GCM_LOCATION_RSX,GCM_TEXTURE_REPEAT);
-    rsxBindVertexArrayAttrib(ctx,9,0,m.uv,32,4,GCM_VERTEX_DATA_TYPE_F32,GCM_LOCATION_RSX);
-    rsxBindVertexArrayAttrib(ctx,10,0,m.uv+16,32,4,GCM_VERTEX_DATA_TYPE_F32,GCM_LOCATION_RSX);
-    static const u32 original[6][3]={
-        {0xff4b97,0xffd3e2,0xa90f4f},{0x17a34f,0xd6f07a,0x0a5a33},
-        {0x2a4be0,0xf6ead0,0x14237a},{0x8b35d9,0xfff3df,0x3f1273},
-        {0xf79a14,0xfff0cf,0x7a3606},{0x14bdb4,0xfff6ea,0x0a5662}
-    };
-    float colors[12]={};
-    for(int i=0;i<3;i++){
-        u32 rgb=skin?SKIN_C[skin][i]:original[f.idx][i];
-        for(int k=0;k<3;k++){
-            float x=((rgb>>(16-8*k))&255)/255.f;
-            colors[4*i+k]=x<=.04045f?x/12.92f:powf((x+.055f)/1.055f,2.4f);
-        }
+    GpuMesh &g=meshes[f.idx];
+    cacheColors(f.idx,f.skin);
+    bind(0,g.vb,28,3);bind(1,g.vb+12,28,1);bind(2,g.vb+16,28,3);
+    bind(3,g.color[g.ready[f.skin]?f.skin:0],12,3);
+    float rows[19][12];
+    for(int j=0;j<19;j++)memcpy(rows[j],f.nodes[boneNode[j]].world.m,48);
+    rsxLoadVertexProgramParameterBlock(ctx,0,57,rows[0]);
+    const V3 root=f.nodes[N_ROOT].pos;
+    float distance=v3_len(v3_sub(eye,root));
+    bool far=distance>10 && (!lobbyScene || ghost>.5f);
+    u32 count=far?g.count:models[f.idx].source->indices;
+    static const V3 colors[]={{1,.07f,.31f},{.01f,.37f,.08f},{.023f,.07f,.75f},
+                             {.26f,.036f,.69f},{.93f,.33f,.007f},{.007f,.51f,.46f}};
+    V3 bc=colors[f.idx];
+    float params[]={eye.x,eye.y,eye.z,1,0,ghost,rim,0,bc.x,bc.y,bc.z,lobbyScene?1.f:0.f};
+    rsxLoadVertexProgramParameterBlock(ctx,61,3,params);
+    rsxSetCullFace(ctx,GCM_CULL_BACK);
+    rsxDrawIndexArray(ctx,GCM_TYPE_TRIANGLES,far?g.lod:g.ib,count,GCM_INDEX_TYPE_16B,GCM_LOCATION_RSX);
+    // Skip the shell for dimmed silhouettes and very small distant models.
+    if(ghost<.5f && distance<20){
+        float ink[]={lobbyScene?.028f:.019f,0,0,1};
+        rsxLoadVertexProgramParameterBlock(ctx,62,1,ink);
+        rsxSetCullFace(ctx,GCM_CULL_FRONT);
+        rsxDrawIndexArray(ctx,GCM_TYPE_TRIANGLES,g.lod,g.count,GCM_INDEX_TYPE_16B,GCM_LOCATION_RSX);
     }
-    colors[3]=skin && SKIN_FULL[skin];
-    colors[7]=skin==3 || skin==6;
-    rsxLoadVertexProgramParameterBlock(ctx,7,3,colors);
-    rsxBindVertexArrayAttrib(ctx,0,0,m.vb,36,3,GCM_VERTEX_DATA_TYPE_F32,GCM_LOCATION_RSX);
-    rsxBindVertexArrayAttrib(ctx,2,0,m.vb+12,36,3,GCM_VERTEX_DATA_TYPE_F32,GCM_LOCATION_RSX);
-    rsxBindVertexArrayAttrib(ctx,3,0,m.vb+24,36,3,GCM_VERTEX_DATA_TYPE_F32,GCM_LOCATION_RSX);
-    for(int pass=0;pass<2;pass++){
-        rsxSetCullFace(ctx,pass?GCM_CULL_FRONT:GCM_CULL_BACK);
-        u32 offset=m.ib;
-        for(int j=0;j<19;j++){
-            const Bone &bone=m.src->joint[j];
-            if(!bone.count)continue;
-            Mat4 world=f.nodes[boneNode[j]].world;
-            V3 view=localDir(world,v3_sub(eye,v3(world.m[3],world.m[7],world.m[11])));
-            V3 light=localDir(world,v3(5,19,11.5f)),pivot;
-            mat4_dir(&world,bone.bind,&pivot);
-            world.m[3]-=pivot.x;world.m[7]-=pivot.y;world.m[11]-=pivot.z;
-            Mat4 clip;
-            mat4_mul(&clip,&r_projection_view(),&world);
-            float params[]={light.x,light.y,light.z,v3_dot(light,view),view.x,view.y,view.z,0,
-                            pass?.014f:0,ghost,rim,float(pass)};
-            rsxLoadVertexProgramParameterBlock(ctx,0,4,clip.m);
-            rsxLoadVertexProgramParameterBlock(ctx,4,3,params);
-            rsxDrawIndexArray(ctx,GCM_TYPE_TRIANGLES,offset,bone.count,GCM_INDEX_TYPE_16B,GCM_LOCATION_RSX);
-            offset+=bone.count*2;
-        }
-    }
-    return m.src->indices/3;
+    return count/3;
 }
-void gpu_ui(int star,u32 pixels,bool overlay){
+
+// One batch of horizontal spans keeps text and panels above the 3D scene.
+void gpu_ui(void *buffer,u32 address){
+    struct Point {float x,y,r,g,b,a;};
+    Point *out=(Point*)buffer;
+    unsigned count=0;
+    for(int y=0;y<480;y++){
+        const u32 *row=r_fb()+y*640;
+        for(int x=0;x<640;){
+            u32 c=row[x];
+            if(!c){x++;continue;}
+            int start=x++;
+            while(x<640 && row[x]==c)x++;
+            if((count+4)*sizeof(Point)>5*1024*1024)break;
+            float left=start/320.f-1,right=x/320.f-1,top=1-y/240.f,bottom=1-(y+1)/240.f;
+            Point v={left,top,((c>>16)&255)/255.f,((c>>8)&255)/255.f,(c&255)/255.f,(c>>24)/255.f};
+            out[count++]=v;v.y=bottom;out[count++]=v;
+            v.x=right;out[count++]=v;v.y=top;out[count++]=v;
+        }
+    }
+    if(!count)return;
+    __asm__ volatile("sync" ::: "memory");
     rsxSetCullFaceEnable(ctx,0);rsxSetDepthTestEnable(ctx,0);rsxSetDepthWriteEnable(ctx,0);
     rsxSetBlendEnable(ctx,1);rsxSetBlendFunc(ctx,GCM_SRC_ALPHA,GCM_ONE_MINUS_SRC_ALPHA,GCM_ONE,GCM_ZERO);
     layer.use();
-    if(star>=0){
-        viewport(800,80,320,144);
-        plane(names+star*320*144*4,320,144,GCM_LOCATION_RSX);
-    }
-    if(overlay){
-        viewport();
-        rsxInvalidateTextureCache(ctx,GCM_INVALIDATE_TEXTURE);
-        plane(pixels,640,480,GCM_LOCATION_CELL);
-    }
+    rsxInvalidateVertexCache(ctx);
+    bind(0,address,24,2,GCM_LOCATION_CELL);bind(3,address+8,24,4,GCM_LOCATION_CELL);
+    rsxDrawVertexArray(ctx,GCM_TYPE_QUADS,0,count);
 }

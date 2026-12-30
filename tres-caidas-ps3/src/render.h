@@ -42,6 +42,7 @@ uint32_t *r_fb(void);
 
 // Packed XRGB, shared by the rasterizer, glyphs and HUD.
 inline uint32_t blend_pixel(uint32_t dst, uint32_t src, unsigned a) {
+    if (!dst) return (src & 0xffffffu) | (a << 24);
     if (a == 255) return src | 0xff000000u;
     const unsigned rb = 0x00ff00ffu, g = 0xff00u;
     a += a >> 7;

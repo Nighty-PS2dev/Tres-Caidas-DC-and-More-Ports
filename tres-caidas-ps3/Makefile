@@ -9,8 +9,8 @@ PPU_CXX := $(PS3DEV)/ppu/bin/ppu-g++
 CXXFLAGS := -std=gnu++11 -O3 -fno-exceptions -fno-rtti -fno-math-errno -Wall -MMD -MP -D__PS3__
 CXXFLAGS += -Isrc -I$(PSL1GHT)/ppu/include -I$(PS3DEV)/ppu/include -I$(PS3DEV)/portlibs/ppu/include -I$(PS3DEV)/portlibs/ppu/include/freetype2
 SRCS := $(wildcard src/*.cpp)
-# Compatibility default for RPCS3 OpenGL drivers without GLSL 4.50.
-COMPAT ?= 1
+# Set COMPAT=1 for the PPU fallback.
+COMPAT ?= 0
 ifeq ($(COMPAT),1)
 CXXFLAGS += -DRSX_COMPAT
 SRCS := $(filter-out src/gpu.cpp,$(SRCS))

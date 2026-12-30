@@ -537,18 +537,22 @@ int main(int argc, char **argv) {
     gcmSetDisplayBuffer(1, colorOffset[1], width * 4, width, height);
 
     u32 sourceOffset=0;
-    const u32 layerSize=2*1024*1024;
+#ifdef RSX_COMPAT
+    const u32 layerSize=3*1024*1024;
+#else
+    const u32 layerSize=8*1024*1024;
+#endif
     u8 *staging=(u8*)memalign(0x100000,layerSize*2);
     if(!staging || gcmMapMainMemory(staging,layerSize*2,&sourceOffset)!=0)return 1;
-#ifdef RSX_COMPAT
     memset(colorBuffer[0],0,width*height*4);
     memset(colorBuffer[1],0,width*height*4);
+#ifdef RSX_COMPAT
     if(!compat_init())return 1;
     r_set_framebuffer(nullptr);
 #else
     if(!gpu_init(context))
         return 1;
-    r_set_framebuffer((u32*)staging);
+    r_set_framebuffer(nullptr);
 #endif
 
     sysUtilRegisterCallback(0,system_event,nullptr);
@@ -594,6 +598,13 @@ int main(int argc, char **argv) {
     int featured = 0;
     int display[3] = {0, 1, 2};
     int curBuf = 0;
+    bool submitted=false;
+    unsigned renderUs=0,waitUs=0,renderAvg=0,waitAvg=0,samples=0;
+    auto micros=[]()->unsigned{
+        struct timeval t;
+        gettimeofday(&t,nullptr);
+        return unsigned(t.tv_sec)*1000000u+unsigned(t.tv_usec);
+    };
 
     while (!finished) {
         sysUtilCheckCallback();
@@ -943,7 +954,7 @@ int main(int argc, char **argv) {
                     used[ch] = true;
                     display[s] = ch;
                     Fighter *lf = &fs[ch];
-                    fighter_menu(lf, frame_dt, s == featured, -.2f - (s==featured?.1f:.26f)*(s-1));
+                    fighter_menu(lf, frame_dt, 0, -.2f - (s==featured?.1f:.26f)*(s-1),featured-s);
                     const float px[]={-1.309477f,.000809f,1.717523f};
                     lf->nodes[N_ROOT].pos=v3(px[s],s==0?.03f:0,s==0?.35f:-1);
                     rig_update(lf->nodes, F_NODE_COUNT);
@@ -990,9 +1001,9 @@ int main(int argc, char **argv) {
                          cam_look.y + rad * 0.55f,
                          cam_look.z + cosf(cam_yaw) * rad);
         } else if (mode == M_LOBBY || mode == M_MODESEL) {
-            cam.center = v3(0, 1.196f, 0);
+            cam.center = v3(-.00746f, 1.196f, 0);
             cam.fovy = 34.0f * (float)M_PI / 180.0f;
-            cam.eye = v3(0, 1.25663f, 9.10809f);
+            cam.eye = v3(-.053372f, 1.25663f, 9.10809f);
         } else {
             cam.center = v3(cosf(myaw) * 0.95f, 1.05f, -sinf(myaw) * 0.95f);
             cam.fovy = 34.0f * (float)M_PI / 180.0f;
@@ -1006,12 +1017,13 @@ int main(int argc, char **argv) {
         fx_update(frame_dt);
 
 
+        unsigned beginRender=diagnostics?micros():0;
         r_budget_begin(90000);
         const bool lobby=mode==M_LOBBY || mode==M_MODESEL;
 #ifdef RSX_COMPAT
         if(lobby)compat_begin(mode==M_LOBBY?display[featured]:-1);
 #else
-        r_set_framebuffer((u32*)staging);
+        r_set_framebuffer(nullptr);
 #endif
         if(!lobby) r_draw_sky();
         if (mode == M_GAME) {
@@ -1044,8 +1056,9 @@ int main(int argc, char **argv) {
         auto drawModel=compat_draw;
 #else
         auto drawModel=gpu_fighter;
-        __asm__ volatile("sync" ::: "memory");
-        gpu_begin(colorOffset[curBuf],lobby,sourceOffset);
+        u32 offset=curBuf*layerSize;
+        gpu_begin(colorOffset[curBuf],lobby,mode==M_LOBBY?display[featured]:-1,
+                  curBuf,(u32*)(staging+offset),sourceOffset+offset);
 #endif
         caras=0;
         if(mode==M_GAME){
@@ -1053,12 +1066,12 @@ int main(int argc, char **argv) {
                 caras+=drawModel(*plys[p].f,0,0,cam.eye);
         } else if(lobby){
             for(int s=0;s<3;s++)
-                caras+=drawModel(fs[display[s]],s==featured?0:.74f,s==featured?.7f:.08f,cam.eye);
+                caras+=drawModel(fs[display[s]],s==featured?0:.74f,s==featured?.7f:.885f,cam.eye);
         } else if(pv_ch>=0) caras=drawModel(pv,0,.6f,cam.eye);
         bool overlay=mode!=M_LOBBY || diagnostics || featured!=0;
         for(int s=0;s<3;s++) if(slots[s].claimed>=0) overlay=true;
 #ifndef RSX_COMPAT
-        r_set_framebuffer((u32*)(staging+layerSize));
+
         if(overlay) memset(r_fb(),0,640*480*4);
 #endif
         font_begin();
@@ -1294,34 +1307,51 @@ int main(int argc, char **argv) {
             }
         }
         if (diagnostics) {
-            snprintf(line,sizeof(line),"%d FPS   %d caras",fps_show,caras);
-            ui_text(16,452,0xff2ee66b,line);
+            snprintf(line,sizeof(line),"%d FPS  %d tri  PPU %u.%u  flip %u.%u ms",fps_show,caras,
+                     renderAvg/1000,(renderAvg/100)%10,waitAvg/1000,(waitAvg/100)%10);
+            ui_quad(6,4,634,30,0xe01d0b1f);
+            ui_text(12,5,0xff2ee66b,line);
         }
         ui_flush();
 #ifdef RSX_COMPAT
-        compat_present((u32*)staging,lobby);
+        compat_present((u32*)(staging+curBuf*layerSize),lobby);
         __asm__ volatile("sync" ::: "memory");
         rsxSetTransferData(context,GCM_TRANSFER_MAIN_TO_LOCAL,
-                           colorOffset[curBuf]+160*4,width*4,sourceOffset,960*4,960*4,720);
+                           colorOffset[curBuf]+160*4,width*4,sourceOffset+curBuf*layerSize,960*4,960*4,720);
 #else
-        __asm__ volatile("sync" ::: "memory");
-        gpu_ui(mode==M_LOBBY?display[featured]:-1,sourceOffset+layerSize,overlay);
+        if(overlay)gpu_ui(staging+offset+3*1024*1024,sourceOffset+offset+3*1024*1024);
 #endif
+        unsigned beforeWait=diagnostics?micros():0;
         /* flip */
-        if (gcmSetFlip(context, curBuf) != 0) break;
+        if(submitted){
+            while(gcmGetFlipStatus()!=0)usleep(200);
+            gcmResetFlipStatus();
+        }
+        if(diagnostics){
+            renderUs+=beforeWait-beginRender;
+            waitUs+=micros()-beforeWait;
+            samples++;
+        }
+        if(gcmSetFlip(context,curBuf)!=0)break;
+        gcmSetWaitFlip(context);
         rsxFlushBuffer(context);
-        while (gcmGetFlipStatus() != 0) { usleep(1000); }
-        gcmResetFlipStatus();
+        submitted=true;
         curBuf ^= 1;
 
         fps_frames++;
         if (now - fps_t0 >= 1000) {
             fps_show = (int)(fps_frames * 1000 / (now - fps_t0));
+            if(samples){
+                renderAvg=renderUs/samples;
+                waitAvg=waitUs/samples;
+                renderUs=waitUs=samples=0;
+            }
             fps_frames = 0;
             fps_t0 = now;
         }
     }
 
+    if(submitted)while(gcmGetFlipStatus()!=0)usleep(200);
     for (int i = 0; i < 6; i++) fighter_free(&fs[i]);
     fighter_free(&pv);
     audio_shutdown();

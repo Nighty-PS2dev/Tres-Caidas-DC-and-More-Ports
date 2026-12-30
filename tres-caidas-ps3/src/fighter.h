@@ -58,7 +58,7 @@ typedef struct Fighter {
     float t;
     float cur[F_JOINTS * 3], tgt[F_JOINTS * 3];
     /* face() del original */
-    float blinkT, blinkV, eyeCur, jawCur;
+    float blinkT, blinkV, eyeCur, eyeRight, gaze, jawCur;
     float sq, sqv;
     float yaw, phase;
     float hipCur,browCur;
@@ -88,7 +88,7 @@ extern const char *FEST_NAMES[6];
 /* animador del menu de seleccion: port de idle(e,t,"menu") con las poses
    por indice del original; celebrate=1 hace la festejo "brazos" (win).
    camYaw: yaw de camara para que el luchador mire al frente. */
-void fighter_menu(Fighter *f, float dt, int celebrate, float camYaw);
+void fighter_menu(Fighter *f, float dt, int celebrate, float camYaw,int focus=0);
 
 extern const int boneNode[19];
 #endif

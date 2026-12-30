@@ -84,7 +84,7 @@ def package():
     def run(tool, *args):
         subprocess.run([SDK / (tool + ".exe"), *args], cwd=ROOT, check=True)
 
-    for name in ("lobby.argb","roster.bin","stars.argb","patterns.argb","dress.bin"):
+    for name in ("lobby.argb","roster.bin","lod.bin","stars.argb","patterns.argb","dress.bin"):
         shutil.copyfile(ROOT / "assets" / name, BUILD / "pkg/USRDIR" / name)
     app = "TCPS30001"
     target = "build/tres-caidas-ps3.pkg"

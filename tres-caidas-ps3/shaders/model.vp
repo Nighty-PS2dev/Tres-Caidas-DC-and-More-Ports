@@ -3,30 +3,30 @@ __internal float dot(float4 a,float4 b);
 __internal float sqrt(float x);
 __internal float min(float a,float b);
 __internal float max(float a,float b);
-float saturate(float a){return min(1.0,max(a,0.0));}
-float3 lerp(float3 a,float3 b,float t){return a+t*(b-a);}
-void main(float3 pos : ATTR0, float3 norm : ATTR2, float3 rgb : ATTR3,
-          uniform float4 row0, uniform float4 row1, uniform float4 row2, uniform float4 row3,
-          uniform float4 light, uniform float4 view, uniform float4 style,
-          float4 mask : ATTR9, float4 uv : ATTR10,
-          uniform float4 primary, uniform float4 secondary, uniform float4 deep,
-          out float3 pattern : TEXCOORD0, out float4 clip : POSITION, out float4 color : COLOR0) {
-    float mainMask = mask.x + mask.w * primary.w;
-    float3 cloth = lerp(rgb,primary.xyz,mainMask);
-    cloth = lerp(cloth,secondary.xyz,mask.y);
-    cloth = lerp(cloth,deep.xyz,mask.z);
-    pattern.xy = uv.xy + (uv.zw-uv.xy)*secondary.w;
-    pattern.z = mainMask*(1-style.w)*(1-style.y);
-    float4 v = float4(pos + norm * style.x,1);
-    clip = float4(dot(v,row0),dot(v,row1),dot(v,row2),dot(v,row3));
-    float lit = saturate(dot(norm,light.xyz));
-    float facing = saturate(dot(norm,view.xyz));
-    float rim = saturate((0.50-facing)*5.55);
-    float spec = saturate((2*lit*facing-light.w-0.95)*25);
-    float3 base = cloth * (float3(.48,.32,.44) + float3(.65,.78,.68)*lit);
-    base = lerp(base,float3(1,.98,.92),.42*spec);
-    base = lerp(base,float3(.024,.003,.025),style.y);
-    base = lerp(base,float3(1,.87,.69),rim*style.z);
-    color = float4(lerp(float3(sqrt(base.r),sqrt(base.g),sqrt(base.b)),float3(.114,.043,.122),style.w),1);
+float sat(float x){return min(1,max(0,x));}
+float smooth(float x){float a=sat(x);return a*a*(3-2*a);}
+float3 mix3(float3 a,float3 b,float t){return a+(b-a)*t;}
+void main(float3 pos:ATTR0,float id:ATTR1,float3 n:ATTR2,float3 rgb:ATTR3,
+          uniform float4 bones[57],uniform float4 vp[4],uniform float4 eye,
+          uniform float4 style,uniform float4 bounce,
+          out float4 clip:POSITION,out float4 color:COLOR0){
+    int j=int(id);
+    float4 a=bones[j],b=bones[j+1],c=bones[j+2];
+    float4 p=float4(pos+n*style.x,1);
+    float4 w=float4(dot(p,a),dot(p,b),dot(p,c),1);
+    clip=float4(dot(w,vp[0]),dot(w,vp[1]),dot(w,vp[2]),dot(w,vp[3]));
+    float3 N=float3(dot(n,a.xyz),dot(n,b.xyz),dot(n,c.xyz));
+    N=N/sqrt(max(dot(N,N),.000001));
+    float3 V=eye.xyz-w.xyz;
+    V=V/sqrt(max(dot(V,V),.000001));
+    float3 L=float3(.2196,.8346,.5052);
+    float d=dot(N,L),lit=smooth(d),f=dot(N,V);
+    float3 base=rgb*(float3(.48,.32,.44)+float3(.56,.71,.60)*lit+.16*smooth((N.y-.35)*1.54)*lit);
+    float spec=smooth((2*d*f-dot(L,V)-.960)*48);
+    base=mix3(base,float3(1,.98,.92),.42*spec*lit);
+    base=mix3(base,rgb*.5+bounce.xyz*.75,.62*smooth((.15-N.y)*1.053)*smooth((1.7-w.y)*.667)*bounce.w);
+    base=mix3(base,float3(.0685,.0052,.0395),style.y);
+    float rim=smooth((.5-f)*5.55)*smooth((max(N.x,-N.x)-.12)*2.083)*smooth((N.y+.75)*1.176);
+    base=mix3(base,float3(1,.87,.527),rim*style.z);
+    color=float4(mix3(float3(sqrt(base.x),sqrt(base.y),sqrt(base.z)),float3(.114,.043,.122),style.w),1);
 }
-

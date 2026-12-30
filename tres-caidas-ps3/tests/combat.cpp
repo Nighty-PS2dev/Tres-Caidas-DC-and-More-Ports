@@ -1,3 +1,4 @@
+#include "fighter.h"
 #include "sim.h"
 #include "ps3_audio_block.hpp"
 #include "tiles.h"
@@ -15,6 +16,16 @@ constexpr float dt = 1.0f / 60;
 }
 
 int main() {
+    Fighter owl{};
+    fighter_build(&owl,2);
+    for(int i=0;i<15;i++)fighter_menu(&owl,dt,0,-.46f,-2);
+    assert(owl.nodes[N_EYEL].scl.y<.1f && owl.nodes[N_EYER].scl.y>1);
+    assert(owl.nodes[N_PUPL].rot.y<0);
+    for(int i=0;i<60;i++)fighter_menu(&owl,dt,0,-.2f);
+    assert(owl.nodes[N_JAW].scl.y>.3f && fabsf(owl.nodes[N_PUPL].rot.y)<.001f);
+    assert(fabsf(owl.nodes[N_HIP].pos.y-.6f)<.016f);
+    assert(blend_pixel(0,0x80808080,128)==0x80808080);
+    std::puts("OK: ojos independientes, mirada, boca, altura y alfa");
     Tiles ring{};
     tiles_build(&ring);
     Sim players[3]{};
