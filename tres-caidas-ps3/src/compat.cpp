@@ -82,6 +82,12 @@ void compat_safe(Pixel *out,bool lobby){
     }
     for(int y=0;y<684;y++){
         int sy=(2*y+1)*480/1368;
+        // In gameplay 204 scanlines repeat. Lobby paper has its own sampling grid.
+        if(!lobby && y && sy==(2*y-1)*480/1368){
+            memcpy(out,out-912,912*sizeof(Pixel));
+            out+=912;
+            continue;
+        }
         const Pixel *row=r_fb()+640*sy,*bg=paper+960*((2*y+1)*720/1368);
         for(int x=0;x<912;x++){
             int i=ix[x];

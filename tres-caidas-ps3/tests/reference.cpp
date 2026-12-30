@@ -119,6 +119,21 @@ int main() {
         printf("%d %d\n", p.progress[i], prizes[i]);
         assert(p.mission(i) && !p.mission(i));
     }
+    for (int gold = 0; gold < 2; ++gold) {
+        for (int level = 1; level <= 12; ++level) {
+            p.reset();
+            p.tier = level;
+            if (gold) assert(p.tryGold() && !p.tryGold() && p.coins == 200);
+            int count = p.collect(false);
+            assert(count == (1 + gold) * level - 1 && p.collect(true) == count);
+            assert(!p.collect(true) && !p.collect(false));
+            printf("%d %u %u %d %d %u %u %d\n", p.coins, p.suits, p.parties, p.title,
+                   p.frame, p.claimed[0], p.claimed[1], p.progress[4]);
+        }
+    }
+    p.reset();
+    p.coins = 500;
+    assert(!p.tryGold() && p.upgrade(true) && !p.tryGold() && !p.coins);
     // Two full restore cycles per map with simulated players absent.
     for (int map = 0; map < 7; ++map) {
         tiles_reset(&ring, map);

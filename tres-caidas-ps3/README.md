@@ -5,17 +5,19 @@ El port usa C++11, PSL1GHT y el compilador PPU. La entrada está en
 la interfaz de la cuenta están en profile y account. Los objetos y ejecutables antiguos de la raíz y de
 `src` quedan fuera de la compilación. El identificador es `TCPS30001`.
 
-## Versión 01.03
+## Versión 01.04
 
 La [matriz funcional](EQUIVALENCIA.md) compara 56 unidades con la versión anterior.
-Hay 33 completas dentro del alcance documentado, 18 parciales, 3 simplificadas y
-2 ausentes. La cobertura estricta es del 58,9 %. Queda pendiente probar la ejecución
+Hay 34 completas dentro del alcance documentado, 18 parciales, 2 simplificadas y
+2 ausentes. La cobertura estricta es del 60,7 %. Queda pendiente probar la ejecución
 en PS3. El paso de simulación no indica la tasa de cuadros presentada.
 
 - En el lobby, Cuadrado abre la tienda y Triángulo el pase. Izquierda y derecha cambian
   de sección. Arriba y abajo recorren los artículos. Cruz compra, cobra o equipa el
   título o marco seleccionado. Círculo vuelve al lobby. Las compras descuentan fichas
-  al pulsar Cruz. En el editor puedes probar cualquier traje. START cancela la edición.
+  al pulsar Cruz, salvo el Pase Oro que pide confirmación. Con menos de 500
+  fichas se ofrece la prueba gratuita persistente de V3. En las pistas Libre y
+  Oro, Cuadrado cobra todos los premios disponibles en ambas pistas. En el editor puedes probar cualquier traje. START cancela la edición.
 - En la selección de modo, L1 y R1 cambian de escenario. En el Panteón, el pan
   reduce los impulsos durante ocho segundos. Un tope puede romper una calaca.
 - Si quedas eliminado y siguen luchando otros dos, mueve la mira y pulsa Cruz
@@ -42,7 +44,7 @@ que FULL. Conserva el arranque HG de la instalación en disco y depende de
 los seis archivos de datos de la base. Para instalaciones nuevas usa FULL.
 El nombre identifica el commit y distingue
 cambios locales. Se compara SHA-256 y se conservan las versiones anteriores.
-QEMU escribe `build/tres-caidas-ps3-01.03.pkg` y su variante `-patch.pkg`. Incluye la fuente y el
+QEMU escribe `build/tres-caidas-ps3-01.04.pkg` y su variante `-patch.pkg`. Incluye la fuente y el
 audio en el ejecutable, el icono y PARAM.SFO. La salida está destinada a
 RPCS3 y a consolas que admitan paquetes homebrew. La prueba en el emulador
 no garantiza el funcionamiento en una PS3 física.
@@ -72,15 +74,17 @@ Las pruebas comprueban impactos, losas, potenciadores, profundidad, color
 XRGB y conversión de audio. La física avanza en pasos de 1/120 s.
 El ritmo de presentación depende del tiempo que tarda en dibujarse cada cuadro.
 
-La prueba diferencial usa Node y el HTML original del repositorio. Para regenerar
+La prueba diferencial usa Node y el HTML histórico. Tras compilar las pruebas,
+ejecuta también `node tests/equivalence.cjs RUTA_V3` para la referencia principal
+modular y `python tests/inventory.py RUTA_V3` para el inventario. Para regenerar
 `assets/season.bin` ejecuta `python props.py` con Edge, Playwright y Pillow. El archivo
 contiene dos texturas y catorce mallas que se incorporan al EBOOT.
 
 Para repetir las verificaciones en Windows desde esta carpeta, ejecuta en PowerShell
 
 ```powershell
-python build_vm.py ../../work --no-publish *> build/release103.log
-python tests/release.py build/release103.log
+python build_vm.py ../../work --no-publish *> build/release104.log
+python tests/release.py build/release104.log
 ```
 
 La segunda orden compara el listado anterior a la finalización con los árboles
@@ -154,7 +158,7 @@ el rendimiento ni prueban el juego en ejecución.
   Todas las rutas usan 912 × 684 centrados en 1280 × 720, con 18 píxeles
   libres arriba y abajo. La interfaz dinámica conserva el alfa al combinar
   paneles y texto. Los patrones de los trajes se interpolan por vértice.
-- La simulación continúa a 60 Hz. No se repartió trabajo entre SPU sin
+- La simulación avanza a 120 Hz. No se repartió trabajo entre SPU sin
   mediciones que justifiquen las transferencias y la sincronización.
   Quedan pendientes las pruebas en consola y en RPCS3.
 

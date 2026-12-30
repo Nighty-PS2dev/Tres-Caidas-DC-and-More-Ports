@@ -30,6 +30,7 @@ build:
 build/%.o: src/%.cpp Makefile | build
 	$(PPU_CXX) $(CXXFLAGS) -c $< -o $@
 
+build/gpu.o: CXXFLAGS += -maltivec
 build/gpu.o: $(wildcard assets/*po)
 build/font_data.o: assets/font.ttf
 build/props.o: assets/season.bin
@@ -51,10 +52,11 @@ test: | build
 	$(HOST_CXX) -std=gnu++11 -Isrc tests/combat.cpp $(HOST_SRCS) -o build/combat_test.exe
 	./build/combat_test.exe
 	$(HOST_CXX) -std=gnu++11 -Isrc tests/reference.cpp src/profile.cpp $(HOST_SRCS) -o build/reference.exe
+	$(HOST_CXX) -std=gnu++11 -Isrc tests/account.cpp src/account.cpp src/profile.cpp -o build/account_test.exe
 	node tests/equivalence.cjs
 	python tests/assets.py
 	python tests/fixtures.py
-	$(HOST_CXX) -O2 -std=gnu++11 -Isrc tests/geometry.cpp src/compat.cpp $(HOST_SRCS) -o build/geometry_test.exe
+	$(HOST_CXX) -O2 -std=gnu++11 -Isrc -DTEST_SIMD tests/geometry.cpp src/compat.cpp $(HOST_SRCS) -o build/geometry_test.exe
 	./build/geometry_test.exe
 
 clean:
@@ -69,7 +71,7 @@ build/pkg/USRDIR/EBOOT.BIN: $(TARGET).elf
 pkg: build/pkg/USRDIR/EBOOT.BIN assets/ICON0.PNG
 	cp assets/*.argb assets/*.bin build/pkg/USRDIR/
 	cp assets/ICON0.PNG build/pkg/
-	sed 's/01[.]00/01.03/g' $(PS3DEV)/bin/sfo.xml > build/pkg.xml
+	sed 's/01[.]00/01.04/g' $(PS3DEV)/bin/sfo.xml > build/pkg.xml
 	$(PS3DEV)/bin/sfo --title "$(TITLE)" --appid "$(APPID)" -f build/pkg.xml build/pkg/PARAM.SFO
 	$(PS3DEV)/bin/pkg --contentid $(CONTENTID) build/pkg/ $(TARGET).pkg
 	$(PS3DEV)/bin/package_finalize $(TARGET).pkg

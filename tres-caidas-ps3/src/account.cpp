@@ -9,7 +9,27 @@ static const char *const tabs[] = {"", "TIENDA", "PASE LIBRE", "PASE ORO", "MISI
 static const char *const tasks[] = {
     "JUGAR UNA LUCHA",  "VISITAR EL PASE",         "EQUIPAR TITULO O MARCO", "JUGAR TRES LUCHAS",
     "RECLAMAR PREMIOS", "EQUIPAR TRAJE O FESTEJO", "GANAR UNA LUCHA",        "LUCHAR EN EL PANTEON"};
+void Account::open(int section) {
+    page = section;
+    row = collected = 0;
+    modal = false;
+    available = data.collect(false);
+    if (page == 2)
+        data.bump(1);
+}
+bool Account::collect() {
+    if (modal || (page != 2 && page != 3))
+        return false;
+    collected = data.collect(true);
+    available = 0;
+    if (collected)
+        save();
+    return collected != 0;
+}
 void Account::move(int tab, int delta) {
+    if (modal)
+        return;
+    collected = 0;
     if (tab) {
         page = 1 + (page - 1 + tab + 5) % 5;
         row = 0;
@@ -26,10 +46,21 @@ bool Account::accept() {
         changed = data.claim((page - 2) * 12 + row);
     if (page == 4)
         changed = data.mission(row);
-    if (page == 5)
-        changed = data.upgrade(row == 1);
-    if (changed)
+    collected = 0;
+    if (page == 5 && !row)
+        changed = data.upgrade(false);
+    if (page == 5 && row && !data.gold) {
+        if (!modal) {
+            modal = true;
+            return false;
+        }
+        changed = data.coins < 500 ? data.tryGold() : data.upgrade(true);
+        modal = false;
+    }
+    if (changed) {
+        available = data.collect(false);
         save();
+    }
     return changed;
 }
 void Account::draw(int ch) const {
@@ -95,8 +126,29 @@ void Account::draw(int ch) const {
         }
         snprintf(buf, sizeof(buf), "%d/%d    %s   %d CORONAS", row + 1, rows[page], FIGHTER_NAMES[ch],
                  data.crowns[ch]);
+        if (page == 2 || page == 3) {
+            if (collected)
+                snprintf(buf, sizeof(buf), "RECOMPENSAS COBRADAS   +%d", collected);
+            else
+                snprintf(buf, sizeof(buf), "[] COBRAR TODO (%d)    %d / 12", available, row + 1);
+        }
+        if (page == 5 && !row && data.coins < 120 && data.tier < 12)
+            snprintf(buf, sizeof(buf), "FALTAN %d FICHAS", 120 - data.coins);
         ui_text(58, 373, UI_TI, buf);
         ui_text(58, 405, UI_TXT, "<> SECCION   X ACEPTAR   O VOLVER");
+    }
+    if (modal) {
+        ui_panel(60, 96, 520, 296, 0xff1d0b1f, UI_SEL);
+        ui_text(85, 113, UI_SEL, "PASE ORO   /   TEMPORADA 1");
+        ui_text(85, 155, UI_TXT, "NV 12    PANTEON REAL");
+        ui_text(85, 186, UI_TXT, "NV 07    CEMPASUCHIL");
+        ui_text(85, 217, UI_TXT, "NV 11    MAROMA");
+        bool demo = data.coins < 500;
+        snprintf(buf, sizeof(buf), demo ? "FALTAN %d FICHAS" : "SALDO TRAS COMPRA   %d",
+                 demo ? 500 - data.coins : data.coins - 500);
+        ui_text(85, 262, UI_TI, buf);
+        ui_text(85, 303, UI_SEL, demo ? "X ACTIVAR PRUEBA GRATIS" : "X ACTIVAR POR 500 FICHAS");
+        ui_text(85, 345, UI_TXT, "O CANCELAR");
     }
     if (failed)
         ui_text(128, 5, UI_AT, "ERROR AL GUARDAR EL PERFIL");

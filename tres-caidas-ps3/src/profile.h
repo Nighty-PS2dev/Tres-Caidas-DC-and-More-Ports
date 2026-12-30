@@ -15,6 +15,8 @@ struct Profile {
     bool buy(int item);
     bool owned(int item) const;
     bool claim(int index);
+    int collect(bool apply);
+    bool tryGold();
     bool mission(int q);
     bool upgrade(bool premium);
     void equip(int ch, int suit, int party);

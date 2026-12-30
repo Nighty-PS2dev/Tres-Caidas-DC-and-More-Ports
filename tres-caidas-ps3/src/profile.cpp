@@ -152,6 +152,21 @@ bool Profile::claim(int i) {
         frame = i;
     return true;
 }
+// bpClaimAll walks tiers first. Already collected badges must never toggle.
+int Profile::collect(bool apply) {
+    int count = 0;
+    for (int j = 0; j < tier; ++j)
+        for (int lane = 0; lane <= (gold ? 1 : 0); ++lane)
+            if (!(claimed[lane] & (1u << j)) && (!apply || claim(j + 12 * lane)))
+                ++count;
+    return count;
+}
+bool Profile::tryGold() {
+    if (gold || coins >= 500)
+        return false;
+    gold = 1;
+    return true;
+}
 bool Profile::mission(int q) {
     if (progress[q] < goals[q] || (done & (1u << q)))
         return false;

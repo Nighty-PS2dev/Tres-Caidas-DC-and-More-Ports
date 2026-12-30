@@ -689,15 +689,19 @@ int main(int argc, char **argv) {
             }
 
             if(mode==M_LOBBY&&account.page){
-                if(press&CONT_CIRCLE)account.page=0;
-                else if(press&CONT_CROSS)audio_sfx(account.accept()?A_JOIN:A_TICK,0,0);
+                if(press&CONT_CIRCLE){
+                    if(account.modal)account.modal=false;
+                    else account.page=0;
+                }
+                else if(press&CONT_SQUARE)audio_sfx(account.collect()?A_FANFARE:A_TICK,0,0);
+                else if(press&CONT_CROSS)audio_sfx(account.accept()?(account.page==1?A_JOIN:A_FANFARE):A_TICK,0,0);
                 else if(press)account.move(!!(press&CONT_DPAD_RIGHT)-!!(press&CONT_DPAD_LEFT),
                                            !!(press&CONT_DPAD_DOWN)-!!(press&CONT_DPAD_UP));
                 prev_btn[c]=btn;
                 continue;
             }
             if(mode==M_LOBBY&&(press&(CONT_SQUARE|CONT_TRIANGLE))){
-                account.page=press&CONT_SQUARE?1:2;account.row=0;
+                account.open(press&CONT_SQUARE?1:2);
                 prev_btn[c]=btn;continue;
             }
             if (mode == M_LOBBY) {
@@ -1189,7 +1193,7 @@ int main(int argc, char **argv) {
         font_begin();
         if(choosing){
             ui_panel(62,146,516,180,0xf51d0b1f,UI_BOR);
-            ui_text(86,160,UI_SEL,"TRES CAIDAS   01.03   /   VIDEO");
+            ui_text(86,160,UI_SEL,"TRES CAIDAS   01.04   /   VIDEO");
             ui_text(86,197,UI_TXT,"X           PPU + RSX");
             ui_text(86,224,UI_TXT,"Triangulo   RSX + skinning GPU");
             ui_text(86,251,UI_TXT,"Circulo     PPU + DMA");

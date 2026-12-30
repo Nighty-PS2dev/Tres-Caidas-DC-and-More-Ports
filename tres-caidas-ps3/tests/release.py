@@ -28,11 +28,14 @@ assert pos == len(season)
 jobs = []
 for kind, folder, suffix in [("FULL", "pkg", ""), ("PATCH", "patch", "-patch")]:
     stage = build / folder
-    filename = f"tres-caidas-ps3-01.03{suffix}.pkg"
+    filename = f"tres-caidas-ps3-01.04{suffix}.pkg"
     path = build / filename
     assert classify(stage) == kind
+    if kind == "PATCH":
+        for name in ("PARAM.SFO", "ICON0.PNG", "USRDIR/EBOOT.BIN"):
+            assert (stage / name).read_bytes() == (build / "pkg" / name).read_bytes()
     fields = metadata((stage / "PARAM.SFO").read_bytes())
-    assert fields["APP_VER"] == fields["VERSION"] == "01.03"
+    assert fields["APP_VER"] == fields["VERSION"] == "01.04"
     assert fields["CATEGORY"] == "HG" and fields["BOOTABLE"] == 1
     entries = {p.relative_to(stage).as_posix(): p.stat().st_size if p.is_file() else 0
                for p in stage.rglob("*")}

@@ -88,6 +88,8 @@ unsigned gpu_draws;
 
 void gpu_reset_stage(){
     currentStar[0]=currentStar[1]=-2;
+    for(auto &slot:poses)
+        for(auto &pose:slot)pose.model=nullptr;
 
 }
 static unsigned short sourceX[W];
@@ -218,8 +220,10 @@ int gpu_fighter(const Fighter &f,float ghost,float rim,V3 eye){
         const Model &m=models[f.idx];
         if(player>=3)return 0;
         const unsigned skinCursor=SceneBytes+player*MB;
-        if(skinWorld(m,f,(WorldVertex*)(frame+skinCursor),poses[flipSlot][player]))
+        if(skinWorld(m,f,(WorldVertex*)(frame+skinCursor),poses[flipSlot][player])){
             __asm__ volatile("sync" ::: "memory");
+            rsxInvalidateVertexCache(ctx);
+        }
         player++;
         bind(0,frameAddress+skinCursor,24,3,GCM_LOCATION_CELL);
         bind(2,frameAddress+skinCursor+12,24,3,GCM_LOCATION_CELL);

@@ -3,7 +3,10 @@
 struct Account {
     Profile data;
     int page, row, gain;
-    bool failed;
+    bool failed, modal;
+    int collected, available;
+    void open(int section);
+    bool collect();
     void save() { failed = !data.save(); }
     void move(int tab, int delta);
     bool accept();

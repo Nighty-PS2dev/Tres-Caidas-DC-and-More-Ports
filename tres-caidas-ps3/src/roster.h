@@ -39,7 +39,31 @@ inline unsigned skinWorld(const Model &m,const Fighter &f,WorldVertex *out,PoseC
         if(cache.model==&m && !memcmp(a,cache.rows[j],48))continue;
         memcpy(cache.rows[j],a,48);
         changed+=m.first[j+1]-m.first[j];
-        for(unsigned i=m.first[j];i<m.first[j+1];i++){
+        unsigned i=m.first[j], end=m.first[j+1];
+#if defined(__ALTIVEC__) || defined(TEST_SIMD)
+        // Four independent vertices per VMX vector. Keep the 24-byte RSX layout.
+        typedef float Quad __attribute__((vector_size(16)));
+        const Vertex *v=m.vertices;
+        for(;i+4<=end;i+=4){
+            auto transform=[&](V3 Vertex::*field, bool point){
+                Quad x={(v[i].*field).x,(v[i+1].*field).x,(v[i+2].*field).x,(v[i+3].*field).x};
+                Quad y={(v[i].*field).y,(v[i+1].*field).y,(v[i+2].*field).y,(v[i+3].*field).y};
+                Quad z={(v[i].*field).z,(v[i+1].*field).z,(v[i+2].*field).z,(v[i+3].*field).z};
+                auto dot=[&](const float *r)->Quad{
+                    Quad q=x*r[0]+y*r[1]+z*r[2];
+                    return point?q+r[3]:q;
+                };
+                Quad u=dot(a), w=dot(a+4), h=dot(a+8);
+                for(int k=0;k<4;k++){
+                    V3 &dst=point?out[i+k].p:out[i+k].n;
+                    dst=v3(u[k],w[k],h[k]);
+                }
+            };
+            transform(&Vertex::p,true);
+            transform(&Vertex::n,false);
+        }
+#endif
+        for(;i<end;i++){
             const V3 &p=m.vertices[i].p,&n=m.vertices[i].n;
             out[i].p=v3(a[0]*p.x+a[1]*p.y+a[2]*p.z+a[3],
                         a[4]*p.x+a[5]*p.y+a[6]*p.z+a[7],
