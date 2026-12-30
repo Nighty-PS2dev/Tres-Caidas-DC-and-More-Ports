@@ -27,6 +27,9 @@ void ui_init(void);
 /* pasadas de dibujo: paneles (OP) y textos (PT) por separado */
 void ui_set_quad_enabled(int e);
 void ui_set_text_enabled(int e);
+/* BUILD 99: desplazamiento horizontal extra (logico) para adaptar
+   pantallas al panoramico; 0 = sin desplazamiento */
+void ui_set_offset_x(float dx);
 void ui_flush(void);   /* vacia el lote de quads (batching B35) */
 
 /* rectangulo plano de pantalla (x0,y0)-(x1,y1), argb con alpha */

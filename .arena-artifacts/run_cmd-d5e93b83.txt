@@ -1,0 +1,62 @@
+exit code 0
+nActivity;)
+2105:      name          : 'MODE_GAME'
+2109:    #1              : (in Lcom/trescaidas/MainActivity;)
+2110:      name          : 'libOk'
+2115:    #0              : (in Lcom/trescaidas/MainActivity;)
+2116:      name          : '<clinit>'
+2128:0022e2: 7110 6c00 0000                         |0005: invoke-static {v0}, Ljava/lang/System;.loadLibrary:(Ljava/lang/String;)V // method@006c
+2135:0022fa: 7130 1b00 2100                         |0011: invoke-static {v1, v2, v0}, Landroid/util/Log;.e:(Ljava/lang/String;Ljava/lang/String;Ljava/lang/Throwable;)I // method@001b
+2137:      catches       : 1
+2150:    #1              : (in Lcom/trescaidas/MainActivity;)
+2151:      name          : '<init>'
+2160:002320: 7010 0000 0000                         |0000: invoke-direct {v0}, Landroid/app/Activity;.<init>:()V // method@0000
+2162:      catches       : (none)
+2168:    #2              : (in Lcom/trescaidas/MainActivity;)
+2169:      name          : 'hideSystemBars'
+2178:002338: 6e10 5500 0200                         |0000: invoke-virtual {v2}, Lcom/trescaidas/MainActivity;.getWindow:()Landroid/view/Window; // method@0055
+2181:002342: 6e10 2c00 0000                         |0005: invoke-virtual {v0}, Landroid/view/Window;.getInsetsController:()Landroid/view/WindowInsetsController; // method@002c
+2184:00234e: 7100 2d00 0000                         |000b: invoke-static {}, Landroid/view/WindowInsets$Type;.systemBars:()I // method@002d
+2186:002356: 7220 2e00 1000                         |000f: invoke-interface {v0, v1}, Landroid/view/WindowInsetsController;.hide:(I)V // method@002e
+2188:00235e: 7220 2f00 1000                         |0013: invoke-interface {v0, v1}, Landroid/view/WindowInsetsController;.setSystemBarsBehavior:(I)V // method@002f
+2191:      catches       : (none)
+2204:    #3              : (in Lcom/trescaidas/MainActivity;)
+2205:      name          : 'nativeAddWheel'
+2210:    #4              : (in Lcom/trescaidas/MainActivity;)
+2211:      name          : 'nativeGetAttract'
+2216:    #5              : (in Lcom/trescaidas/MainActivity;)
+2217:      name          : 'nativeGetMode'
+2222:    #6              : (in Lcom/trescaidas/MainActivity;)
+2223:      name          : 'nativeSetMouse'
+2228:    #7              : (in Lcom/trescaidas/MainActivity;)
+2229:      name          : 'nativeSetPad'
+2234:    #8              : (in Lcom/trescaidas/MainActivity;)
+2235:      name          : 'nativeSetSurface'
+2240:    #9              : (in Lcom/trescaidas/MainActivity;)
+2241:      name          : 'nativeStart'
+2247:    #0              : (in Lcom/trescaidas/MainActivity;)
+2248:      name          : 'onCreate'
+2257:002378: 6f20 0100 5400                         |0000: invoke-super {v4, v5}, Landroid/app/Activity;.onCreate:(Landroid/os/Bundle;)V // method@0001
+2262:00238c: 7130 3400 5400                         |000a: invoke-static {v4, v5, v0}, Landroid/widget/Toast;.makeText:(Landroid/content/Context;Ljava/lang/CharSequence;I)Landroid/widget/Toast; // method@0034
+2264:002394: 6e10 3500 0500                         |000e: invoke-virtual {v5}, Landroid/widget/Toast;.show:()V // method@0035
+2265:00239a: 6e10 5400 0400                         |0011: invoke-virtual {v4}, Lcom/trescaidas/MainActivity;.finish:()V // method@0054
+2268:0023a4: 6e20 6100 5400                         |0016: invoke-virtual {v4, v5}, Lcom/trescaidas/MainActivity;.setRequestedOrientation:(I)V // method@0061
+2269:0023aa: 6e10 5500 0400                         |0019: invoke-virtual {v4}, Lcom/trescaidas/MainActivity;.getWindow:()Landroid/view/Window; // method@0055
+2272:0023b6: 6e20 2b00 0500                         |001f: invoke-virtual {v5, v0}, Landroid/view/Window;.addFlags:(I)V // method@002b
+2274:0023c0: 6e20 2b00 0500                         |0024: invoke-virtual {v5, v0}, Landroid/view/Window;.addFlags:(I)V // method@002b
+2275:0023c6: 7010 5600 0400                         |0027: invoke-direct {v4}, Lcom/trescaidas/MainActivity;.hideSystemBars:()V // method@0056
+2277:0023d0: 7020 3100 4500                         |002c: invoke-direct {v5, v4}, Landroid/widget/FrameLayout;.<init>:(Landroid/content/Context;)V // method@0031
+2279:0023da: 6e20 3300 0500                         |0031: invoke-virtual {v5, v0}, Landroid/widget/FrameLayout;.setBackgroundColor:(I)V // method@0033
+2281:0023e4: 7020 3600 4000                         |0036: invoke-direct {v0, v4}, Lcom/trescaidas/MainActivity$GameView;.<init>:(Landroid/app/Activity;)V // method@0036
+2283:0023ee: 7020 3d00 4100                         |003b: invoke-direct {v1, v4}, Lcom/trescaidas/MainActivity$OverlayView;.<init>:(Landroid/app/Activity;)V // method@003d
+2286:0023fa: 7030 3000 3203                         |0041: invoke-direct {v2, v3, v3}, Landroid/widget/FrameLayout$LayoutParams;.<init>:(II)V // method@0030
+2287:002400: 6e30 3200 0502                         |0044: invoke-virtual {v5, v0, v2}, Landroid/widget/FrameLayout;.addView:(Landroid/view/View;Landroid/view/ViewGroup$LayoutParams;)V // method@0032
+2289:00240a: 7030 3000 3003                         |0049: invoke-direct {v0, v3, v3}, Landroid/widget/FrameLayout$LayoutParams;.<init>:(II)V // method@0030
+2290:002410: 6e30 3200 1500                         |004c: invoke-virtual {v5, v1, v0}, Landroid/widget/FrameLayout;.addView:(Landroid/view/View;Landroid/view/ViewGroup$LayoutParams;)V // method@0032
+2291:002416: 6e20 6000 5400                         |004f: invoke-virtual {v4, v5}, Lcom/trescaidas/MainActivity;.setContentView:(Landroid/view/View;)V // method@0060
+2293:      catches       : (none)
+2317:    #1              : (in Lcom/trescaidas/MainActivity;)
+2318:      name          : 'onWindowFocusChanged'
+2327:002430: 6f20 0200 1000                         |0000: invoke-super {v0, v1}, Landroid/app/Activity;.onWindowFocusChanged:(Z)V // method@0002
+2329:00243a: 7010 5600 0000                         |0005: invoke-direct {v0}, Lcom/trescaidas/MainActivity;.hideSystemBars:()V // method@0056
+2331:      catches       : (none)

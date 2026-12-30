@@ -1,0 +1,87 @@
+exit code 0
+arch/timer.h 2 ['src\\main.c', 'pc\\pc_platform.c']
+arena.h 2 ['src\\arena.c', 'src\\main.c']
+audio.h 2 ['src\\audio.c', 'src\\main.c']
+dc/biosfont.h 2 ['src\\font.c', 'pc\\pc_bfont.c']
+dc/maple.h 2 ['src\\main.c', 'pc\\pc_platform.c']
+dc/maple/controller.h 3 ['src\\main.c', 'pc\\pc_internal.h', 'pc\\pc_platform.c']
+dc/pvr.h 7 ['src\\font.c', 'src\\main.c', 'src\\main.c', 'src\\render.c']
+dc/sound/stream.h 2 ['src\\audio.c', 'pc\\pc_platform.c']
+dc/video.h 2 ['src\\main.c', 'pc\\pc_platform.c']
+fighter.h 2 ['src\\fighter.c', 'src\\main.c']
+font.h 3 ['src\\font.c', 'src\\main.c', 'src\\ui.c']
+fx.h 2 ['src\\fx.c', 'src\\main.c']
+kart.h 2 ['src\\kart.c', 'src\\main.c']
+kos.h 2 ['src\\audio.c', 'src\\main.c']
+math.h 8 ['src\\arena.c', 'src\\audio.c', 'src\\fx.c', 'src\\math3d.h']
+math3d.h 5 ['src\\fx.c', 'src\\math3d.c', 'src\\mesh.c', 'src\\render.h']
+mesh.h 5 ['src\\fighter.c', 'src\\kart.c', 'src\\mesh.c', 'src\\render.h']
+mmsystem.h 1 ['pc\\pc_platform.c']
+pc_glyphs.h 1 ['pc\\pc_bfont.c']
+pc_internal.h 4 ['src\\main.c', 'pc\\pc_main.c', 'pc\\pc_platform.c', 'pc\\pc_raster.c']
+render.h 7 ['src\\arena.h', 'src\\fighter.h', 'src\\fx.c', 'src\\kart.h']
+rig.h 6 ['src\\arena.h', 'src\\fighter.h', 'src\\kart.h', 'src\\render.h']
+sim.h 3 ['src\\fighter.h', 'src\\main.c', 'src\\sim.c']
+stdbool.h 1 ['pc\\pc_bfont.c']
+stddef.h 1 ['pc\\pc_bfont.c']
+stdint.h 8 ['src\\audio.c', 'src\\font.h', 'src\\fx.h', 'src\\mesh.h']
+stdio.h 2 ['src\\kart.c', 'src\\main.c']
+stdlib.h 10 ['src\\audio.c', 'src\\fighter.c', 'src\\fx.c', 'src\\kart.c']
+string.h 16 ['src\\arena.c', 'src\\audio.c', 'src\\fighter.c', 'src\\font.c']
+tiles.h 3 ['src\\main.c', 'src\\sim.c', 'src\\tiles.c']
+tri_list.inc 2 ['pc\\pc_raster.c', 'pc\\pc_raster.c']
+ui.h 2 ['src\\main.c', 'src\\ui.c']
+windows.h 2 ['pc\\pc_main.c', 'pc\\pc_platform.c']
+82 CONT_A CONT_B CONT_C CONT_DPAD_DOWN CONT_DPAD_LEFT CONT_DPAD_RIGHT CONT_DPAD_UP CONT_START CONT_X CONT_Y CONT_Z DM_640x480 MAPLE_FUNC_CONTROLLER PM_REMOVE PM_RGB565 PVR_BINSIZE_0 PVR_BINSIZE_32 PVR_BLEND_INVSRCALPHA PVR_BLEND_ONE PVR_BLEND_SRCALPHA PVR_CMD_VERTEX PVR_CMD_VERTEX_EOL PVR_CULLING_NONE PVR_DEPTHCMP_ALWAYS PVR_DEPTHCMP_EQUAL PVR_DEPTHCMP_GEQUAL PVR_DEPTHCMP_GREATER PVR_DEPTHCMP_LEQUAL PVR_DEPTHCMP_LESS PVR_DEPTHCMP_NEVER PVR_DEPTHCMP_NOTEQUAL PVR_DEPTHWRITE_DISABLE PVR_FILTER_BILINEAR PVR_FILTER_NONE PVR_LIST_OP_POLY PVR_LIST_TR_POLY PVR_SHADE_FLAT PVR_TXRFMT_ARGB4444 PVR_TXRFMT_NONTWIDDLED PVR_TXRFMT_RGB565 PVR_UVFLIP_UV PVR_ZK bfont_draw_ex cont_state_t maple_dev_status maple_device_t maple_enum_type pvr_buffers pvr_init pvr_init_params_t pvr_list_begin pvr_list_finish pvr_mem_malloc pvr_params pvr_poly_compile pvr_poly_cxt_col pvr_poly_cxt_t pvr_poly_cxt_txr pvr_poly_hdr_t pvr_prim pvr_ptr_t pvr_scene_begin pvr_scene_finish pvr_set_bg_color pvr_shutdown pvr_txr_load pvr_vertex_t pvr_wait_ready snd_stream snd_stream_alloc snd_stream_cb_t snd_stream_hnd_t snd_stream_init snd_stream_poll snd_stream_queue_go snd_stream_shutdown snd_stream_start timer_ms_gettime64 timer_node timer_nparts timer_parts vid_set_mode
+ M 1st_read.bin
+ M docs/PORT_NOTES.md
+ M pc/pc_internal.h
+ M pc/pc_platform.c
+ M pc/pc_raster.c
+ M src/audio.c
+ M src/audio.o
+ M src/fighter.c
+ M src/fighter.o
+ M src/font.c
+ M src/fx.c
+ M src/fx.o
+ M src/kart.c
+ M src/kart.h
+ M src/kart.o
+ M src/main.c
+ M src/mesh.c
+ M src/mesh.o
+ M src/render.c
+ M src/render.h
+ M src/render.o
+ M src/sim.c
+ M src/sim.h
+ M src/sim.o
+ M src/tiles.c
+ M src/tiles.o
+ M src/ui.c
+ M src/ui.h
+ M test/test_host.c
+ M tres-caidas.elf
+?? TresCaidas-Android-BUILD100.apk
+?? TresCaidas-Android-BUILD100.apk.idsig
+?? TresCaidas-Android-BUILD97.apk
+?? TresCaidas-Android-BUILD97.apk.idsig
+?? TresCaidas-Android-BUILD98.apk
+?? TresCaidas-Android-BUILD98.apk.idsig
+?? TresCaidas-Android-BUILD99.apk
+?? TresCaidas-Android-BUILD99.apk.idsig
+?? TresCaidas-PC-BUILD100.exe
+?? TresCaidas-PC-BUILD96.exe
+?? TresCaidas-PC-BUILD97.exe
+?? TresCaidas-PC-BUILD98.exe
+?? TresCaidas-PC-BUILD99.exe
+?? android/
+?? pc/music_pc.c
+?? src/skybox_data.c
+?? test/harness_pc.c
+?? test/run_host.sh
+?? tres-caidas-f9-BUILD94.cdi.gz
+?? tres-caidas-f9-BUILD95.cdi.gz
+?? tres-caidas-f9-BUILD96.cdi.gz
+?? tres-caidas-f9-BUILD97.cdi.gz

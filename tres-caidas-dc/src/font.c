@@ -10,6 +10,8 @@
  * se aplica con el color de vertice (tintado por hardware).
  */
 #include "font.h"
+extern float r_ui_scale, r_ui_ox, r_ui_oy;   /* render.c (BUILD 98) */
+extern float ui_off_x;                      /* ui.c (BUILD 99) */
 #include <dc/pvr.h>
 #include <dc/biosfont.h>
 #include <string.h>
@@ -83,6 +85,10 @@ void font_text_s(float x, float y, uint32_t argb, const char *s, float scale) {
         float dv = (float)GLYPH_H / (float)ATLAS_H;
         float x0 = x, x1 = x + GLYPH_W * scale;
         float y0 = y, y1 = y + GLYPH_H * scale;
+        /* BUILD 98: el texto viene en espacio logico 640x480; se ubica
+           en la vista (panoramico PC) escalando desde el centro */
+        x0 = r_ui_ox + (x0 + ui_off_x) * r_ui_scale; x1 = r_ui_ox + (x1 + ui_off_x) * r_ui_scale;   /* BUILD 99 */
+        y0 = r_ui_oy + y0 * r_ui_scale; y1 = r_ui_oy + y1 * r_ui_scale;
 
         if (fn + 5 > 1024) {
             pvr_prim(fbuf, (size_t)fn * sizeof(pvr_vertex_t));

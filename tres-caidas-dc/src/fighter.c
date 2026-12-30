@@ -55,7 +55,7 @@ const uint32_t FIGHTER_MAIN[8] = {
 const char *SKIN_NAMES[11] = {
     "ORIGINAL", "RAYO", "DONA", "SARAPE", "TALAVERA",
     "MEDIANOCHE", "FLAMAS", "ALEBRIJE", "ORO MACIZO",
-    "CEMPASÚCHIL", "PANTEÓN REAL"
+    "CEMPAS\332CHIL", "PANTE\323N REAL"
 };
 const uint32_t SKIN_C[11][3] = {
     { 0, 0, 0 },                                        /* original: usa PALS */
@@ -706,7 +706,7 @@ static void build_head(int k, const Pal *P) {
 static void gtr_reg(int node, V3 rot, V3 scl, float ax, float ay, float az) {
     int grp = (node == N_FORR) ? 1 : 0;
     int n = B->gtr_n[grp];
-    if (n >= 10 || B->nparts <= 0) return;
+    if (n >= 10 || B->nparts <= 0 || B->nparts >= F_PART_COUNT) return;   /* al tope: no registrar la parte anterior */
     B->gtr_idx[grp][n] = B->nparts - 1;
     B->gtr_pos[grp][n][0] = ax - BIND[node][0];
     B->gtr_pos[grp][n][1] = ay - BIND[node][1];
@@ -763,7 +763,7 @@ static void build_guitar(void) {
    partes en foreR, visible solo cuando sim.chair (escala 0/1). */
 static void ch_reg(int node, V3 rot, V3 scl, float ax, float ay, float az) {
     int n = B->ch_n;
-    if (n >= 12 || B->nparts <= 0) return;
+    if (n >= 12 || B->nparts <= 0 || B->nparts >= F_PART_COUNT) return;   /* al tope: no registrar la parte anterior */
     B->ch_idx[n] = B->nparts - 1;
     B->ch_pos[n][0] = ax - BIND[node][0];
     B->ch_pos[n][1] = ay - BIND[node][1];

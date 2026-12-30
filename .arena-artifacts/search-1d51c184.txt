@@ -1,0 +1,41 @@
+para_revisar.txt:1810: 682  tres-caidas-ps2\Makefile
+para_revisar.txt:1855: 2615  tres-caidas-dc/ps2\Makefile
+.arena-artifacts/ls-7d403b23.txt:31: Makefile  (1021 B)
+.arena-artifacts/ls-7d403b23.txt:32: Makefile.b51bak  (993 B)
+.arena-artifacts/ls-7d403b23.txt:33: Makefile.b78bak  (1010 B)
+.arena-artifacts/ls-7d403b23.txt:34: Makefile.b81bak  (1021 B)
+.arena-artifacts/ls-7d403b23.txt:35: Makefile.b82bak  (1021 B)
+.arena-artifacts/ls-7d403b23.txt:36: Makefile.b83bak  (1021 B)
+.arena-artifacts/ls-7d403b23.txt:37: Makefile.b84bak  (1021 B)
+.arena-artifacts/ls-7d403b23.txt:38: Makefile.b85bak  (1021 B)
+.arena-artifacts/run_cmd-3f3808d5.txt:3: C:\Users\Usuario\Documents\Tres Caidas DC Source Code\tres-caidas-ps3\Makefile
+.arena-artifacts/run_cmd-3f3808d5.txt:31: C:\Users\Usuario\Documents\Tres Caidas DC Source Code\tres-caidas-ps2\Makefile
+.arena-artifacts/run_cmd-7bb3dceb.txt:9: include $(KOS_BASE)/Makefile.rules
+.arena-artifacts/run_cmd-7bb3dceb.txt:97: 02/01/1980  00:00             2.615 Makefile
+.arena-artifacts/run_cmd-ed76262b.txt:26: Makefile
+.arena-artifacts/run_cmd-ed76262b.txt:27: Makefile.b51bak
+.arena-artifacts/run_cmd-ed76262b.txt:28: Makefile.b78bak
+.arena-artifacts/run_cmd-ed76262b.txt:29: Makefile.b81bak
+.arena-artifacts/run_cmd-ed76262b.txt:30: Makefile.b82bak
+.arena-artifacts/run_cmd-ed76262b.txt:31: Makefile.b83bak
+.arena-artifacts/run_cmd-ed76262b.txt:32: Makefile.b84bak
+.arena-artifacts/run_cmd-ed76262b.txt:33: Makefile.b85bak
+.arena-artifacts/run_cmd-ed76262b.txt:74: C:\Users\Usuario\Documents\Tres Caidas DC Source Code\tres-caidas-dc\Makefile
+.arena-artifacts/run_cmd-ed76262b.txt:84: C:\Users\Usuario\Documents\Tres Caidas DC Source Code\tres-caidas-dc\ps2\Makefile
+.arena-artifacts/search-306791dd.txt:28: tres-caidas-dc/ps2/Makefile:32: # pero servida por nuestro snd_stream (audsrv) en vez de por AICA.
+tmpbuild/backup_antes/Makefile:8: include $(KOS_BASE)/Makefile.rules
+tres-caidas-dc/Makefile:8: include $(KOS_BASE)/Makefile.rules
+tres-caidas-dc/Makefile.b51bak:8: include $(KOS_BASE)/Makefile.rules
+tres-caidas-dc/Makefile.b78bak:8: include $(KOS_BASE)/Makefile.rules
+tres-caidas-dc/Makefile.b81bak:8: include $(KOS_BASE)/Makefile.rules
+tres-caidas-dc/Makefile.b82bak:8: include $(KOS_BASE)/Makefile.rules
+tres-caidas-dc/Makefile.b83bak:8: include $(KOS_BASE)/Makefile.rules
+tres-caidas-dc/Makefile.b84bak:8: include $(KOS_BASE)/Makefile.rules
+tres-caidas-dc/Makefile.b85bak:8: include $(KOS_BASE)/Makefile.rules
+tres-caidas-dc/docs/PORT_NOTES.md:1244: OBJ: src/water_data.o nuevo en el Makefile.
+tres-caidas-dc/docs/PORT_NOTES.md:1833: `ps2/Makefile` lo detecta (o `PS2DEV`/`PS2SDK` del sistema).
+tres-caidas-dc/ps2/Makefile:8: # install sistema, exporta esas variables y el Makefile las respeta.
+tres-caidas-dc/ps2/Makefile:23: # mismo codigo del juego que en Dreamcast (Makefile de la raiz)
+tres-caidas-dc/ps2/README.md:43: Si tienes `PS2DEV`/`PS2SDK` de un install de sistema, el `Makefile` las
+tres-caidas-ps2/Makefile:23: include $(PS2SDK)/samples/Makefile.pref
+tres-caidas-ps2/Makefile:24: include $(PS2SDK)/samples/Makefile.eeglobal

@@ -5,6 +5,7 @@
 
 Mesh *mesh_new(void) {
     Mesh *m = (Mesh *)malloc(sizeof(Mesh));
+    if (!m) return NULL;
     m->v = NULL; m->nv = m->vcap = 0;
     m->f = NULL; m->nf = m->fcap = 0;
     m->s = NULL; m->ns = m->scap = 0;
@@ -26,15 +27,19 @@ void mesh_free(Mesh *m) {
 }
 
 void mesh_strip(Mesh *m, const int *idx, int n, uint32_t rgb) {
-    if (n < 3 || !idx) return;
+    if (n < 3 || !idx || !m) return;
     if (m->ns >= m->scap) {
-        m->scap = m->scap ? m->scap * 2 : 8;
-        m->s = (MStrip *)realloc(m->s, sizeof(MStrip) * m->scap);
+        int nc = m->scap ? m->scap * 2 : 8;
+        MStrip *np = (MStrip *)realloc(m->s, sizeof(MStrip) * nc);
+        if (!np) return;   /* sin memoria: se saltea la tira, la malla queda como estaba */
+        m->s = np; m->scap = nc;
     }
     if (m->sidx_n + n > m->sidx_cap) {
-        m->sidx_cap = m->sidx_cap ? m->sidx_cap * 2 : 64;
-        while (m->sidx_n + n > m->sidx_cap) m->sidx_cap *= 2;
-        m->sidx = (int *)realloc(m->sidx, sizeof(int) * m->sidx_cap);
+        int nc = m->sidx_cap ? m->sidx_cap * 2 : 64;
+        while (m->sidx_n + n > nc) nc *= 2;
+        int *np = (int *)realloc(m->sidx, sizeof(int) * nc);
+        if (!np) return;
+        m->sidx = np; m->sidx_cap = nc;
     }
     MStrip *st = &m->s[m->ns++];
     st->off = m->sidx_n;
@@ -45,9 +50,12 @@ void mesh_strip(Mesh *m, const int *idx, int n, uint32_t rgb) {
 }
 
 static MVert *mesh_vert(Mesh *m, float x, float y, float z) {
+    if (!m) return NULL;
     if (m->nv >= m->vcap) {
-        m->vcap = m->vcap ? m->vcap * 2 : 16;
-        m->v = (MVert *)realloc(m->v, sizeof(MVert) * m->vcap);
+        int nc = m->vcap ? m->vcap * 2 : 16;
+        MVert *np = (MVert *)realloc(m->v, sizeof(MVert) * nc);
+        if (!np) return NULL;
+        m->v = np; m->vcap = nc;
     }
     MVert *v = &m->v[m->nv++];
     v->x = x; v->y = y; v->z = z;
@@ -55,18 +63,23 @@ static MVert *mesh_vert(Mesh *m, float x, float y, float z) {
 }
 
 static void mesh_face(Mesh *m, MFace face) {
+    if (!m) return;
     if (m->nf >= m->fcap) {
-        m->fcap = m->fcap ? m->fcap * 2 : 16;
-        m->f = (MFace *)realloc(m->f, sizeof(MFace) * m->fcap);
+        int nc = m->fcap ? m->fcap * 2 : 16;
+        MFace *np = (MFace *)realloc(m->f, sizeof(MFace) * nc);
+        if (!np) return;
+        m->f = np; m->fcap = nc;
     }
     m->f[m->nf++] = face;
 }
 
 int mesh_add_vert(Mesh *m, float x, float y, float z) {
-    return (int)(mesh_vert(m, x, y, z) - m->v);
+    MVert *v = mesh_vert(m, x, y, z);
+    return v ? (int)(v - m->v) : -1;
 }
 
 int mesh_quad(Mesh *m, int a, int b, int c, int d, uint32_t rgb) {
+    if (!m) return -1;
     MFace f;
     f.i0 = a; f.i1 = b; f.i2 = c; f.i3 = d;
     f.n = 4; f.rgb = rgb;
@@ -75,6 +88,7 @@ int mesh_quad(Mesh *m, int a, int b, int c, int d, uint32_t rgb) {
 }
 
 int mesh_tri(Mesh *m, int a, int b, int c, uint32_t rgb) {
+    if (!m) return -1;
     MFace f;
     f.i0 = a; f.i1 = b; f.i2 = c; f.i3 = c;
     f.n = 3; f.rgb = rgb;
@@ -83,6 +97,7 @@ int mesh_tri(Mesh *m, int a, int b, int c, uint32_t rgb) {
 }
 
 void mesh_hex_tile(Mesh *m, uint32_t top, uint32_t skirt) {
+    if (!m) return;
     const float th = 0.12f;
     const float gap = 0.93f;   /* separacion visible entre losas (como el original) */
     int top0 = m->nv;
@@ -112,6 +127,7 @@ void mesh_box(Mesh *m, float w, float h, float d, uint32_t rgb) {
 void mesh_box6(Mesh *m, float w, float h, float d,
                uint32_t front, uint32_t back, uint32_t left,
                uint32_t right, uint32_t top, uint32_t bottom) {
+    if (!m) return;
     int b0 = m->nv;
     float hw = w * 0.5f, hh = h * 0.5f, hd = d * 0.5f;
     /* 0 frente-abajo-izq, 1 frente-abajo-der, 2 frente-arriba-der, 3 frente-arriba-izq
@@ -134,6 +150,7 @@ void mesh_box6(Mesh *m, float w, float h, float d,
 
 void mesh_taper(Mesh *m, float rb, float rt, float h, int seg,
                 uint32_t rgb_side, uint32_t rgb_top, int top_cap) {
+    if (!m) return;
     int top0 = m->nv;
     for (int i = 0; i < seg; i++) {
         float a = (float)i * 2.0f * (float)M_PI / seg;

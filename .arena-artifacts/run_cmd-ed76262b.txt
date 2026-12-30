@@ -1,0 +1,126 @@
+exit code 0
+0_atras.raw
+0_bajo.raw
+0_cara.raw
+0_cenital.raw
+0_charsel.raw
+0_charsel2.raw
+0_correr.raw
+0_dash.raw
+0_frente.raw
+0_golpe.raw
+0_golpe_lat.raw
+0_lado.raw
+0_lobby.raw
+0_menu.raw
+0_menuconf.raw
+0_silla.raw
+0_silla_golpe.raw
+0_slam.raw
+0_tresquartos.raw
+1st_read.bin
+android
+assets
+debug
+docs
+Makefile
+Makefile.b51bak
+Makefile.b78bak
+Makefile.b81bak
+Makefile.b82bak
+Makefile.b83bak
+Makefile.b84bak
+Makefile.b85bak
+pc
+ps2
+README.md
+reference
+scripts
+src
+test
+tres-caidas-f9-BUILD37.cdi.gz
+tres-caidas-f9-BUILD63.cdi.gz
+tres-caidas-f9-BUILD78.cdi.gz
+tres-caidas-f9-BUILD86.cdi.gz
+tres-caidas-f9-BUILD87.cdi.gz
+tres-caidas-f9-BUILD88.cdi.gz
+tres-caidas-f9-BUILD89.cdi.gz
+tres-caidas-f9-BUILD90.cdi.gz
+tres-caidas-f9-BUILD91.cdi.gz
+tres-caidas-f9-BUILD92.cdi.gz
+tres-caidas-f9-BUILD93.cdi.gz
+tres-caidas-f9-BUILD94.cdi.gz
+tres-caidas-f9-BUILD95.cdi.gz
+tres-caidas-f9-BUILD96.cdi.gz
+tres-caidas-f9-BUILD97.cdi.gz
+tres-caidas.elf
+TresCaidas-Android-BUILD97.apk
+TresCaidas-Android-BUILD97.apk.idsig
+TresCaidas-Android-BUILD98.apk
+TresCaidas-Android-BUILD98.apk.idsig
+TresCaidas-Android-BUILD99.apk
+TresCaidas-Android-BUILD99.apk.idsig
+TresCaidas-PC-BUILD100.exe
+TresCaidas-PC-BUILD93.exe
+TresCaidas-PC-BUILD94.exe
+TresCaidas-PC-BUILD95.exe
+TresCaidas-PC-BUILD96.exe
+TresCaidas-PC-BUILD97.exe
+TresCaidas-PC-BUILD98.exe
+TresCaidas-PC-BUILD99.exe
+C:\Users\Usuario\Documents\Tres Caidas DC Source Code\tres-caidas-dc\android\AndroidManifest.xml
+C:\Users\Usuario\Documents\Tres Caidas DC Source Code\tres-caidas-dc\android\build.sh
+C:\Users\Usuario\Documents\Tres Caidas DC Source Code\tres-caidas-dc\android\debug.keystore
+C:\Users\Usuario\Documents\Tres Caidas DC Source Code\tres-caidas-dc\Makefile
+C:\Users\Usuario\Documents\Tres Caidas DC Source Code\tres-caidas-dc\android\build.sh
+C:\Users\Usuario\Documents\Tres Caidas DC Source Code\tres-caidas-dc\pc\music_pc.c
+C:\Users\Usuario\Documents\Tres Caidas DC Source Code\tres-caidas-dc\pc\pc_bfont.c
+C:\Users\Usuario\Documents\Tres Caidas DC Source Code\tres-caidas-dc\pc\pc_main.c
+C:\Users\Usuario\Documents\Tres Caidas DC Source Code\tres-caidas-dc\pc\pc_platform.c
+C:\Users\Usuario\Documents\Tres Caidas DC Source Code\tres-caidas-dc\pc\pc_raster.c
+C:\Users\Usuario\Documents\Tres Caidas DC Source Code\tres-caidas-dc\pc\pc_glyphs.h
+C:\Users\Usuario\Documents\Tres Caidas DC Source Code\tres-caidas-dc\pc\pc_internal.h
+C:\Users\Usuario\Documents\Tres Caidas DC Source Code\tres-caidas-dc\ps2\make_iso.py
+C:\Users\Usuario\Documents\Tres Caidas DC Source Code\tres-caidas-dc\ps2\Makefile
+C:\Users\Usuario\Documents\Tres Caidas DC Source Code\tres-caidas-dc\scripts\setup_env.sh
+C:\Users\Usuario\Documents\Tres Caidas DC Source Code\tres-caidas-dc\src\arena.c
+C:\Users\Usuario\Documents\Tres Caidas DC Source Code\tres-caidas-dc\src\audio.c
+C:\Users\Usuario\Documents\Tres Caidas DC Source Code\tres-caidas-dc\src\fighter.c
+C:\Users\Usuario\Documents\Tres Caidas DC Source Code\tres-caidas-dc\src\font.c
+C:\Users\Usuario\Documents\Tres Caidas DC Source Code\tres-caidas-dc\src\fx.c
+C:\Users\Usuario\Documents\Tres Caidas DC Source Code\tres-caidas-dc\src\kart.c
+C:\Users\Usuario\Documents\Tres Caidas DC Source Code\tres-caidas-dc\src\main.c
+C:\Users\Usuario\Documents\Tres Caidas DC Source Code\tres-caidas-dc\src\math3d.c
+C:\Users\Usuario\Documents\Tres Caidas DC Source Code\tres-caidas-dc\src\mesh.c
+C:\Users\Usuario\Documents\Tres Caidas DC Source Code\tres-caidas-dc\src\music_data.c
+C:\Users\Usuario\Documents\Tres Caidas DC Source Code\tres-caidas-dc\src\render.c
+C:\Users\Usuario\Documents\Tres Caidas DC Source Code\tres-caidas-dc\src\rig.c
+C:\Users\Usuario\Documents\Tres Caidas DC Source Code\tres-caidas-dc\src\sim.c
+C:\Users\Usuario\Documents\Tres Caidas DC Source Code\tres-caidas-dc\src\skybox_data.c
+C:\Users\Usuario\Documents\Tres Caidas DC Source Code\tres-caidas-dc\src\tiles.c
+C:\Users\Usuario\Documents\Tres Caidas DC Source Code\tres-caidas-dc\src\ui.c
+C:\Users\Usuario\Documents\Tres Caidas DC Source Code\tres-caidas-dc\src\water_data.c
+C:\Users\Usuario\Documents\Tres Caidas DC Source Code\tres-caidas-dc\src\arena.h
+C:\Users\Usuario\Documents\Tres Caidas DC Source Code\tres-caidas-dc\src\audio.h
+C:\Users\Usuario\Documents\Tres Caidas DC Source Code\tres-caidas-dc\src\fighter.h
+C:\Users\Usuario\Documents\Tres Caidas DC Source Code\tres-caidas-dc\src\font.h
+C:\Users\Usuario\Documents\Tres Caidas DC Source Code\tres-caidas-dc\src\fx.h
+C:\Users\Usuario\Documents\Tres Caidas DC Source Code\tres-caidas-dc\src\kart.h
+C:\Users\Usuario\Documents\Tres Caidas DC Source Code\tres-caidas-dc\src\math3d.h
+C:\Users\Usuario\Documents\Tres Caidas DC Source Code\tres-caidas-dc\src\mesh.h
+C:\Users\Usuario\Documents\Tres Caidas DC Source Code\tres-caidas-dc\src\render.h
+C:\Users\Usuario\Documents\Tres Caidas DC Source Code\tres-caidas-dc\src\rig.h
+C:\Users\Usuario\Documents\Tres Caidas DC Source Code\tres-caidas-dc\src\sim.h
+C:\Users\Usuario\Documents\Tres Caidas DC Source Code\tres-caidas-dc\src\tiles.h
+C:\Users\Usuario\Documents\Tres Caidas DC Source Code\tres-caidas-dc\src\ui.h
+C:\Users\Usuario\Documents\Tres Caidas DC Source Code\tres-caidas-dc\test\dump_nodes.c
+C:\Users\Usuario\Documents\Tres Caidas DC Source Code\tres-caidas-dc\test\dump_render.c
+C:\Users\Usuario\Documents\Tres Caidas DC Source Code\tres-caidas-dc\test\find_broken.c
+C:\Users\Usuario\Documents\Tres Caidas DC Source Code\tres-caidas-dc\test\harness_pc.c
+C:\Users\Usuario\Documents\Tres Caidas DC Source Code\tres-caidas-dc\test\test_host.c
+C:\Users\Usuario\Documents\Tres Caidas DC Source Code\tres-caidas-dc\test\run_host.sh
+C:\Users\Usuario\Documents\Tres Caidas DC Source Code\tres-caidas-dc\test\stub\pvr_hook.c
+C:\Users\Usuario\Documents\Tres Caidas DC Source Code\tres-caidas-dc\test\stub\dc\biosfont.h
+C:\Users\Usuario\Documents\Tres Caidas DC Source Code\tres-caidas-dc\test\stub\dc\pvr.h
+[STDERR]
+No se encuentra el archivo

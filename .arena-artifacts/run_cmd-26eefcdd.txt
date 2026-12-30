@@ -1,0 +1,34 @@
+exit code 0
+/dev/null => pc/build.py                           |  64 +++++++++
+ .../pc_raster.c" => pc/pc_raster.c                 |   1 +
+ /dev/null => pc/shim/arch/timer.h                  |   4 +
+ /dev/null => pc/shim/dc/biosfont.h                 |   7 +
+ /dev/null => pc/shim/dc/maple/controller.h         |  23 ++++
+ /dev/null => pc/shim/dc/maple.h                    |   8 ++
+ /dev/null => pc/shim/dc/pvr.h                      | 149 +++++++++++++++++++++
+ /dev/null => pc/shim/dc/sound/stream.h             |  11 ++
+ /dev/null => pc/shim/dc/video.h                    |   6 +
+ /dev/null => pc/shim/kos.h                         |  11 ++
+ 10 files changed, 284 insertions(+)
+src\audio.c:213:20: warning: the address of 'music_adpcm' will always evaluate as 'true' [-Waddress]
+src\fighter.c:385:63: warning: unused variable 'skin' [-Wunused-variable]
+src\font.c:79:27: warning: comparison is always false due to limited range of data type [-Wtype-limits]
+src\main.c:83:30: warning: excess elements in struct initializer
+src\main.c:3152:43: warning: using floating-point absolute value function 'fabsf' when argument is of integer type 'int' [-Wabsolute-value]
+pc/pc_platform.c:29:38: warning: cast between incompatible function types from 'FARPROC' {aka 'long long int (*)(void)'} to 'DWORD (*)(DWORD,  XINPUT_STATE_TC *)' {aka 'long unsigned int (*)(long unsigned int,  XINPUT_STATE_TC *)'} [-Wcast-function-type]
+pc/pc_platform.c:48:63: warning: 'tc_dummy' defined but not used [-Wunused-variable]
+[STDERR]
+t touches it
+warning: in the working copy of '..\tmpbuild\backup_antes\pc/pc_raster.c', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'pc/pc_raster.c', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '..\tmpbuild\backup_antes\pc/tri_list.inc', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'pc/tri_list.inc', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'pc/build.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'pc/shim/arch/timer.h', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'pc/shim/dc/biosfont.h', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'pc/shim/dc/maple/controller.h', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'pc/shim/dc/maple.h', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'pc/shim/dc/pvr.h', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'pc/shim/dc/sound/stream.h', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'pc/shim/dc/video.h', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'pc/shim/kos.h', LF will be replaced by CRLF the next time Git touches it

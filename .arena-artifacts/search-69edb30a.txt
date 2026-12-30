@@ -1,0 +1,27 @@
+analysis/logica_del_juego.js:3024: #include <envmap_common_pars_fragment>
+analysis/logica_del_juego.js:3324: #include <envmap_common_pars_fragment>
+analysis/logica_del_juego.js:3413: #include <envmap_common_pars_fragment>
+analysis/logica_del_juego.js:3651: #include <envmap_common_pars_fragment>
+analysis/logica_del_juego.js:3812: #include <envmap_common_pars_fragment>
+analysis/logica_del_juego.js:4146: envmap_common_pars_fragment: _b,
+analysis/logica_del_juego.js:7629: mapUv: De && p(m.map.channel),
+analysis/logica_del_juego.js:7691: decodeVideoTexture: De && m.map.isVideoTexture === !0 && Yt.getTransfer(m.map.colorSpace) === nn,
+analysis/logica_del_juego.js:10805: let Zn = jt.map.cameraPosition;
+repo/source/script_1.js:2802: #include <envmap_common_pars_fragment>
+repo/source/script_1.js:3090: #include <envmap_common_pars_fragment>
+repo/source/script_1.js:3177: #include <envmap_common_pars_fragment>
+repo/source/script_1.js:3409: #include <envmap_common_pars_fragment>
+repo/source/script_1.js:3568: #include <envmap_common_pars_fragment>
+repo/source/script_1.js:3860: }`,zt={alphahash_fragment:G2,alphahash_pars_fragment:V2,alphamap_fragment:W2,alphamap_pars_fragment:q2,alphatest_fragment:X2,alphatest_pars_fragment:Y2,aomap_fragment:$2,aomap_pars_fragment:Z2,batchin
+repo/source/script_1.js:4319: `+J)}else F!==""?dt("WebGLProgram: Program Info Log:",F):(B===""||X==="")&&(H=!1);H&&(R.diagnostics={runnable:k,programLog:F,vertexShader:{log:B,prefix:d},fragmentShader:{log:X,prefix:v}})}s.deleteSha
+repo/source/script_1.js:4370: }`,qp=class{constructor(){this.texture=null,this.mesh=null,this.depthNear=0,this.depthFar=0}init(e,t){if(this.texture===null){let i=new Fc(e.texture);(e.depthNear!==t.depthNear||e.depthFar!==t.depthFa
+tres-caidas-dc/pc/build.py:48: results = list(ex.map(compile_one, srcs))
+tres-caidas-dc/reference/logica_del_juego.js:3024: #include <envmap_common_pars_fragment>
+tres-caidas-dc/reference/logica_del_juego.js:3324: #include <envmap_common_pars_fragment>
+tres-caidas-dc/reference/logica_del_juego.js:3413: #include <envmap_common_pars_fragment>
+tres-caidas-dc/reference/logica_del_juego.js:3651: #include <envmap_common_pars_fragment>
+tres-caidas-dc/reference/logica_del_juego.js:3812: #include <envmap_common_pars_fragment>
+tres-caidas-dc/reference/logica_del_juego.js:4146: envmap_common_pars_fragment: _b,
+tres-caidas-dc/reference/logica_del_juego.js:7629: mapUv: De && p(m.map.channel),
+tres-caidas-dc/reference/logica_del_juego.js:7691: decodeVideoTexture: De && m.map.isVideoTexture === !0 && Yt.getTransfer(m.map.colorSpace) === nn,
+tres-caidas-dc/reference/logica_del_juego.js:10805: let Zn = jt.map.cameraPosition;

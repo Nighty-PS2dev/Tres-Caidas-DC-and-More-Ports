@@ -1,0 +1,18 @@
+{
+ "id": "20261230-105246-01a2c739",
+ "lane": "a",
+ "chat_id": "e626340a-a47d-470a-a660-66d7f0d9aa47",
+ "created": 1798639174,
+ "entries": [
+  {
+   "abs": "C:\\Users\\Usuario\\Documents\\Tres Caidas DC Source Code\\tres-caidas-dc\\android\\fix_apk_arranque.py",
+   "existed": false,
+   "store": null
+  },
+  {
+   "abs": "C:\\Users\\Usuario\\Documents\\Tres Caidas DC Source Code\\tmpbuild\\probar.py",
+   "existed": false,
+   "store": null
+  }
+ ]
+}

@@ -15,6 +15,7 @@
 /* hook del detalle gelatinoso de cuerdas (main lo conecta al arena) */
 void (*sim_rope_hook)(int u, float x, float z, float nx, float nz, float power) = 0;
 void (*sim_hit_hook)(int atk_i, int vic_i, float power) = 0;
+void (*sim_slam_hook)(int i, int broke_tile) = 0;
 float sim_wind_vx = 0.0f, sim_wind_vz = 0.0f;   /* viento azotea (main) */
 int sim_ropes_on = 1;   /* BUILD 70: cuerdas arriba por defecto */
 
@@ -229,7 +230,12 @@ void sim_update(Sim *n, float dt, Tiles *tiles) {
             n->landT = 0;
             if (n->slam) {
                 /* kT(): el slam rompe la losa bajo el jugador */
+                int ti = tiles_at(tiles, n->x, n->z);
+                int was_dmg = (ti >= 0 && tiles->tiles[ti].state == T_XI) ? tiles->tiles[ti].dmg : -1;
                 tiles_crack(tiles, n->x, n->z, 1);
+                if (sim_slam_hook)
+                    sim_slam_hook(n->i, ti >= 0 && was_dmg >= 1 &&
+                                  tiles->tiles[ti].state != T_XI);
                 n->slam = 0;
                 n->slamHang = 0;
             }

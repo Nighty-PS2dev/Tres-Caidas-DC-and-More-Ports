@@ -20,7 +20,8 @@ typedef struct {
 
 void r_init(void);
 const pvr_poly_hdr_t *r_hdr_op(void);
-/* mundo -> pantalla (para tags del HUD); 0 si esta detras de la camara */
+/* mundo -> pantalla en espacio LOGICO 640x480 (para tags del HUD:
+   la UI lo transforma a la vista); 0 si esta detras de la camara */
 int r_project(float wx, float wy, float wz, float *sx, float *sy);
 const pvr_poly_hdr_t *r_hdr_tr(void);
 /* TR con alpha-blend (particulas) */
@@ -54,6 +55,21 @@ int r_tris_total(void);
 /* contorno toon: shell expandida solo con caras traseras (silueta) */
 int r_draw_outline(Node *nodes, Part *parts, int nparts, float scale, uint32_t rgb);
 void r_draw_shadow(Node *nodes, int node, float half, uint8_t alpha);
+/* vista (BUILD 98): tamanio del framebuffer + transformacion de la UI
+   (la UI se dibuja en espacio logico 640x480 y esto la ubica en la
+   vista; en DC/Android queda identidad 1:1) */
+extern float r_vw, r_vh, r_ui_scale, r_ui_ox, r_ui_oy;
+void r_set_view(float w, float h);
+/* sombras dinamicas + agua/cielo avanzados (solo PC; en DC/Android los
+   flags quedan en 0 y todo sigue como siempre) */
+extern int r_water_fancy, r_dyn_shadow, r_skybox_on;
+extern float r_sun_x, r_sun_z;
+void r_set_sun(float x, float z);   /* direccion de desplazamiento de la sombra */
+/* mancha de sombra proyectada en (x,y,z): solo actua con r_dyn_shadow */
+void r_draw_blob(float x, float y, float z, float half, uint8_t alpha);
+void r_skybox_init(void);
+int r_skybox_ready(void);
+void r_draw_skybox(float cx, float cz);
 int r_project_ex(float wx, float wy, float wz, float *sx, float *sy, float *iz);
 void r_draw_belt(float x, float y, float z, float yaw, float sc);
 

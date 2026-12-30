@@ -144,8 +144,8 @@ int main(void) {
     }
     printf("OK: animacion estable sin NaN\n");
 
-    /* 9) F3: los 6 luchadores construyen sin overflow y en presupuesto */
-    for (int kk = 0; kk < 6; kk++) {
+    /* 9) F3: los 8 luchadores construyen sin overflow y en presupuesto */
+    for (int kk = 0; kk < 8; kk++) {
         Fighter g;
         memset(&g, 0, sizeof(g));
         fighter_build(&g, kk);
@@ -197,10 +197,10 @@ int main(void) {
         }
         fighter_free(&g);
     }
-    printf("OK: 6 luchadores construidos en presupuesto\n");
+    printf("OK: 8 luchadores construidos en presupuesto\n");
 
     /* 10) F3.2: menu de seleccion — idle/celebrate estables en los 6 */
-    for (int kk = 0; kk < 6; kk++) {
+    for (int kk = 0; kk < 8; kk++) {
         Fighter g;
         memset(&g, 0, sizeof(g));
         fighter_build(&g, kk);
@@ -220,7 +220,7 @@ int main(void) {
 
     /* 11) F4: festejos party() x skins de los 9 trajes — sin NaN,
        pivotes intactos tras reconstruir con skin */
-    for (int kk = 0; kk < 6; kk++) {
+    for (int kk = 0; kk < 8; kk++) {
         for (int fe = 0; fe < 6; fe++) {
             Fighter g;
             memset(&g, 0, sizeof(g));
@@ -234,7 +234,7 @@ int main(void) {
             }
             fighter_free(&g);
         }
-        for (int sk = 0; sk < 9; sk++) {
+        for (int sk = 0; sk < 11; sk++) {
             Fighter g;
             memset(&g, 0, sizeof(g));
             fighter_build_ext(&g, kk, sk);
@@ -251,7 +251,7 @@ int main(void) {
             fighter_free(&g);
         }
     }
-    printf("OK: 6 festejos x 6 luchadores + 9 skins, estables\n");
+    printf("OK: 6 festejos x 8 luchadores + 11 skins, estables\n");
 
     /* 12) F5: batalla de 3 sims — io (dash golpea: stun .22 / ioIv .75 /
        knock), separacion, eliminacion por TRES CAIDAS, sin NaN */

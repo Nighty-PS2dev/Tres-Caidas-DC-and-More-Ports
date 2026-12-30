@@ -9,6 +9,12 @@ int tc_frame_count(void);
 void tc_raster_init(void);
 const uint32_t *tc_framebuffer(void);
 void tc_raster_set_fb(uint32_t *ext);   /* dibujar directo en un buffer externo (el DIB de la ventana) */
+void tc_raster_set_size(int w, int h);   /* BUILD 98: framebuffer panoramico (default 640x480) */
+int tc_raster_fb_w(void);
+int tc_raster_fb_h(void);
+/* BUILD 98: la grafica pide cambiar el tamano del fb y la ventana */
+void tc_platform_set_video(int fbw, int fbh, int winw, int winh);
+void tc_request_quit(void);              /* salir del juego (confirmado) */
 
 /* Mouse (lo implementa la plataforma; el harness de pruebas da una version falsa).
    Coordenadas en el espacio del juego 640x480; x<0 si no hay mouse todavia. */

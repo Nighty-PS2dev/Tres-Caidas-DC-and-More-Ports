@@ -1,0 +1,111 @@
+exit code 0
+(const char *p = s; *p; p++, x += FONT_ADV_PX * scale) {   /* BUILD 95/96: el avance tambien escala */
+78:        uint8_t c = (uint8_t)*p;
+79:        if (c < 0x20 || c > 0xff) c = '?';
+80:        uint32_t idx = c - 0x20;
+81:        /* UVs NORMALIZADOS (0..1), como el ejemplo texture_render de KOS */
+82:        float u0 = (float)((idx & 15) * CELL_W) / (float)ATLAS_W;
+83:        float v0 = (float)((idx >> 4) * CELL_H) / (float)ATLAS_H;
+84:        float du = (float)GLYPH_W / (float)ATLAS_W;
+
+===== test/harness_pc.c 1 
+1:/* Harness BUILD98 (PC, -DTC_PC sin Android): valida el flujo nuevo:
+2:   titulo -> lobby -> AJUSTES -> pagina GRAFICOS (4:3/16:9, cielo) ->
+3:   ESC con confirmacion -> reclamo P1 -> MODESEL -> carrera Acapulco
+4:   (skybox+agua) -> ESC pausa -> salir al menu -> ESC -> salir.
+5:   Plataforma falsa: reloj virtual, pad guionado, dumps PPM. */
+6:#include <stdio.h>
+7:#include <stdlib.h>
+8:#include <string.h>
+9:#include <stdint.h>
+10:#include "dc/maple/controller.h"
+11:#include "dc/maple.h"
+12:#include "dc/sound/stream.h"
+13:#include "dc/video.h"
+14:#include "arch/timer.h"
+15:#include "pc_internal.h"
+16:extern int tc_game_main(int argc, char **argv);
+17:extern int tc_get_mode(void);
+18:static uint64_t vms = 1000000;
+19:uint64_t timer_ms_gettime64(void) { vms += 11; return vms; } /* dt ~33ms/frame */
+20:void vid_set_mode(int mode, int pm) { (void)mode; (void)pm; }
+21:void snd_stream_init(void) {}
+22:snd_stream_hnd_t snd_stream_alloc(snd_stream_cb_t cb, int ss) { (void)cb; (void)ss; return (snd_stream_hnd_t)1; }
+23:int snd_stream_start(snd_stream_hnd_t h, int hz, int t) { (void)h; (void)hz; (void)t; return 0; }
+24:int snd_stream_queue_go(snd_stream_hnd_t h) { (void)h; return 0; }
+25:void snd_stream_poll(snd_stream_hnd_t h) { (void)h; }
+26:void snd_stream_shutdown(void) {}
+27:struct tc_maple_device { int id; };
+28:static struct tc_maple_device dev;
+29:static cont_state_t pad;
+30:static int frame_no = 0;
+31:static int quit_req = 0;
+32:static int scr_x = -1, scr_y = -1;
+33:
+34:static int click_frames[] = { 120, 260, 400, 580, 660, 780, 840, 920, 1000,
+35:                              1060, 1120, 1440, 1620, 1760, 1900, 1980, -1 };
+36:static int click_done[32];
+37:extern float r_vw, r_ui_scale;   /* render.c */
+38:static void script_mouse(int f) {
+39:    /* BUILD 99: posiciones adaptadas al ancho panoramico vigente */
+40:    float exf = r_vw / (r_ui_scale > 0.0f ? r_ui_scale : 1.0f) - 640.0f;
+41:    int ex = exf > 0.0f ? (int)exf : 0;
+42:    int exh = ex / 2;
+43:    float card_w = (492.0f + (float)ex - 40.0f) / 3.0f;
+44:    scr_x = -1; scr_y = -1;
+45:    if (f >= 100 && f < 240) { scr_x = 320 + exh; scr_y = 240; }        /* titulo */
+46:    else if (f >= 240 && f < 380) { scr_x = 400 + ex; scr_y = 22; }    /* engrane -> ajustes */
+47:    else if (f >= 380 && f < 560) { scr_x = 319 + exh; scr_y = 85; }   /* tarjeta GRAFICOS */
+48:    else if (f >= 560 && f < 760) { scr_x = 320 + exh; scr_y = 304; }  /* fila PANTALLA */
+49:    else if (f >= 760 && f < 900) { scr_x = 320 + exh; scr_y = 258; }  /* fila CIELO */
+50:    else if (f >= 900 && f < 1040) { scr_x = 320 + exh; scr_y = 304; } /* PANTALLA otra vez */
+51:    else if (f >= 1040 && f < 1420) { scr_x = 320 + exh; scr_y = 258; }/* CIELO otra vez */
+52:    else if (f >= 1420 && f < 1560) { scr_x = (int)(16.0f + card_w * 0.5f); scr_y = 420; }  /* tarjeta P1: reclamar */
+53:    else if (f >= 1560 && f < 1700) { scr_x = 150; scr_y = 410; }      /* tarjeta vestidor: volver */
+54:    else if (f >= 1700 && f < 1860) { scr_x = 560 + ex; scr_y = 420; } /* JUGAR */
+55:    else if (f >= 1860) { scr_x = 609 + exh; scr_y = 200; }            /* columna CARRERAS */
+56:}
+57:void tc_mouse_get(int *x, int *y, int *down) { script_mouse(tc_frame_count()); *x = scr_x; *y = scr_y; *down = 0; }
+58:int tc_mouse_take_click(void) {
+59:    int f = tc_frame_count();
+60:    for (int i = 0; click_frames[i] >= 0; i++)
+61:        if (!click_done[i] && f >= click_frames[i]) { click_done[i] = 1; return 1; }
+62:    return 0;
+63:}
+64:int tc_mouse_wheel(void) { return 0; }
+65:maple_device_t *maple_enum_type(int index, int func) { (void)func; return index == 0 ? (maple_device_t *)&dev : NULL; }
+66:static void script_pad(int f) {
+67:    if (f == 1180 || f == 1260 || f == 1400) pad.buttons |= CONT_B;    /* volver/cerrar dialogo */
+68:    if (f == 1320 || f == 2450 || f == 2540 || f == 2640 || f == 2840)
+69:        pad.buttons |= CONT_C;                                         /* ESC */
+70:    if (f == 2680 || f == 2720) pad.buttons |= CONT_DPAD_DOWN;         /* pausa: a "Salir" */
+71:    if (f == 2060 || f == 2760 || f == 2920) pad.buttons |= CONT_A;    /* confirmar */
+72:    if (f >= 2200 && f < 2400) pad.buttons |= CONT_A;                  /* acelera en carrera */
+73:}
+74:void *maple_dev_status(maple_device_t *d) {
+75:    (void)d; memset(&pad, 0, sizeof(pad));
+76:    script_pad(tc_frame_count());
+77:    tc_mouse_augment(&pad);
+78:    return &pad;
+79:}
+80:static void dump_ppm(const char *name, const uint32_t *fb) {
+81:    int w = tc_raster_fb_w(), h = tc_raster_fb_h();
+82:    FILE *f = fopen(name, "wb");
+83:    fprintf(f, "P6\n%d %d\n255\n", w, h);
+84:    for (int i = 0; i < w * h; i++) { unsigned char rgb[3] = { (fb[i] >> 16) & 255, (fb[i] >> 8) & 255, fb[i] & 255 }; fwrite(rgb, 1, 3, f); }
+85:    fclose(f); printf("volcado %s (%dx%d, frame %d)\n", name, w, h, frame_no); fflush(stdout);
+86:}
+87:void tc_platform_init(void *h, int show) { (void)h; (void)show; }
+88:void tc_platform_set_video(int fbw, int fbh, int winw, int winh) {
+89:    printf("[harness] set_video fb %dx%d ventana %dx%d\n", fbw, fbh, winw, winh);
+90:    fflush(stdout);
+91:}
+92:void tc_request_quit(void) { quit_req = 1; }
+93:static int last_mode = -1;
+94:void tc_platform_present(const uint32_t *fb) {
+95:    frame_no++;
+96:    int m = tc_get_mode();
+97:    if (m != last_mode) {
+98:        printf("[harness] frame %d modo %d -> %d\n", frame_no, last_mode, m);
+99:        fflush(stdout);
+100:        last_mode = m;

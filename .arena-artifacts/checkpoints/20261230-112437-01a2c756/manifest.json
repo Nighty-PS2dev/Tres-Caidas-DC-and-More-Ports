@@ -1,0 +1,64 @@
+{
+ "id": "20261230-112437-01a2c756",
+ "lane": "a",
+ "chat_id": "e626340a-a47d-470a-a660-66d7f0d9aa47",
+ "created": 1798641518,
+ "entries": [
+  {
+   "abs": "C:\\Users\\Usuario\\Documents\\Tres Caidas DC Source Code\\tres-caidas-dc\\pc\\shim\\dc\\pvr.h",
+   "existed": false,
+   "store": null
+  },
+  {
+   "abs": "C:\\Users\\Usuario\\Documents\\Tres Caidas DC Source Code\\tres-caidas-dc\\pc\\shim\\dc\\maple\\controller.h",
+   "existed": false,
+   "store": null
+  },
+  {
+   "abs": "C:\\Users\\Usuario\\Documents\\Tres Caidas DC Source Code\\tres-caidas-dc\\pc\\shim\\dc\\maple.h",
+   "existed": false,
+   "store": null
+  },
+  {
+   "abs": "C:\\Users\\Usuario\\Documents\\Tres Caidas DC Source Code\\tres-caidas-dc\\pc\\shim\\dc\\sound\\stream.h",
+   "existed": false,
+   "store": null
+  },
+  {
+   "abs": "C:\\Users\\Usuario\\Documents\\Tres Caidas DC Source Code\\tres-caidas-dc\\pc\\shim\\dc\\video.h",
+   "existed": false,
+   "store": null
+  },
+  {
+   "abs": "C:\\Users\\Usuario\\Documents\\Tres Caidas DC Source Code\\tres-caidas-dc\\pc\\shim\\dc\\biosfont.h",
+   "existed": false,
+   "store": null
+  },
+  {
+   "abs": "C:\\Users\\Usuario\\Documents\\Tres Caidas DC Source Code\\tres-caidas-dc\\pc\\shim\\arch\\timer.h",
+   "existed": false,
+   "store": null
+  },
+  {
+   "abs": "C:\\Users\\Usuario\\Documents\\Tres Caidas DC Source Code\\tres-caidas-dc\\pc\\shim\\kos.h",
+   "existed": false,
+   "store": null
+  },
+  {
+   "abs": "C:\\Users\\Usuario\\Documents\\Tres Caidas DC Source Code\\tres-caidas-dc\\pc\\build.py",
+   "existed": false,
+   "store": null
+  },
+  {
+   "abs": "C:\\Users\\Usuario\\Documents\\Tres Caidas DC Source Code\\tres-caidas-dc\\pc\\pc_raster.c",
+   "existed": true,
+   "store": "f9",
+   "size": 23386
+  },
+  {
+   "abs": "C:\\Users\\Usuario\\Documents\\Tres Caidas DC Source Code\\tmpbuild\\fix1.py",
+   "existed": false,
+   "store": null
+  }
+ ]
+}

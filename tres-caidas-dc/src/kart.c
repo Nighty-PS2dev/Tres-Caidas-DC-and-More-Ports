@@ -7,6 +7,8 @@
    pasarse del 3 = trompo hasta parar). L = accion sin objeto
    (la maneja main.c: empujon lateral / salto fuerte L+ARR). */
 #include "kart.h"
+extern float r_sun_x, r_sun_z;   /* render.c (BUILD 98) */
+extern int r_dyn_shadow;
 #include "mesh.h"
 #include <stdlib.h>
 #include <string.h>
@@ -16,7 +18,7 @@ const char *KART_NAMES[KART_CAR_COUNT] = {
     "FORMULA", "SUPER", "SEDAN", "BUGGY", "HOVER", "MUSCLE", "MONSTER 4x4"
 };
 const char *KART_FLAVOR[KART_CAR_COUNT] = {
-    "Ala y casco bajos", "Cuña filosa",
+    "Ala y casco bajos", "Cu\361a filosa",
     "Cuatro faros y baul", "Puro tubo expuesto",
     "Falda y ventilador", "Motor afuera",
     "Ruedas gigantes"
@@ -1026,7 +1028,11 @@ void kart_draw_shadow(KartState *k) {
     if (h < 0.0f) h = 0.0f;
     float xs = 1.07f - (h * 0.08f > 0.27f ? 0.27f : h * 0.08f);
     mat4_compose(&S, v3(0, 0, 0), v3(0, 0, 0), v3(xs, 0.05f, xs));
-    mat4_compose(&T, v3(0, shadow_floor_y + 0.04f - k->y, 0),
+    /* BUILD 98 (PC): con sombras dinamicas el sol desplaza la mancha
+       segun la altura del kart (en Acapulco, sol de mediodia: poco) */
+    float sox = 0.0f, soz = 0.0f;
+    if (r_dyn_shadow) { float hh = h + 0.45f; sox = r_sun_x * hh * 0.8f; soz = r_sun_z * hh * 0.8f; }
+    mat4_compose(&T, v3(sox, shadow_floor_y + 0.04f - k->y, soz),
                  v3(0, 0, 0), v3(1, 1, 1));
     int n = 0;
     for (int i = 0; i < a->nparts && n < KART_MAX_PARTS; i++) {
@@ -1957,6 +1963,14 @@ static void crates_update(float dt) {
             nd->scl = v3(1, 1, 1);
         }
         nd->pos = v3(c->x, c->y, c->z);
+        /* BUILD 98 (PC): sombra dinamica de la caja que vuela */
+        if (c->state == 1 && r_dyn_shadow) {
+            float hh = c->y - c->hy - 0.575f;
+            int al = 0x50 - (int)(hh * 22.0f);
+            if (al < 0) al = 0;
+            if (al > 0x50) al = 0x50;
+            if (al > 0) r_draw_blob(c->x, c->hy + 0.03f, c->z, 0.52f, (uint8_t)al);
+        }
     }
     rig_update(crate_nodes, crate_n);
 }
@@ -2251,13 +2265,14 @@ static void build_clouds(void) {
     }
 }
 
-void kart_draw_track(float camx, float camy, float camz) {
+void kart_draw_track(float camx, float camy, float camz, float dt) {
     (void)camy;
+    if (dt <= 0.0f) dt = 1.0f / 60.0f;   /* el avance va con dt real, no por frame dibujado */
     build_track();
     /* agua texturizada y animada (la misma del mar de los barcos
        del modo normal) sobre la franja sur, mas alla de la orilla */
     static float water_t = 0.0f;
-    water_t += 1.0f / 60.0f;
+    water_t += dt;
     r_draw_water_rect(-150.0f, 150.0f, 54.0f, 170.0f, water_t, camx, camz);
     r_draw_parts(track_nodes, track_parts, track_nparts);
     /* edificios: LOD por rangos + niebla (BUILD 91 afinado):
@@ -2280,7 +2295,7 @@ void kart_draw_track(float camx, float camy, float camz) {
     build_clouds();
     {
         static float cloud_drift = 0.0f;
-        cloud_drift += 0.014f;
+        cloud_drift += 0.84f * dt;
         for (int i = 0; i < 9; i++) {
             float cx = cloud_bx[i] + cloud_drift;
             if (cx > 165.0f) cx -= 330.0f;
@@ -2290,10 +2305,10 @@ void kart_draw_track(float camx, float camy, float camz) {
         r_draw_parts(track_nodes, cloud_parts, 9);
     }
     /* cajas de madera de los atajos (animacion de rotura) */
-    crates_update(1.0f / 60.0f);
+    crates_update(dt);
     if (crate_n > 0) r_draw_parts(crate_nodes, crate_parts, crate_n);
     /* jalapeños verdes (BUILD 93) */
-    kart_jalapenos_update(1.0f / 60.0f);
+    kart_jalapenos_update(dt);
     r_draw_parts(jal_nodes, jal_parts, JAL_N * 2);
     /* personitas de la calle y la playa (4 mallas por cuadrante) */
     for (int i = 0; i < 4; i++) {
@@ -2438,9 +2453,21 @@ void kart_start_spin(KartState *k, float dur, float turns) {
     k->drifting = 0; k->drift_level = 0; k->drift_time = 0;
 }
 
+static void kart_update_step(KartState *k, const KartInput *in, float dt);
+
 void kart_update(KartState *k, const KartInput *in, float dt) {
+    /* subpasos de <=50 ms: a bajo framerate la carrera ya no va a camara lenta */
+    int steps;
     if (dt <= 0.0f) return;
-    if (dt > 0.05f) dt = 0.05f;
+    steps = (int)(dt / 0.05f);
+    if (steps < 1) steps = 1;
+    if (steps > 4) steps = 4;
+    float sdt = dt / (float)steps;
+    for (int s = 0; s < steps; s++) kart_update_step(k, in, sdt);
+}
+
+static void kart_update_step(KartState *k, const KartInput *in, float dt) {
+    if (dt <= 0.0f) return;
     k->race_t += dt;
     if (k->squash_t > 0) k->squash_t -= dt;
     if (k->shove_cd > 0) k->shove_cd -= dt;

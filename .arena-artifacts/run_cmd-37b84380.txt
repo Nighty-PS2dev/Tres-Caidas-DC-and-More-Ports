@@ -1,0 +1,61 @@
+exit code 0
+316:    congela (los "micro-congelamientos" de B24/B25). Ahora audio_frame()
+317:    produce poquito por frame y el callback SOLO copia de la FIFO. Si
+318:    falta (frame trabado), rellena con silencio y devuelve el pedido
+319:    COMPLETO: si devolviera menos, la cabeza de lectura de AICA entra
+320:    en bytes viejos del ring y los loopea = el pitido. */
+321: #define AU_FIFO 4096                 /* samples de colchon (~0.19 s) */
+322: #define AU_HIGH 1536                 /* nivel objetivo del colchon */
+323: #define AU_STEP 2048                 /* tope de mezcla por frame */
+324: #define AU_CBMAX 2048                /* samples maximos por callback */
+325: static int16_t au_fifo[AU_FIFO];
+326: static int au_r, au_w, au_n;
+327: static int16_t au_out[AU_CBMAX] __attribute__((aligned(32)));
+328: __attribute__((unused)) static int16_t au_step_buf[AU_STEP];
+329: 
+330: static void au_push(const int16_t *s, int n) {
+331:     for (int i = 0; i < n; i++) {
+332:         au_fifo[au_w] = s[i];
+333:         if (++au_w == AU_FIFO) au_w = 0;
+334:     }
+335:     au_n += n;
+336:     if (au_n > AU_FIFO) {            /* overflow: descartar lo viejo */
+337:         au_r = au_w;
+338:         au_n = AU_FIFO;
+339:     }
+340: }
+341: 
+342: static void *au_cb(snd_stream_hnd_t hnd, int smp_req, int *smp_recv) {
+343:     (void)hnd;
+344:     int want = smp_req / 2;          /* BYTES -> samples */
+345:     if (want > AU_CBMAX) want = AU_CBMAX;
+346:     int got = 0;
+347:     while (got < want && au_n > 0) {
+348:         int n = want - got;
+349:         if (n > AU_FIFO - au_r) n = AU_FIFO - au_r;
+350:         if (n > au_n) n = au_n;
+351:         memcpy(au_out + got, au_fifo + au_r, (size_t)n * 2);
+352:         au_r += n;
+353:         if (au_r == AU_FIFO) au_r = 0;
+354:         au_n -= n;
+355:         got += n;
+356:     }
+357:     if (got < want)                  /* underrun: SILencio, no basura */
+358:         memset(au_out + got, 0, (size_t)(want - got) * 2);
+359:     *smp_recv = want * 2;            /* SIEMPRE el pedido completo */
+360:     return au_out;
+361: }
+362: 
+363: #if AU_ON
+364: static snd_stream_hnd_t au_hnd;
+365: #endif
+366: 
+367: void audio_init(void) {
+368: #if AU_ON
+369:     snd_stream_init();
+370:     /* ring de 4096 B = 2048 samples (~93 ms): el driver pide <=1024
+371:        samples por callback (la FIFO los cubre) y la latencia total
+372:        queda ~160 ms; un ring grande NO aumenta la estabilidad, solo
+373:        la latencia y el tamano de las Rafagas de mezcla */
+374:     au_hnd = snd_stream_alloc(au_cb, 4096);
+375:     snd_stream_start(au_hnd, AU_HZ, 0);

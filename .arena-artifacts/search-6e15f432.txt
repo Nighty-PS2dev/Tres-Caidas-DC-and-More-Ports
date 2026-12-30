@@ -1,0 +1,9 @@
+tres-caidas-dc/docs/PORT_NOTES.md:1820: ## BUILD 78 (PS2) — PORT A PS2 (idéntico, sin recortes) + fix crash en negro
+tres-caidas-dc/docs/PORT_NOTES.md:1838: - **Crash en negro en PCSX2 (0 FPS)** al primer arranque: fixes —
+tres-caidas-dc/docs/PORT_NOTES.md:1872: NULL que crasheaba con el memset — el crash original). Fix: buffers
+tres-caidas-dc/docs/PORT_NOTES.md:1888: - **Crash identificado por el log de PCSX2:** `TLB Miss pc=0x12cf4c`
+tres-caidas-dc/docs/PORT_NOTES.md:2682: - Validacion: harness Linux (mismo codigo, plataforma falsa) corrio 2600 frames sin crash; capturas PPM->PNG de lobby, vestidor (Ajolote con trajes/festejos), selector de modo y combates en arena con 
+tres-caidas-dc/docs/PORT_NOTES.md:2711: - **Arquitectura**: mismo C que PC (`src/*.c` menos `music_data.c` + `pc_raster.c`/`pc_bfont.c`/`music_pc.c`) con `-DTC_PC -DTC_ANDROID`, compilado con clang del NDK (target android28) a `libtrescaida
+tres-caidas-dc/docs/PORT_NOTES.md:2712: - **android/native/android_platform.c** (espeja a pc_platform.c): timer CLOCK_MONOTONIC; `maple_dev_status` arma el pad desde el estado tactil JNI (joystick/dpad/botones/gatillos) y llama a `tc_mouse_
+tres-caidas-dc/docs/PORT_NOTES.md:2717: - **Validacion**: APK verificado (apksigner Verifies, badging, 3 ELF correctos por ABI, 7 simbolos JNI exportados). Sin emulador en el sandbox: la logica tactil se valido con harness Linux `-DTC_ANDRO
+tres-caidas-dc/docs/PORT_NOTES.md:2722: - Refuerzos en la misma pasada: (a) `ANativeWindow_setBuffersGeometry(RGBA_8888)` al asignar la ventana y chequeo de `buf.format`/stride en present antes de escribir (evita buffer overflow si SurfaceF
