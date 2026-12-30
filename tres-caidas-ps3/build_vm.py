@@ -48,7 +48,7 @@ def write_image(path):
 
         for folder in ("dev", "sys", "proc", "tmp", "game/build"):
             put(folder, b"", 0o40755)
-        for pattern in ("Makefile", "src/*.cpp", "src/*.h", "src/*.hpp", "assets/*.ttf","assets/*.adpcm","assets/*po"):
+        for pattern in ("Makefile", "src/*.cpp", "src/*.h", "src/*.hpp", "assets/*.ttf","assets/*.adpcm","assets/*po","assets/season.bin"):
             for file in ROOT.glob(pattern):
                 if file.is_file():
                     put("game/" + file.relative_to(ROOT).as_posix(), file.read_bytes())
@@ -89,14 +89,14 @@ def package():
         shutil.copyfile(ROOT / "assets" / name, BUILD / "pkg/USRDIR" / name)
     app = "TCPS30001"
     template = (SDK / "psl1ght/tools/sfo_pkg/sfo.xml").read_text()
-    release = template.replace("01.00", "01.02")
+    release = template.replace("01.00", "01.03")
     (BUILD/"pkg.xml").write_text(release)
     run("sfo", "--title", "Tres Caidas PS3", "--appid", app, "-f",
         BUILD/"pkg.xml", BUILD/"pkg/PARAM.SFO")
     shutil.copyfile(ROOT/"assets/ICON0.PNG", BUILD/"pkg/ICON0.PNG")
     for kind, folder, suffix in (("FULL", "pkg", ""), ("PATCH", "patch", "-patch")):
         stage = BUILD / folder
-        target = f"build/tres-caidas-ps3{suffix}.pkg"
+        target = f"build/tres-caidas-ps3-01.03{suffix}.pkg"
         if kind == "PATCH":
             # The base is a bootable HDD title. Overlay its executable and
             # metadata without replacing its launcher with disc game data.
@@ -104,7 +104,7 @@ def package():
             for name in ("USRDIR/EBOOT.BIN", "PARAM.SFO", "ICON0.PNG"):
                 shutil.copyfile(BUILD/"pkg"/name, stage/name)
         fields = metadata((stage/"PARAM.SFO").read_bytes())
-        if classify(stage) != kind or fields["APP_VER"] != "01.02" or fields["BOOTABLE"] != 1:
+        if classify(stage) != kind or fields["APP_VER"] != "01.03" or fields["BOOTABLE"] != 1:
             raise ValueError(f"Invalid {kind} metadata")
         run("pkg", "--contentid", f"UP0001-{app}_00-TRESCAIDASPS3001", f"build/{folder}/", target)
         run("pkg", "-l", target)

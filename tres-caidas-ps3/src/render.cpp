@@ -149,10 +149,18 @@ void r_init(void) {
     r_fb_clear();
 }
 
-void r_draw_sky(void) {
-    static const float SKY_A[3] = { 1.00f, 0.76f, 0.12f };
-    static const float SKY_B[3] = { 1.00f, 0.45f, 0.09f };
-    static const float SKY_C[3] = { 0.89f, 0.07f, 0.40f };
+void r_draw_sky(int stage) {
+    static const unsigned sky[][3]={
+        {0xffc213,0xff7417,0xe31266},{0xff8fa8,0xffc58a,0x17a08f},
+        {0x2a0a2c,0xa3152f,0xff7a1c},{0x58b7e8,0xc4ecfb,0xffffff},
+        {0x0e0828,0x2b1a66,0x6b49c4},{0x5a3aa6,0xff7a6b,0xffc86b},{0x160a36,0x5a2470,0xff8a3c}};
+    float SKY_A[3],SKY_B[3],SKY_C[3];
+    for(int k=0;k<3;k++){
+        int shift=16-k*8;
+        SKY_A[k]=((sky[stage][0]>>shift)&255)/255.f;
+        SKY_B[k]=((sky[stage][1]>>shift)&255)/255.f;
+        SKY_C[k]=((sky[stage][2]>>shift)&255)/255.f;
+    }
     const int NB = 24;
     for (int i = 0; i < NB; i++) {
         float v0 = 1.0f - (float)(i + 1) / NB;

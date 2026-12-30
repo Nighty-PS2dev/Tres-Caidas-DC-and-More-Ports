@@ -176,7 +176,7 @@ void arena_update(Arena *a, float dt) {
         for (int k = 0; k < A_SEGS; k++) {
             float dxk = a->rx[r][k + 1] - a->rx[r][k];
             float dzk = a->rz[r][k + 1] - a->rz[r][k];
-            seg_pose(&a->parts[7 + r * A_SEGS + k],
+            seg_pose(&a->parts[a->nparts - A_ROPES*A_SEGS + r * A_SEGS + k],
                      a->rx[r][k], rope_h[lvl], a->rz[r][k], dxk, dzk);
         }
     }

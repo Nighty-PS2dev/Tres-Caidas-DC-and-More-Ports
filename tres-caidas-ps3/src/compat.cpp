@@ -22,7 +22,7 @@ void compat_begin(int star){
 }
 
 int compat_draw(const Fighter &f,float ghost,float rim,V3 eye){
-    if(unsigned(f.idx)>=6 || unsigned(f.skin)>=9)return 0;
+    if(unsigned(f.idx)>=6 || unsigned(f.skin)>=11)return 0;
     Model &m=models[f.idx];
     dress(m,f.skin);
     bool far=m.lod && v3_len(v3_sub(eye,f.nodes[N_ROOT].pos))>10 && (ghost>.5f || rim==0);

@@ -1,8 +1,27 @@
 # Tres Caídas para PS3
 
-El port usa C++11, PSL1GHT y el compilador PPU. El juego está en
-`src/main.cpp`. Los objetos y ejecutables antiguos de la raíz y de
+El port usa C++11, PSL1GHT y el compilador PPU. La entrada está en
+`src/main.cpp`. La simulación está en sim, world, tiles y cemetery. El perfil y
+la interfaz de la cuenta están en profile y account. Los objetos y ejecutables antiguos de la raíz y de
 `src` quedan fuera de la compilación. El identificador es `TCPS30001`.
+
+## Versión 01.03
+
+La [matriz funcional](EQUIVALENCIA.md) compara 56 unidades con la versión anterior.
+Hay 33 completas dentro del alcance documentado, 18 parciales, 3 simplificadas y
+2 ausentes. La cobertura estricta es del 58,9 %. Queda pendiente probar la ejecución
+en PS3. El paso de simulación no indica la tasa de cuadros presentada.
+
+- En el lobby, Cuadrado abre la tienda y Triángulo el pase. Izquierda y derecha cambian
+  de sección. Arriba y abajo recorren los artículos. Cruz compra, cobra o equipa el
+  título o marco seleccionado. Círculo vuelve al lobby. Las compras descuentan fichas
+  al pulsar Cruz. En el editor puedes probar cualquier traje. START cancela la edición.
+- En la selección de modo, L1 y R1 cambian de escenario. En el Panteón, el pan
+  reduce los impulsos durante ocho segundos. Un tope puede romper una calaca.
+- Si quedas eliminado y siguen luchando otros dos, mueve la mira y pulsa Cruz
+  o Círculo para lanzar un jitomate. Cuando esté gris debes esperar la recarga.
+- El perfil local alterna entre `perfil-a.dat` y `perfil-b.dat` en USRDIR. Se comparte
+  entre los mandos. Los instaladores no contienen esos archivos.
 
 ## Generar el instalador
 
@@ -18,12 +37,12 @@ El port usa C++11, PSL1GHT y el compilador PPU. El juego está en
 
 En Windows, build.bat publica en el escritorio real tras verificar PARAM.SFO,
 recursos, cabecera e integridad. Los instaladores FULL van a pkgs. QEMU genera
-en patches la actualización de 01.01 con el mismo EBOOT, PARAM.SFO e icono
+en patches la actualización de 01.02 con el mismo EBOOT, PARAM.SFO e icono
 que FULL. Conserva el arranque HG de la instalación en disco y depende de
 los seis archivos de datos de la base. Para instalaciones nuevas usa FULL.
 El nombre identifica el commit y distingue
 cambios locales. Se compara SHA-256 y se conservan las versiones anteriores.
-El paquete de trabajo queda en `build/tres-caidas-ps3.pkg`. Incluye la fuente y el
+QEMU escribe `build/tres-caidas-ps3-01.03.pkg` y su variante `-patch.pkg`. Incluye la fuente y el
 audio en el ejecutable, el icono y PARAM.SFO. La salida está destinada a
 RPCS3 y a consolas que admitan paquetes homebrew. La prueba en el emulador
 no garantiza el funcionamiento en una PS3 física.
@@ -50,8 +69,23 @@ tope que conecte. En Rondas las losas rotas no vuelven hasta el reinicio.
 
 Usa `mingw32-make test` en Windows con MinGW o `make test` en Linux.
 Las pruebas comprueban impactos, losas, potenciadores, profundidad, color
-XRGB y conversión de audio. La física avanza en pasos de 1/60 s.
+XRGB y conversión de audio. La física avanza en pasos de 1/120 s.
 El ritmo de presentación depende del tiempo que tarda en dibujarse cada cuadro.
+
+La prueba diferencial usa Node y el HTML original del repositorio. Para regenerar
+`assets/season.bin` ejecuta `python props.py` con Edge, Playwright y Pillow. El archivo
+contiene dos texturas y catorce mallas que se incorporan al EBOOT.
+
+Para repetir las verificaciones en Windows desde esta carpeta, ejecuta en PowerShell
+
+```powershell
+python build_vm.py ../../work --no-publish *> build/release103.log
+python tests/release.py build/release103.log
+```
+
+La segunda orden compara el listado anterior a la finalización con los árboles
+de distribución, valida el SFO y los seis recursos de 01.02 y revisa la cabecera
+y suma interna de cada PKG final. Añade `--publish` para copiar ambos al escritorio.
 
 ## Lobby y presentación
 
@@ -61,13 +95,13 @@ en C++ sobre una capa fija del escenario. Los seis retratos forman parte
 de esa capa. La selección se realiza con el mando en el editor.
 
 El fondo de 960 × 720 se exporta del HTML junto con la cabecera, los
-retratos, el nivel, el pase, las monedas y los botones. Estos indicadores
-son estáticos. Los nombres se componen desde una capa independiente.
+retratos, el nivel, el pase, las monedas y los botones. Esos indicadores del fondo
+son estáticos. Consulta los valores actuales en la tienda o el pase. Los nombres se componen desde una capa independiente.
 Los seis modelos usan los vértices, normales, colores, índices y matrices
 de enlace del HTML. El instalador guarda los recursos en USRDIR bajo
 TCPS30001. Los datos de 01.01 siguen siendo válidos.
 
-## Vídeo en 01.02
+## Vídeo desde 01.02
 
 El selector de arranque se presenta por DMA antes del primer shader.
 

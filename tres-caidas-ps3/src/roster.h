@@ -7,6 +7,7 @@
 
 extern const Mat4 &r_projection_view();
 extern void r_clear_depth();
+extern const unsigned char season[];
 namespace roster {
 using Pixel=uint32_t;
 struct Bone {uint32_t count; V3 bind;};
@@ -88,7 +89,11 @@ static void dress(Model &m,int skin){
                 rgb=0xff000000|SKIN_C[skin][0];
                 int j=(skin==3||skin==6)?2:0;
                 int x=int(floorf(d.uv[j]*256))&255,y=int(floorf(d.uv[j+1]*256))&255;
-                Pixel pat=patterns[skin*65536+y*256+x];
+                Pixel pat=0;
+                if(skin<9)pat=patterns[skin*65536+y*256+x];
+#ifdef __PS3__
+                else memcpy(&pat,season+4*((skin-9)*65536+y*256+x),4);
+#endif
                 rgb=blend_pixel(rgb,pat,pat>>24);
             }
         }

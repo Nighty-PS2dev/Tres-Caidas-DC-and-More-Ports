@@ -17,12 +17,8 @@ void (*sim_rope_hook)(int u, float x, float z, float nx, float nz, float power) 
 void (*sim_hit_hook)(int atk_i, int vic_i, float power) = 0;
 
 /* ca[]: 3 normales de cuerdas a -90, 30, 150 grados (port exacto) */
-static const float CA[3][2] = {
-    { 0.0f, -1.0f },
-    {  0.8660254038f, 0.5f },
-    { -0.8660254038f, 0.5f }
-};
-#define US 8.35f    /* distancia de cuerdas */
+static const float CA[3][2] = {{0.0f, -1.0f}, {0.8660254038f, 0.5f}, {-0.8660254038f, 0.5f}};
+#define US 8.35f /* distancia de cuerdas */
 #define GL (US / 1.732050808f)
 
 void sim_reset(Sim *n, float x, float z) {
@@ -33,7 +29,8 @@ void sim_reset(Sim *n, float x, float z) {
     n->yaw = atan2f(-x, -z);
     n->scale = 1;
     n->active = 1;
-    n->ioIv = 0;
+    n->lastHit = -1;
+    n->mass = 1;
     n->landT = 9;
     n->grounded = 1;
     n->coyote = 0.1f;
@@ -41,56 +38,42 @@ void sim_reset(Sim *n, float x, float z) {
 
 void Sim::equip(Power item) {
     power = item;
-    remaining = item == Power::Chile ? 6.5f : item == Power::Tamal ? 7.5f :
-                item == Power::Silla ? 14.f : 0.f;
+    mass = item == Power::Tamal ? 2.4f : 1;
+    remaining = item == Power::Chile   ? 6.5f
+                : item == Power::Tamal ? 7.5f
+                : item == Power::Silla ? 14.f
+                                       : 0.f;
     dashCd = 0;
 }
 
 void sim_input(Sim *n, float ix, float iz, int jump, int dash) {
     n->ix = ix;
     n->iz = iz;
-    if (jump) n->jump = 1;
-    if (dash) n->dash = 1;
+    if (jump)
+        n->jump = 1;
+    if (dash)
+        n->dash = 1;
 }
 
 void sim_update(Sim *n, float dt, Tiles *tiles) {
     float e = dt;
+    n->moon = tiles->stage == 4;
+    const float ice = tiles->stage == 3 ? .8f : 0;
     n->slamLanded = false;
-    n->px = n->x; n->py = n->y; n->pz = n->z;
+    n->px = n->x;
+    n->py = n->y;
+    n->pz = n->z;
 
-    if (n->out) {
-        /* GT(): estado de caida */
-        n->outT += e;
-        n->tomCd -= e;
-        n->vy -= ST_G * e;
-        n->y += n->vy * e;
-        n->x += n->vx * e;
-        n->z += n->vz * e;
-        if (n->outT > RESPAWN_T) {
-            /* em(): respawn en losa viva aleatoria */
-            int tries = 0;
-            int pick = -1;
-            do {
-                pick = rand() % tiles->count;
-                tries++;
-            } while ((tiles->tiles[pick].state != T_XI) && tries < 40);
-            if (tiles->tiles[pick].state != T_XI) pick = tiles_at(tiles, 0, 0);
-            Tile *tl = &tiles->tiles[pick];
-            n->x = tl->x; n->z = tl->z; n->y = 2.2f;
-            n->vx = n->vz = 0; n->vy = 0;
-            n->yaw = atan2f(-n->x, -n->z);
-            n->out = 0; n->outT = 0;
-            n->inv = n->safe = INV_TIME;
-            n->grounded = 0;
-        }
-        return;
-    }
-
-    if (n->power != Power::None && (n->remaining -= e) <= 0)
-        n->power = Power::None;
+    if (n->out)
+        return; // GT handled by World
     const bool tamal = n->power == Power::Tamal;
     const bool chile = n->power == Power::Chile;
-    n->scale += ((tamal ? 1.6f : 1.f) - n->scale) * fminf(e*9,1.f);
+    n->mass = tamal ? 2.4f : 1;
+    if (n->lastHitT > 0 && (n->lastHitT -= e) <= 0)
+        n->lastHit = -1;
+    if (n->power != Power::None && (n->remaining -= e) <= 0)
+        n->power = Power::None;
+    n->scale += ((tamal ? 1.6f : 1.f) - n->scale) * fminf(e * 9, 1.f);
     n->dashCd -= e;
     n->coyote -= e;
     n->jumpBuf -= e;
@@ -101,14 +84,23 @@ void sim_update(Sim *n, float dt, Tiles *tiles) {
     n->landT += e;
     n->inv -= e;
     n->safe -= e;
-    if (n->jump) { n->jumpBuf = 0.12f; n->jump = 0; }
-    if (n->dash) { n->dashBuf = 0.12f; n->dash = 0; }
+    if (n->jump) {
+        n->jumpBuf = 0.12f;
+        n->jump = 0;
+    }
+    if (n->dash) {
+        n->dashBuf = 0.12f;
+        n->dash = 0;
+    }
 
     int s = (n->stun <= 0 && n->flat <= 0 && n->active);
     float r = s ? n->ix : 0;
     float a = s ? n->iz : 0;
     float l = sqrtf(r * r + a * a);
-    if (l > 1) { r /= l; a /= l; }
+    if (l > 1) {
+        r /= l;
+        a /= l;
+    }
 
     /* dash (port del bloque 20109) */
     if (s && n->dashBuf > 0 && n->dashCd <= 0 && n->dashT <= 0 && !n->slam &&
@@ -121,11 +113,14 @@ void sim_update(Sim *n, float dt, Tiles *tiles) {
             n->dashX = sinf(n->yaw);
             n->dashZ = cosf(n->yaw);
         }
+        n->dashHit = 0;
+        ++n->topes;
         n->dashT = DASH_T;
         n->dashCd = chile ? .34f : DASH_CD;
         n->airDash = !n->grounded;
         n->knock = 0;
-        if (!n->grounded && n->vy < 2.6f) n->vy = 2.6f;
+        if (!n->grounded && n->vy < 2.6f)
+            n->vy = 2.6f;
     }
     if (n->dashT > 0) {
         n->dashT -= e;
@@ -133,27 +128,36 @@ void sim_update(Sim *n, float dt, Tiles *tiles) {
         n->vz = n->dashZ * DASH_V * (chile ? 1.12f : 1.f);
         n->yaw = atan2f(n->dashX, n->dashZ);
         if (n->dashT <= 0) {
-            n->vx *= DASH_CUT;
-            n->vz *= DASH_CUT;
+            n->vx *= DASH_CUT + ice * .35f;
+            n->vz *= DASH_CUT + ice * .35f;
         }
     } else if (n->slam) {
         n->vx *= 1.0f - 5.0f * e;
         n->vz *= 1.0f - 5.0f * e;
     } else if (n->knock > 0 || !s) {
-        float u = n->grounded ? 4.2f : 0.7f;
+        float u = n->grounded ? 4.2f * (1 - ice * .75f) : 0.7f;
         n->vx -= n->vx * u * e;
         n->vz -= n->vz * u * e;
-        n->vx += r * 16.0f * e;
-        n->vz += a * 16.0f * e;
+        n->vx += (r * 16 + tiles->wx * 2.2f) * e;
+        n->vz += (a * 16 + tiles->wz * 2.2f) * e;
     } else {
         /* control normal: accel 62 suelo / 27 aire hacia vel objetivo CT=6.7 */
-        float u = (RUN_VX + 0.2f) * (chile ? 1.36f : tamal ? .92f : 1.f); /* CT (6.7) */
-        float h = (n->grounded ? 62.0f : 27.0f) * e;
-        float f = r * u - n->vx;
-        float p = a * u - n->vz;
+        float u = (RUN_VX + 0.2f) *
+                  (chile   ? 1.36f
+                   : tamal ? .92f
+                           : 1.f) *
+                  (n->holder ? .93f : 1.f); /* CT (6.7) */
+        float h = (n->grounded ? 62.0f * (1 - ice) : 27.0f) * e;
+        float f = r * u + tiles->wx - n->vx;
+        float p = a * u + tiles->wz - n->vz;
         float g = sqrtf(f * f + p * p);
-        if (g > h) { n->vx += f / g * h; n->vz += p / g * h; }
-        else       { n->vx += f;         n->vz += p; }
+        if (g > h) {
+            n->vx += f / g * h;
+            n->vz += p / g * h;
+        } else {
+            n->vx += f;
+            n->vz += p;
+        }
         if (l > 0.15f) {
             float d = atan2f(r, a) - n->yaw;
             d = atan2f(sinf(d), cosf(d));
@@ -164,12 +168,13 @@ void sim_update(Sim *n, float dt, Tiles *tiles) {
     /* salto / slam (20131) */
     if (s && n->jumpBuf > 0 && n->dashT <= 0) {
         if (n->coyote > 0) {
-            n->vy = ST_JUMP;
+            n->vy = n->moon ? 7.9f : ST_JUMP;
             n->grounded = 0;
             n->coyote = 0;
             n->jumpBuf = 0;
         } else if (!n->slam && !n->grounded && n->y > 0.45f) {
             n->jumpBuf = 0;
+            ++n->planchas;
             n->slam = 1;
             n->slamHang = 0.13f;
             n->vy = 0;
@@ -178,9 +183,10 @@ void sim_update(Sim *n, float dt, Tiles *tiles) {
     if (n->slamHang > 0) {
         n->slamHang -= e;
         n->vy = 1.6f;
-        if (n->slamHang <= 0) n->vy = -25.0f;
+        if (n->slamHang <= 0)
+            n->vy = -25.0f;
     } else {
-        n->vy -= ST_G * e;
+        n->vy -= (n->moon ? 11.5f : ST_G) * e;
     }
     n->x += n->vx * e;
     n->z += n->vz * e;
@@ -189,13 +195,14 @@ void sim_update(Sim *n, float dt, Tiles *tiles) {
     n->y += n->vy * e;
 
     /* cuerdas: 3 lados (20231) */
-    if (n->y < 1.35f && n->y > -0.3f) {
+    if (tiles->ropes && n->y < 1.35f && n->y > -0.3f) {
         for (int u = 0; u < 3; u++) {
             float hx = CA[u][0], hz = CA[u][1];
             float f = n->x * hx + n->z * hz;
             float p = US - 0.25f - HIT_TO * n->scale;
             float g = -n->x * hz + n->z * hx;
-            if (g < 0) g = -g;
+            if (g < 0)
+                g = -g;
             float d = n->vx * hx + n->vz * hz;
             if (f > p && f < US + 0.7f && g < GL + 0.1f && d > 0) {
                 float v = d * 1.12f > 7.5f ? d * 1.12f : 7.5f;
@@ -203,32 +210,35 @@ void sim_update(Sim *n, float dt, Tiles *tiles) {
                 n->vz -= (d + v) * hz;
                 n->x -= (f - p) * hx;
                 n->z -= (f - p) * hz;
-                if (sim_rope_hook) sim_rope_hook(u, n->x, n->z, hx, hz, v * 0.16f);
+                if (sim_rope_hook)
+                    sim_rope_hook(u, n->x, n->z, hx, hz, v * 0.16f);
                 if (n->dashT > 0) {
                     float spd = sqrtf(n->vx * n->vx + n->vz * n->vz);
-                    if (spd < 0.01f) spd = 1;
+                    if (spd < 0.01f)
+                        spd = 1;
                     n->dashX = n->vx / spd;
                     n->dashZ = n->vz / spd;
                     n->dashT = DASH_T;
                 } else {
-                    if (n->knock < 0.28f) n->knock = 0.28f;
+                    if (n->knock < 0.28f)
+                        n->knock = 0.28f;
                 }
             }
         }
     }
 
     /* aterrizaje (20146) */
-    if (n->y <= 0.001f && o > -0.5f && n->vy <= 0 &&
-        tiles_floor(tiles, n->x, n->z, 0.36f * n->scale)) {
+    if (n->y <= 0.001f && o > -0.5f && n->vy <= 0 && tiles_floor(tiles, n->x, n->z, 0.36f * n->scale)) {
         if (!n->grounded) {
             n->landT = 0;
             if (n->slam) {
                 /* kT(): el slam rompe la losa bajo el jugador */
                 tiles_crack(tiles, n->x, n->z, 1);
-                if (tamal) for (int k=0; k<6; ++k) {
-                    float angle=(2*k+1)*float(M_PI)/6;
-                    tiles_crack(tiles,n->x+1.7f*cosf(angle),n->z+1.7f*sinf(angle),1);
-                }
+                if (tamal)
+                    for (int k = 0; k < 6; ++k) {
+                        float angle = (2 * k + 1) * float(M_PI) / 6;
+                        tiles_crack(tiles, n->x + 1.7f * cosf(angle), n->z + 1.7f * sinf(angle), 1);
+                    }
                 n->slamLanded = true;
                 n->slam = 0;
                 n->slamHang = 0;
@@ -260,6 +270,7 @@ void sim_update(Sim *n, float dt, Tiles *tiles) {
         n->out = 1;
         n->outT = 0;
         n->tomCd = 1.4f;
+        n->ax = n->az = 0;
         n->slam = 0;
         n->slamHang = 0;
         n->equip(Power::None);
@@ -270,87 +281,139 @@ void sim_update(Sim *n, float dt, Tiles *tiles) {
 // kT del HTML. La plancha se aplica una vez, despues de mover a todos.
 void Sim::resolveSlam(Sim &target) const {
     const float radius = power == Power::Tamal ? 3.7f : 2.7f;
-    if (&target == this || !target.active || target.out || target.safe > 0 ||
-        target.y < -0.4f || target.y > 0.9f) return;
+    if (&target == this || !target.active || target.out || target.safe > 0 || target.y < -0.4f ||
+        target.y > 0.9f)
+        return;
 
     const float dx = target.x - x, dz = target.z - z;
     const float distance = sqrtf(dx * dx + dz * dz);
-    if (distance >= radius) return;
+    if (distance >= radius)
+        return;
 
-    const float power = (12.5f - distance * 1.6f) / target.resistance();
-    target.dashT = target.slamHang = 0;
-    target.slam = 0;
-    if (distance < 0.95f * scale) {
-        target.flat = target.stun = 1.0f;
+    const float strength = 12.5f - distance * 1.6f;
+    if (distance < .95f * scale) {
+        target.flat = target.stun = 1;
         target.vx = target.vz = 0;
-    } else {
-        target.vx = dx / distance * power;
-        target.vz = dz / distance * power;
-        target.vy = fmaxf(target.vy, 5.5f / target.resistance());
-        target.y = fmaxf(target.y, 0.02f);
-        target.grounded = 0;
-        target.knock = 0.5f;
-    }
-    if (sim_hit_hook) sim_hit_hook(i, target.i, power);
+        target.lastHit = i;
+        target.lastHitT = 5;
+    } else
+        target.impulse(dx / distance, dz / distance, strength, 5.5f, i);
+    if (sim_hit_hook)
+        sim_hit_hook(i, target.i, strength);
 }
 
-void sim_pair_pass(Sim *all, int np, float dt) {
-    for (int i = 0; i < np; ++i) {
-        Sim &attacker = all[i];
-        attacker.ioIv -= dt;
-        if (!attacker.slamLanded) continue;
-        attacker.slamLanded = false;
-        if (!attacker.active || attacker.out) continue;
-        for (int j = 0; j < np; ++j) attacker.resolveSlam(all[j]);
+// Si: unsigned wraparound models Math.imul and >>>.
+static unsigned seedValue = 1;
+void sim_seed(unsigned seed) { seedValue = seed; }
+double sim_random() {
+    unsigned a = (seedValue += 1831565813u);
+    unsigned b = (a ^ (a >> 15)) * (1u | a);
+    b = (b + (b ^ (b >> 7)) * (61u | b)) ^ b;
+    return (b ^ (b >> 14)) / 4294967296.;
+}
+
+void Sim::impulse(float nx, float nz, float force, float lift, int by) {
+    if (safe > 0)
+        return;
+    if (pan > 0) {
+        force *= .4f;
+        lift *= .6f;
     }
-    for (int i = 0; i < np; i++) {
-        Sim *A = &all[i];
-        if (!A->active || A->out || A->slam || A->flat > 0) continue;
-        for (int j = i + 1; j < np; j++) {
-            Sim *B = &all[j];
-            if (!B->active || B->out || B->slam || B->flat > 0) continue;
-            float dx = B->x - A->x, dz = B->z - A->z;
-            float d = sqrtf(dx * dx + dz * dz);
-            float rr = 0.62f * A->scale + 0.62f * B->scale;
-            if (d >= rr || d < 1e-4f) continue;
-            if (fabsf(A->y - B->y) > 0.9f) continue;
+    if (moon)
+        force *= .97f;
+    vx = nx * force / resistance();
+    vz = nz * force / resistance();
+    vy = fmaxf(vy, lift / resistance());
+    if (lift > 0) {
+        grounded = 0;
+        y = fmaxf(y, .02f);
+    }
+    knock = .5f;
+    dashT = slamHang = 0;
+    slam = 0;
+    if (by >= 0 && by != i) {
+        lastHit = by;
+        lastHitT = 5;
+    }
+}
 
-            Sim *atk = nullptr, *vic = nullptr;
-            if (A->dashT > 0 && B->dashT <= 0) atk = A, vic = B;
-            if (B->dashT > 0 && A->dashT <= 0) atk = B, vic = A;
+static void strike(Sim &a, Sim &b, float x, float z) {
+    a.dashHit |= 1 << b.i;
+    bool chair = a.power == Power::Silla;
+    float force = 9 * (chair                     ? 1.7f
+                       : a.power == Power::Tamal ? 1.4f
+                       : a.power == Power::Chile ? 1.1f
+                                                 : 1);
+    float dx = .45f * x + .55f * a.dashX, dz = .45f * z + .55f * a.dashZ;
+    float d = hypotf(dx, dz);
+    if (!d)
+        d = 1;
+    b.impulse(dx / d, dz / d, force, chair ? 7 : 4.9f, a.i);
+    b.stun = chair ? .6f : .22f;
+    b.inv = .75f;
+    b.yaw = atan2f(-dx, -dz);
+    a.dashT = 0;
+    a.vx = -x * 1.5f;
+    a.vz = -z * 1.5f;
+    a.dashCd = fminf(.4f, a.dashCd);
+    if (chair) {
+        a.power = Power::None;
+        a.remaining = 0;
+    }
+    if (sim_hit_hook)
+        sim_hit_hook(a.i, b.i, force);
+}
 
-            if (atk && vic->ioIv <= 0 && vic->safe <= 0) {
-                /* io: knock en la direccion del golpe */
-                float nx = dx / d, nz = dz / d;
-                if (atk == B) { nx = -nx; nz = -nz; }
-                bool chair = atk->power == Power::Silla;
-                float multiplier = chair ? 1.7f : atk->power == Power::Tamal ? 1.4f :
-                                   atk->power == Power::Chile ? 1.1f : 1.f;
-                float pw = 9.f * multiplier / vic->resistance();
-                nx = nx*.45f + atk->dashX*.55f;
-                nz = nz*.45f + atk->dashZ*.55f;
-                float len = fmaxf(.001f, sqrtf(nx*nx+nz*nz));
-                vic->vx = nx * pw / len;
-                vic->vz = nz * pw / len;
-                vic->vy = fmaxf(vic->vy,(chair ? 7.f : 4.9f)/vic->resistance());
-                vic->knock = .5f;
-                vic->ioIv = .75f;
-                if (chair) atk->power = Power::None;
-                vic->grounded = 0;
-                if (sim_hit_hook) sim_hit_hook(atk->i, vic->i, pw);
-                /* el atacante frena un poco al conectar */
-                atk->vx *= 0.45f;
-                atk->vz *= 0.45f;
-                if (atk->dashT > 0) atk->dashT = 0;
-            } else if (!atk) {
-                /* separacion suave entre limpios */
-                float push = (rr - d) * 0.5f;
-                float nx = dx / d, nz = dz / d;
-                if (A->grounded || !A->out) {
-                    A->x -= nx * push; A->z -= nz * push;
-                    B->x += nx * push; B->z += nz * push;
-                }
-            }
+static void pairContact(Sim &a, Sim &b) {
+    if (!a.active || !b.active || a.out || b.out || a.y < -1 || b.y < -1)
+        return;
+    float x = b.x - a.x, z = b.z - a.z, d = hypotf(x, z);
+    if (!d)
+        d = .001f;
+    float overlap = HIT_TO * (a.scale + b.scale) - d;
+    if (overlap < -(a.dashT > 0 || b.dashT > 0 ? .22f : 0) ||
+        fabsf(a.y - b.y) > 1.25f * fmaxf(a.scale, b.scale))
+        return;
+    x /= d;
+    z /= d;
+    bool ab = a.dashT > 0 && b.inv <= 0 && !(a.dashHit & (1 << b.i)) && a.dashX * x + a.dashZ * z > .1f;
+    bool ba = b.dashT > 0 && a.inv <= 0 && !(b.dashHit & (1 << a.i)) && -b.dashX * x - b.dashZ * z > .1f;
+    if (ab && ba && a.power != Power::Silla && b.power != Power::Silla && a.mass == b.mass) {
+        a.impulse(-x, -z, 10.5f, 4.5f, b.i);
+        b.impulse(x, z, 10.5f, 4.5f, a.i);
+        return;
+    }
+    float h = a.mass + (a.power == Power::Silla ? 9 : 0), f = b.mass + (b.power == Power::Silla ? 9 : 0);
+    if (ab && (!ba || h > f || (h == f && sim_random() < .5)))
+        strike(a, b, x, z);
+    else if (ba)
+        strike(b, a, -x, -z);
+    else if (overlap > 0) {
+        float u = b.mass / (a.mass + b.mass), v = a.mass / (a.mass + b.mass);
+        a.x -= x * overlap * u;
+        a.z -= z * overlap * u;
+        b.x += x * overlap * v;
+        b.z += z * overlap * v;
+        float closing = ((a.vx - b.vx) * x + (a.vz - b.vz) * z) * 1.1f;
+        if (closing > 0) {
+            a.vx -= x * closing * u;
+            a.vz -= z * closing * u;
+            b.vx += x * closing * v;
+            b.vz += z * closing * v;
         }
+    }
+}
+void sim_pair_pass(Sim *all, int np, float) {
+    for (int i = 0; i < np; i++)
+        if (all[i].slamLanded) {
+            all[i].slamLanded = false;
+            for (int j = 0; j < np; j++)
+                all[i].resolveSlam(all[j]);
+        }
+    if (np >= 2)
+        pairContact(all[0], all[1]);
+    if (np == 3) {
+        pairContact(all[1], all[2]);
+        pairContact(all[0], all[2]);
     }
 }

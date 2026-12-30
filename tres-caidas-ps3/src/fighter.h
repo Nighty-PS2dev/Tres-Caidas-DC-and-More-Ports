@@ -80,9 +80,9 @@ extern const char *FIGHTER_NAMES[6];
 extern const char *FIGHTER_NICKS[6];
 extern const char *FIGHTER_GRITOS[6];
 extern const uint32_t FIGHTER_MAIN[6];
-extern const char *SKIN_NAMES[9];
-extern const uint32_t SKIN_C[9][3];
-extern const uint8_t SKIN_FULL[9];
+extern const char *SKIN_NAMES[11];
+extern const uint32_t SKIN_C[11][3];
+extern const uint8_t SKIN_FULL[11];
 extern const char *FEST_NAMES[6];
 
 /* animador del menu de seleccion: port de idle(e,t,"menu") con las poses

@@ -4,7 +4,7 @@
 #include <string.h>
 
 Mesh *mesh_new(void) {
-    Mesh *m = (Mesh *)malloc(sizeof(Mesh));
+    Mesh *m = (Mesh *)calloc(1,sizeof(Mesh));
     m->v = NULL; m->nv = m->vcap = 0;
     m->f = NULL; m->nf = m->fcap = 0;
     m->s = NULL; m->ns = m->scap = 0;

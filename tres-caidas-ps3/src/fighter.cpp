@@ -27,11 +27,11 @@ const uint32_t FIGHTER_MAIN[6] = {
 /* --- SKINS (port de Fr, lista de trajes del original 24878-24949) ---
    c[0]=main c[1]=soft c[2]=deep; full=1 repinta todo el cuerpo,
    m:2 (full=0) repinta solo main+deep (sarape/flamas: telas). */
-const char *SKIN_NAMES[9] = {
+const char *SKIN_NAMES[11] = {
     "ORIGINAL", "RAYO", "DONA", "SARAPE", "TALAVERA",
-    "MEDIANOCHE", "FLAMAS", "ALEBRIJE", "ORO MACIZO"
+    "MEDIANOCHE", "FLAMAS", "ALEBRIJE", "ORO MACIZO", "CEMPASUCHIL", "PANTEON REAL"
 };
-const uint32_t SKIN_C[9][3] = {
+const uint32_t SKIN_C[11][3] = {
     { 0, 0, 0 },                                        /* original: usa PALS */
     { 0x1fc26a, 0xe4ffd4, 0x43163c },                   /* rayo */
     { 0x74303a, 0xffe6c9, 0x3d1420 },                   /* dona */
@@ -41,8 +41,9 @@ const uint32_t SKIN_C[9][3] = {
     { 0x33202e, 0xffd9a0, 0xc4231f },                   /* flamas */
     { 0xe3177d, 0xffe98a, 0x0a8f97 },                   /* alebrije */
     { 0xffc21f, 0xfff7cf, 0xa35c06 },                   /* oro macizo */
+    {0x5b1a7a,0xffd21f,0x0c7f8c}, {0x1d0b1f,0xffd21f,0xf5248c},
 };
-const uint8_t SKIN_FULL[9] = { 1, 1, 1, 0, 1, 1, 1, 1, 1 };
+const uint8_t SKIN_FULL[11] = { 1, 1, 1, 0, 1, 1, 1, 1, 1, 1, 1 };
 
 /* --- FESTEJOS (port de Or, lista de festejos 24954-24995) --- */
 const char *FEST_NAMES[6] = {

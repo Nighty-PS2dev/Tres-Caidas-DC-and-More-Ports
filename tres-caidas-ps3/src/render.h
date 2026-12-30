@@ -41,7 +41,7 @@ int r_tris_total(void);
 void r_draw_shadow(Node *nodes, int node, float half, uint8_t alpha);
 int r_project_ex(float wx, float wy, float wz, float *sx, float *sy, float *iz);
 void r_draw_belt(float x, float y, float z, float yaw, float sc);
-void r_draw_sky(void);
+void r_draw_sky(int stage=0);
 
 /* software framebuffer (PS3) */
 void r_set_framebuffer(uint32_t *pixels);

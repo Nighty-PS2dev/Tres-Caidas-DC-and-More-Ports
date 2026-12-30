@@ -15,10 +15,12 @@
 #define DASH_CUT  0.42f
 #define HIT_TO     0.55f   /* to */
 #define LT_OUT    -9.0f    /* LT: caida -> out */
-#define RESPAWN_T  1.6f    /* NT aprox: tiempo de caida antes de volver */
+#define RESPAWN_T  1.9f    /* NT: tiempo de caida antes de volver */
 #define INV_TIME   2.6f
 #define GOAL_FALLS 3       /* st.goal: TRES CAIDAS */
 
+double sim_random();
+void sim_seed(unsigned seed);
 struct Tiles;   /* tiles.h completa el tipo */
 
 enum class Power { None, Chile, Tamal, Silla };
@@ -27,7 +29,7 @@ struct Sim {
     Power power;
     float remaining;
     void equip(Power item);
-    float resistance() const { return power == Power::Tamal ? 1.54919334f : 1.f; }
+    float resistance() const { return mass > 1 ? 1.54919334f : 1.f; }
     int i;
     float x, y, z, px, py, pz;
     float vx, vy, vz;
@@ -38,7 +40,10 @@ struct Sim {
     int airDash, slam;
     float slamHang;
     float knock, stun, flat;
-    float ioIv;              /* invulnerabilidad de golpe entre luchadores */
+    int dashHit, lastHit, topes, planchas, jitomates;
+    float pan,lastHitT, ax, az, mass;
+    bool holder,moon;
+    void impulse(float nx,float nz,float force,float lift,int by);
     float landT, runT, inv, safe;
     float outT, tomCd;
     int out;

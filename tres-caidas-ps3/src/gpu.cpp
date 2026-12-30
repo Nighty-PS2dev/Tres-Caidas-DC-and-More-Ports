@@ -79,7 +79,7 @@ static void bind(int attr,u32 addr,int stride,int count,u8 loc=GCM_LOCATION_RSX)
 
 
 struct Packed {V3 p;float bone;V3 normal;};
-struct GpuMesh {u32 vb,ib,lod,count,color[9];bool ready[9];};
+struct GpuMesh {u32 vb,ib,lod,count,color[11];bool ready[11];};
 static GpuMesh meshes[6];
 static int currentStar[2]={-2,-2};
 static const int W=912,H=684,X=(1280-W)/2,Y=(720-H)/2;
@@ -211,7 +211,7 @@ void gpu_effects(){
 }
 
 int gpu_fighter(const Fighter &f,float ghost,float rim,V3 eye){
-    if(unsigned(f.idx)>=6 || unsigned(f.skin)>=9)return 0;
+    if(unsigned(f.idx)>=6 || unsigned(f.skin)>=11)return 0;
     GpuMesh &g=meshes[f.idx];
     cacheColors(f.idx,f.skin);
     if(cpuSkin){

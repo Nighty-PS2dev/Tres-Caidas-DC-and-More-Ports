@@ -16,6 +16,7 @@ enum {
     T_LS = 1,   /* temblor (t = .55 antes de caer) */
     T_OA = 2,   /* cayendo   */
     T_ML = 3,   /* muerta    */
+    T_MASK = 5,
     T_DU = 4    /* restaurandose */
 };
 
@@ -33,6 +34,10 @@ typedef struct Tiles {
     Tile tiles[TILE_COUNT];
     int count;
     int tiles_left;
+    bool ropes;
+    int stage,initial;
+    float wx,wz;
+    int index[TILE_COUNT];
     Mesh *mesh_top[4];   /* tops por color: 0 crema, 1 blanco, 2 teal */
     Mesh *mesh_dots;     /* cluster de puntos amarillos */
     Mesh *mesh_disc;     /* circulo rojo central */
@@ -43,7 +48,7 @@ typedef struct Tiles {
 } Tiles;
 
 void tiles_build(Tiles *t);
-void tiles_reset(Tiles *t);
+void tiles_reset(Tiles *t,int stage=0);
 /* port de _d(): danio a la losa bajo (x,z). e = danio (1). */
 void tiles_crack(Tiles *t, float x, float z, float e);
 /* port de no(): indice de losa en (x,z) (aunque este rota), -1 si no hay */
