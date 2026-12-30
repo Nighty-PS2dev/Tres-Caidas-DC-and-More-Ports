@@ -36,8 +36,8 @@ void font_init(void) {
         uint16_t *cell = atlas + (size_t)row * CELL_H * ATLAS_W + (size_t)col * CELL_W;
         if (FT_Load_Char(ftface, c, FT_LOAD_RENDER) != 0) continue;
         FT_GlyphSlot g = ftface->glyph;
-        int xoff = (CELL_W - (int)g->bitmap.width) / 2;
-        int yoff = (CELL_H - (int)g->bitmap.rows) / 2;
+        int xoff = (GLYPH_W - (int)g->bitmap.width) / 2;
+        int yoff = (GLYPH_H - (int)g->bitmap.rows) / 2;
         if (xoff < 0) xoff = 0;
         if (yoff < 0) yoff = 0;
         for (int r = 0; r < int(g->bitmap.rows); r++) {
@@ -61,7 +61,7 @@ void font_text(float x, float y, uint32_t argb, const char *s) {
     uint32_t *fb = r_fb();
     for (const char *p = s; *p; p++, ix += FONT_ADV_PX) {
         uint8_t c = (uint8_t)*p;
-        if (c < 0x20 || c > 0xff) c = '?';
+        if (c < 0x20) c = '?';
         uint32_t idx = c - 0x20;
         int col = (int)(idx & 15), row = (int)(idx >> 4);
         int sx0 = col * CELL_W, sy0 = row * CELL_H;

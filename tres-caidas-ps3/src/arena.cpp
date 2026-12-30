@@ -35,8 +35,10 @@ static const uint32_t rope_c[3] = { 0xd8202f, 0xffc213, 0x0c6f7c };
 /* rotacion que lleva el eje -Y del tubo a (dx,0,dz) en euler XYZ
    (Rz primero: -Y -> +X; luego Ry: +X -> (dx,0,dz)) */
 static void seg_pose(Part *p, float x, float y, float z, float dx, float dz) {
-    mat4_compose(&p->local, v3(x, y, z),
-                 v3(0.0f, atan2f(-dz, dx), (float)M_PI / 2.0f), v3(1, 1, 1));
+    // Ry(atan2(-dz,dx)) * Rz(pi/2), without inverse and forward trig.
+    float len=sqrtf(dx*dx+dz*dz);
+    float c=len>1e-6f?dx/len:1, s=len>1e-6f?-dz/len:0;
+    p->local=Mat4{{0,-c,s,x, 1,0,0,y, 0,s,c,z, 0,0,0,1}};
 }
 
 static void seg_part(Part *p, Mesh *m, int node, float x, float y, float z,

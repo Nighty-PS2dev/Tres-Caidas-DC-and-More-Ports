@@ -85,7 +85,7 @@ static void face(Fighter *f,float dt,float eyeT,float brow,float jaw,float right
     if (f->blinkT < 0) {
         f->blinkV = 1;
         float rn = rand() / (float)RAND_MAX;
-        f->blinkT = (rn < 0.2f) ? 0.22f : 1.6f + rn * 3.4f;
+        f->blinkT = (rn < 0.2f) ? 0.22f : 1.6f + (rand() / (float)RAND_MAX) * 3.4f;
     }
     f->blinkV -= dt * 7.5f;
     if (f->blinkV < 0) f->blinkV = 0;
@@ -138,7 +138,7 @@ void fighter_animate(Fighter *f, Sim *s, float dt) {
     f->phase += o * dt * 2.15f;
 
     float *tg = f->tgt;
-    memset(tg, 0, sizeof(float) * F_JOINTS * 3);
+    memset(tg+J_FORL*3,0,6*sizeof(float));
 #define S(j, x, y, z) do { tg[(j)*3+0]=(x); tg[(j)*3+1]=(y); tg[(j)*3+2]=(z); } while (0)
 
     /* face controller (fc) del update */
@@ -152,6 +152,7 @@ void fighter_animate(Fighter *f, Sim *s, float dt) {
 
     float ph = sinf(f->phase);
     float g = .6f, d = 18.0f;
+    S(J_CAPE,.15f+c*.75f-fminf(0,s->vy)*.05f,0,0);
 
     if (s->out || s->y < -0.6f) {
         /* volando / cayendo */
@@ -165,6 +166,7 @@ void fighter_animate(Fighter *f, Sim *s, float dt) {
         S(J_LEGR, -v * 0.7f, 0, 0.2f);
         S(J_CAPE, 1.9f, 0, 0);
     } else if (s->flat > 0) {
+        // Flat retains the previous hip, torso and head targets.
         /* pancake */
         if (f->sq > 0.2f) f->sq = 0.2f;
         f->sqv = s->flat < 0.1f ? 14.0f : 0;
@@ -230,6 +232,10 @@ void fighter_animate(Fighter *f, Sim *s, float dt) {
         S(J_LEGL, up ? -0.9f : -0.2f, 0, -0.1f);
         S(J_LEGR, up ? 0.3f : 0.25f, 0, 0.1f);
     }
+    if(s->power==Power::Silla && !s->out && s->dashT<=0 && s->flat<=0){
+        S(J_ARML,-2.7f,0,.25f);
+        S(J_ARMR,-2.7f,0,-.25f);
+    }
 #undef S
 
     /* apply(a, d): suavizado con rate de la pose */
@@ -254,9 +260,10 @@ void fighter_animate(Fighter *f, Sim *s, float dt) {
     N[N_HIP].pos.y = f->hipCur;
 
     /* squash & stretch */
-    f->sqv += (1.0f - f->sq) * 260.0f * dt;
-    f->sqv *= expf(-11.0f * dt);
-    f->sq += f->sqv * dt;
+    float step=fminf(dt,.033f);
+    f->sqv += (1.0f - f->sq) * 260.0f * step;
+    f->sqv *= expf(-11.0f * step);
+    f->sq += f->sqv * step;
     float sy = f->sq < 0.16f ? 0.16f : f->sq;
     float sxz = 1.0f / sqrtf(sy);
     N[N_ROOT].scl = v3(sxz*s->scale, sy*s->scale, sxz*s->scale);
@@ -385,9 +392,10 @@ void fighter_menu(Fighter *f, float dt, int celebrate, float camYaw,int focus) {
     f->hipCur += (g - f->hipCur) * kh;
     N[N_HIP].pos.y = f->hipCur;
 
-    f->sqv += (1.0f - f->sq) * 260.0f * dt;
-    f->sqv *= expf(-11.0f * dt);
-    f->sq += f->sqv * dt;
+    float step=fminf(dt,.033f);
+    f->sqv += (1.0f - f->sq) * 260.0f * step;
+    f->sqv *= expf(-11.0f * step);
+    f->sq += f->sqv * step;
     float sy = f->sq < 0.16f ? 0.16f : f->sq;
     float sxz = 1.0f / sqrtf(sy);
     N[N_ROOT].scl = v3(sxz, sy, sxz);
@@ -451,7 +459,8 @@ void fighter_party(Fighter *f, float dt, int fest, float camYaw) {
 
     S(J_LEGL, 0, 0, -0.17f);
     S(J_LEGR, 0, 0, 0.17f);
-    /* set(7,...) = cape (sin malla: se ignora) */
+    S(J_CAPE,.3f+r*.1f,0,0);
+    N[N_TAIL].rot.z=s*.25f;
 
     if (fest == 1) {
         /* cumbia: cadera y hombros alternando, brazos ondulando */
@@ -482,7 +491,8 @@ void fighter_party(Fighter *f, float dt, int fest, float camYaw) {
     } else if (fest == 3) {
         /* trompo: pirueta sobre un pie con brazos en T */
         S(J_HIP, 0, 0, 0);
-        f->tgt[(J_TORSO)*3+1] = f->cur[(J_TORSO)*3+1] = e * 9.0f;  /* giro directo */
+        tg[1]=f->cur[1]=fmodf(e*9,2.f*(float)M_PI);
+        S(J_CAPE,1.1f,0,0);
         S(J_TORSO, 0, 0, r * 0.06f);
         S(J_HEAD, 0.1f, 0, 0);
         S(J_ARML, 0, 0, -1.55f);
@@ -494,6 +504,7 @@ void fighter_party(Fighter *f, float dt, int fest, float camYaw) {
         /* lagartijas: flexiones (hip baja y sube) */
         float o = 0.5f + 0.5f * sinf(e * 5.0f);
         l = 0.33f + o * 0.2f;
+        S(J_CAPE,.1f,0,0);
         S(J_HIP, 1.32f - o * 0.12f, 0, 0);
         S(J_TORSO, 0, 0, 0);
         S(J_HEAD, -1.05f, 0, 0);
@@ -517,7 +528,10 @@ void fighter_party(Fighter *f, float dt, int fest, float camYaw) {
         S(J_LEGL, h ? -1.5f : 0, 0, -0.15f);
         S(J_LEGR, h ? -1.5f : 0, 0, 0.15f);
     } else {
-        /* fest 0: brazos (el de fighter_menu) */
+        l=.6f+fabsf(r)*.2f;
+        S(J_CAPE,.5f+r*.12f,0,0);
+        S(J_LEGL,0,0,-.16f);
+        S(J_LEGR,0,0,.16f);
         S(J_TORSO, -0.15f, 0, s * 0.08f);
         S(J_HEAD, -0.2f, 0, -s * 0.12f);
         S(J_ARML, 0, 0, -2.55f + r * 0.16f);
@@ -541,13 +555,13 @@ void fighter_party(Fighter *f, float dt, int fest, float camYaw) {
     N[N_FORL].rot  = v3(f->cur[24], f->cur[25], f->cur[26]);
     N[N_FORR].rot  = v3(f->cur[27], f->cur[28], f->cur[29]);
 
-    float kh = 1.0f - expf(-24.0f * dt);
-    f->hipCur += (l - f->hipCur) * kh;
+    f->hipCur=l;
     N[N_HIP].pos.y = f->hipCur;
 
-    f->sqv += (1.0f - f->sq) * 260.0f * dt;
-    f->sqv *= expf(-11.0f * dt);
-    f->sq += f->sqv * dt;
+    float step=fminf(dt,.033f);
+    f->sqv += (1.0f - f->sq) * 260.0f * step;
+    f->sqv *= expf(-11.0f * step);
+    f->sq += f->sqv * step;
     float sy = f->sq < 0.16f ? 0.16f : f->sq;
     float sxz = 1.0f / sqrtf(sy);
     N[N_ROOT].scl = v3(sxz, sy, sxz);

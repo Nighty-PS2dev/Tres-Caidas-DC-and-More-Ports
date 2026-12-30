@@ -14,7 +14,7 @@ void r_set_framebuffer(uint32_t *pixels) { fb = pixels ? pixels : local_fb; }
 static SceneBatch *batch;
 void r_set_batch(SceneBatch *b){batch=b;}
 void SceneBatch::triangle(const float *a,const float *b,const float *c,uint32_t color){
-    if(count+3>capacity)return;
+    if(count+3>capacity){++dropped;return;}
     FlatVertex v={0,0,0,1,((color>>16)&255)/255.f,((color>>8)&255)/255.f,
                   (color&255)/255.f,(color>>24)/255.f};
     for(auto p:{a,b,c}){
@@ -29,11 +29,11 @@ static void screenPoint(float *p,float x,float y,float z){
     p[2]=(60.f+.12f-2*.12f*60.f*z/64)/(60.f-.12f);
     p[3]=1;
 }
-static float zbuf[W * H];
+alignas(128) static float zbuf[W * H];
 
 static Mat4 s_vp;
 static V3 s_eye;
-static V3 s_light = { 0.45f, 0.82f, 0.36f };
+static V3 s_light = { 5.f, 19.f, 11.5f };
 static int sky_mode = 0;
 
 static int s_budget = 30000;
@@ -87,6 +87,27 @@ void r_rast_tri(float x0, float y0, float z0, uint32_t color,
         float z = z0+(fy-y0)*zSlope+(left+.5f-a)*dzdx;
         int i=y*W+left, stop=y*W+right;
         if (!mode) {
+#if defined(__ALTIVEC__) || defined(TEST_SIMD)
+            if(stop-i>=16){
+                typedef float Depth __attribute__((vector_size(16),may_alias));
+                typedef uint32_t Pixels __attribute__((vector_size(16),may_alias));
+                for(;i<stop && (i&3);++i,z+=dzdx)
+                    if(z>zbuf[i]){zbuf[i]=z;fb[i]=color;}
+                Depth depths={z,z+dzdx,z+2*dzdx,z+3*dzdx};
+                Pixels fill={color,color,color,color};
+                for(;i+4<=stop;i+=4){
+                    Depth &old=*(Depth*)(zbuf+i);
+                    Pixels dst;
+                    memcpy(&dst,fb+i,16);
+                    auto mask=depths>old;
+                    old=mask?depths:old;
+                    dst=mask?fill:dst;
+                    memcpy(fb+i,&dst,16);
+                    depths+=4*dzdx;
+                }
+                z=depths[0];
+            }
+#endif
             for (;i<stop;++i,z+=dzdx)
                 if (z>zbuf[i]) { zbuf[i]=z; fb[i]=color; }
         } else if (mode==1) {
@@ -101,12 +122,72 @@ void r_rast_tri(float x0, float y0, float z0, uint32_t color,
     }
 }
 
+// Only the crossing path pays for Sutherland-Hodgman. Input x,y,w are
+// homogeneous. The standard perspective maps the six planes to +/-w and
+// .12 <= w <= 60. A convex clipped triangle needs at most nine vertices.
+void r_clip_triangle(const float *a,const float *b,const float *c,uint32_t color,bool cull,int mode){
+    struct Point {float x,y,w;};
+    Point tmp[2][10];
+    int n=0;
+    for(auto v:{a,b,c})tmp[0][n++]={v[0],v[1],v[3]};
+    for(int plane=0;plane<6;plane++){
+        auto dist=[plane](Point p){
+            switch(plane){
+                case 0:return p.w-.12f;
+                case 1:return 60.f-p.w;
+                case 2:return p.w+p.x;
+                case 3:return p.w-p.x;
+                case 4:return p.w+p.y;
+                default:return p.w-p.y;
+            }
+        };
+        Point *in=tmp[plane&1],*out=tmp[1-(plane&1)];
+        int m=0;
+        Point p=in[n-1];
+        float d=dist(p);
+        for(int i=0;i<n;i++){
+            Point q=in[i];
+            float e=dist(q);
+            if((d<0 && e>0)||(d>0 && e<0)){
+                float t=d/(d-e);
+                out[m++]={p.x+t*(q.x-p.x),p.y+t*(q.y-p.y),p.w+t*(q.w-p.w)};
+            }
+            if(e>=0)out[m++]=q;
+            p=q;d=e;
+        }
+        if(m<3)return;
+        n=m;
+    }
+    Point *v=tmp[0];
+    for(int i=0;i<n;i++){
+        Point p=v[i];
+        v[i]={320+320*p.x/p.w,240-240*p.y/p.w,64/p.w};
+    }
+    for(int i=2;i<n;i++){
+        Point p=v[0],q=v[i-1],r=v[i];
+        if(cull && (q.x-p.x)*(r.y-p.y)>=(r.x-p.x)*(q.y-p.y))continue;
+        r_rast_tri(p.x,p.y,p.w,color,q.x,q.y,q.w,color,r.x,r.y,r.w,color,mode);
+    }
+}
+
 void r_set_camera(Camera *cam) {
     Mat4 p, v;
     mat4_perspective(&p, cam->fovy, 640.0f / 480.0f, 0.12f, 60.0f);
     mat4_lookat(&v, cam->eye, cam->center, v3(0, 1, 0));
     mat4_mul(&s_vp, &p, &v);
     s_eye = cam->eye;
+}
+
+// The depth buffer already contains the opaque ring. Reject a spectator
+// only if every sample in its conservative screen bounds is closer.
+bool r_hidden(float x,float y,float radius,float nearest){
+    int l=std::max(0,int(floorf(x-radius))),r=std::min(W,int(ceilf(x+radius)));
+    int t=std::max(0,int(floorf(y-radius))),b=std::min(H,int(ceilf(y+radius)));
+    if(l>=r || t>=b)return true;
+    if(batch)return false;
+    for(int j=t;j<b;j++)for(int i=l;i<r;i++)
+        if(zbuf[j*W+i]<=nearest)return false;
+    return true;
 }
 
 void r_set_sky_mode(int m) { sky_mode = m; }
@@ -119,7 +200,7 @@ static inline void emit_vert_screen(float *sx, float *sy, float *sz,
     *sy = 240.0f - cy * invw * 240.0f;
     float z = 64.0f * invw;
     if (z < 0.01f) z = 0.01f;
-    if (z > 500.0f) z = 500.0f;
+
     *sz = z;
 }
 
@@ -235,11 +316,18 @@ int r_draw_parts(Node *nodes, Part *parts, int nparts) {
             if (!m->bok) mesh_bound(m);
             float ccx, ccy, ccz, ccw;
             mat4_point(&mvp, m->bcx, m->bcy, m->bcz, &ccx, &ccy, &ccz, &ccw);
-            float mg = m->br * 1.5f + 0.5f;
-            if (ccw < 0.05f) continue;
-            if (ccx < -ccw - mg || ccx > ccw + mg) continue;
-            if (ccy < -ccw - mg || ccy > ccw + mg) continue;
-            if (ccz < -mg || ccz > ccw + mg) continue;
+            // Bound each plane with its transformed normal, including scale.
+            auto outside=[&](int row,float value){
+                const float *w=mvp.m+12,*r=mvp.m+row;
+                for(int sign=-1;sign<=1;sign+=2){
+                    float d=ccw+sign*value;
+                    if(d>=0)continue;
+                    V3 normal=v3(w[0]+sign*r[0],w[1]+sign*r[1],w[2]+sign*r[2]);
+                    if(d*d>m->br*m->br*v3_dot(normal,normal))return true;
+                }
+                return false;
+            };
+            if(outside(0,ccx)||outside(4,ccy)||outside(8,ccz))continue;
         }
 
         for (int i = 0; i < m->nv; i++) {
@@ -258,19 +346,20 @@ int r_draw_parts(Node *nodes, Part *parts, int nparts) {
                           v3(s_wpos[i0][0], s_wpos[i0][1], s_wpos[i0][2]));
             V3 b = v3_sub(v3(s_wpos[i2][0], s_wpos[i2][1], s_wpos[i2][2]),
                           v3(s_wpos[i0][0], s_wpos[i0][1], s_wpos[i0][2]));
-            V3 n = v3_norm(v3_cross(a, b));
+            V3 n = v3_cross(a, b);
             V3 toCam = v3_sub(s_eye, v3(s_wpos[i0][0], s_wpos[i0][1], s_wpos[i0][2]));
             if (v3_dot(n, toCam) <= 0.0f) continue;
+            n=v3_norm(n);
 
             float lam = v3_dot(n, s_light);
             if (lam < 0) lam = 0;
-            float shade = 0.60f + 0.40f * lam;
+            float shade = .60f+.40f*lam*lam*(3-2*lam);
             if (sky_mode == 1) {
                 shade = lam < .12f ? .56f : lam < .55f ? .83f : 1.f;
                 if (nodes[0].pos.z < 0.f) shade *= .62f;
             }
 
-            if (s_budget <= 0) break;
+            // Budget is telemetry. SceneBatch enforces actual storage bounds.
             s_budget -= (f->n == 4) ? 4 : 3;
             s_faces_total++;
             s_tris_total += (f->n == 4) ? 2 : 1;
@@ -293,8 +382,13 @@ int r_draw_parts(Node *nodes, Part *parts, int nparts) {
                 continue;
             }
             int ahead = 0;
-            for (int k = 0; k < nn; k++) if (cw[k][3] >= 0.12f) ahead++;
-            if (ahead != nn) continue;
+            for (int k = 0; k < nn; k++) if (cw[k][3]>=.12f && cw[k][3]<=60) ahead++;
+            if (ahead != nn){
+                r_clip_triangle(cw[0],cw[1],cw[nn-1],argb);
+                if(nn==4)r_clip_triangle(cw[1],cw[2],cw[3],argb);
+                s_faces++;
+                continue;
+            }
             /* transform clip to screen for each vertex */
             float sx[4], sy[4], sz[4];
             for (int k = 0; k < nn; k++) {
@@ -307,7 +401,7 @@ int r_draw_parts(Node *nodes, Part *parts, int nparts) {
                     sy[k] = 240.0f - cy * invw * 240.0f;
                     float z = 64.0f * invw;
                     if (z < 0.01f) z = 0.01f;
-                    if (z > 500.0f) z = 500.0f;
+
                     sz[k] = z;
                 }
             }
@@ -336,20 +430,14 @@ void r_draw_shadow(Node *nodes, int node, float half, uint8_t alpha) {
     auto project=[&](float *p,float x,float z){
         mat4_point(&s_vp,x,.009f,z,p,p+1,p+2,p+3);
     };
+    cx-=cy*(5.f/19);cz-=cy*(11.5f/19);
     project(center,cx,cz);
     project(prev,cx+half,cz);
     for(int i=1;i<=16;i++){
         float a=i*(2.f*M_PI/16);
         project(next,cx+half*cosf(a),cz+.72f*half*sinf(a));
         if(batch)batch->triangle(center,prev,next,argb);
-        else if(center[3]>.12f && prev[3]>.12f && next[3]>.12f){
-            float x[3],y[3],z[3];int j=0;
-            for(auto p:{center,prev,next}){
-                emit_vert_screen(x+j,y+j,z+j,p[0],p[1],p[2],p[3]);
-                j++;
-            }
-            r_rast_tri(x[0],y[0],z[0],argb,x[1],y[1],z[1],argb,x[2],y[2],z[2],argb,1);
-        }
+        else r_clip_triangle(center,prev,next,argb,false,1);
         memcpy(prev,next,sizeof(prev));
     }
 }

@@ -25,17 +25,17 @@ void tiles_build(Tiles *t) {
 
     /* geometria compartida: top por color de anillo + extras */
     t->mesh_top[0] = mesh_new();
-    mesh_hex_top(t->mesh_top[0], 0xf6ead0); /* crema (rings 0-3) */
+    mesh_hex_top(t->mesh_top[0], 0xffffff); /* crema (rings 0-3) */
     t->mesh_top[1] = mesh_new();
     mesh_hex_top(t->mesh_top[1], 0xfffaf0); /* blanco (ring 4) */
     t->mesh_top[2] = mesh_new();
-    mesh_hex_top(t->mesh_top[2], 0x0c6f7c); /* teal (ring 5) */
+    mesh_hex_top(t->mesh_top[2], 0xffffff); /* teal (ring 5) */
     t->mesh_top[3] = mesh_new();
     mesh_hex_top(t->mesh_top[3], 0x0d0608);
         /* base/juntura (tamanO completo) */ /* base/juntura (tamanO completo) */ /* base/juntura (tamanO
                                                                                      completo) */
     t->mesh_dots = mesh_new();
-    mesh_dots(t->mesh_dots, .13f, 0xffd253); /* puntos amarillos */
+    mesh_dots(t->mesh_dots, .13f, 0xffffff); /* puntos amarillos */
     t->mesh_disc = mesh_new();
     mesh_disc(t->mesh_disc, 3.05f, 0xd8202f); /* circulo rojo central */
     t->mesh_skirt[0] = mesh_new();
@@ -106,14 +106,6 @@ void tiles_reset(Tiles *t, int stage) {
     t->wx = t->wz = 0;
     t->initial = 0;
     t->ropes = stage != 4 && stage != 5;
-    const unsigned mat[][3] = {{0xf6ead0, 0x0c6f7c, 0xffd253}, {0xeef2c2, 0xc81e6a, 0xa9d95e},
-                               {0xe7c3ae, 0x6d1026, 0xff8648}, {0xf2fbff, 0x1f62ad, 0xa6dcf4},
-                               {0xe6e6f7, 0x3a2a86, 0xbcbfe9}, {0xf0a273, 0xa33622, 0xe27f4f},
-                               {0x2c1454, 0xff8a1c, 0xffd253}};
-    Mesh *meshes[] = {t->mesh_top[0], t->mesh_top[2], t->mesh_dots};
-    for (int k = 0; k < 3; k++)
-        for (int j = 0; j < meshes[k]->nf; j++)
-            meshes[k]->f[j].rgb = mat[stage][k];
     for (int i = 0; i < t->count; i++) {
         Tile *tl = &t->tiles[i];
         tl->state = included(stage, *tl) ? T_XI : T_MASK;
@@ -240,6 +232,11 @@ void tiles_update(Tiles *t, float dt, bool respawn) {
 }
 
 void tiles_draw(Tiles *t) {
+    static const unsigned mat[][3] = {{0xf6ead0, 0x0c6f7c, 0xffd253}, {0xeef2c2, 0xc81e6a, 0xa9d95e},
+                               {0xe7c3ae, 0x6d1026, 0xff8648}, {0xf2fbff, 0x1f62ad, 0xa6dcf4},
+                               {0xe6e6f7, 0x3a2a86, 0xbcbfe9}, {0xf0a273, 0xa33622, 0xe27f4f},
+                               {0x2c1454, 0xff8a1c, 0xffd253}};
+    const unsigned *colors=mat[t->stage];
     static Part parts[TILE_COUNT * 5 + 16];
     int n = 0;
     /* disco rojo central (colgado de la losa central, estatico) */
@@ -266,7 +263,8 @@ void tiles_draw(Tiles *t) {
 
         parts[n].mesh = t->mesh_top[ring >= 4 ? (ring == 4 ? 1 : 2) : 0];
         parts[n].node = i;
-        parts[n].tint = tl->state==T_LS?0xff3848:0xffffff;
+        unsigned base=ring<4?colors[0]:ring==4?0xfffaf0:colors[1];
+        parts[n].tint = tl->state==T_LS?blend_pixel(0xff000000|base,0xff3848,190):base;
         mat4_ident(&parts[n].local);
         n++;
 
@@ -274,7 +272,7 @@ void tiles_draw(Tiles *t) {
         if (ring == 2 || ring == 3) {
             parts[n].mesh = t->mesh_dots;
             parts[n].node = i;
-            parts[n].tint = 0xffffff;
+            parts[n].tint = colors[2];
             mat4_compose(&parts[n].local, v3(0, 0, 0), v3(0, (float)(i % 6) * 1.0471975f, 0),
                          v3(1, 1, 1));
             n++;

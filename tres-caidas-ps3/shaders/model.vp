@@ -7,12 +7,10 @@ float sat(float x){return min(1,max(0,x));}
 float smooth(float x){float a=sat(x);return a*a*(3-2*a);}
 float3 mix3(float3 a,float3 b,float t){return a+(b-a)*t;}
 void main(float3 pos:ATTR0,
-#ifndef WORLD_SPACE
-          float id:ATTR1,
-#endif
+
           float3 n:ATTR2,float3 rgb:ATTR3,
           #ifndef WORLD_SPACE
-          uniform float4 bones[57],
+          uniform float4 bones[3],
 #endif
           uniform float4 vp[4],uniform float4 eye,
           uniform float4 style,uniform float4 bounce,
@@ -21,8 +19,7 @@ void main(float3 pos:ATTR0,
     float4 w=float4(pos,1);
     float3 N=n;
 #else
-    int j=int(id);
-    float4 a=bones[j],b=bones[j+1],c=bones[j+2];
+    float4 a=bones[0],b=bones[1],c=bones[2];
     float4 p=float4(pos,1);
     float4 w=float4(dot(p,a),dot(p,b),dot(p,c),1);
     float3 N=float3(dot(n,a.xyz),dot(n,b.xyz),dot(n,c.xyz));

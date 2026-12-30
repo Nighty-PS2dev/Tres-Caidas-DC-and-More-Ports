@@ -5,6 +5,7 @@ import re
 import struct
 import subprocess
 import sys
+from tempfile import TemporaryDirectory
 
 root = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(root))
@@ -12,12 +13,12 @@ from publish import CONTENT, RESOURCES, classify, metadata, publish
 
 build = root / "build"
 listing = Path(sys.argv[1]).read_text(encoding="utf8", errors="replace")
-base = "ed0d4a7"
+base = "5860ae5"
 for name in sorted(RESOURCES):
     original = subprocess.check_output(
         ["git", "show", f"{base}:tres-caidas-ps3/assets/{name}"], cwd=root)
     assert original == (build / "pkg/USRDIR" / name).read_bytes(), name
-print("Base 01.02:", len(RESOURCES), "unchanged resources")
+print("Base 01.04:", len(RESOURCES), "unchanged resources")
 # The PPU reads the two ARGB textures and fourteen big-endian meshes in order.
 season = (root / "assets/season.bin").read_bytes()
 pos = 2 * 256 * 256 * 4
@@ -28,14 +29,14 @@ assert pos == len(season)
 jobs = []
 for kind, folder, suffix in [("FULL", "pkg", ""), ("PATCH", "patch", "-patch")]:
     stage = build / folder
-    filename = f"tres-caidas-ps3-01.04{suffix}.pkg"
+    filename = f"tres-caidas-ps3-01.05{suffix}.pkg"
     path = build / filename
     assert classify(stage) == kind
     if kind == "PATCH":
         for name in ("PARAM.SFO", "ICON0.PNG", "USRDIR/EBOOT.BIN"):
             assert (stage / name).read_bytes() == (build / "pkg" / name).read_bytes()
     fields = metadata((stage / "PARAM.SFO").read_bytes())
-    assert fields["APP_VER"] == fields["VERSION"] == "01.04"
+    assert fields["APP_VER"] == fields["VERSION"] == "01.05"
     assert fields["CATEGORY"] == "HG" and fields["BOOTABLE"] == 1
     entries = {p.relative_to(stage).as_posix(): p.stat().st_size if p.is_file() else 0
                for p in stage.rglob("*")}
@@ -44,7 +45,30 @@ for kind, folder, suffix in [("FULL", "pkg", ""), ("PATCH", "patch", "-patch")]:
     section = listing.split(marker)[1].split("Listing:")[0]
     actual = {name: int(size) for size, name in re.findall(
         r"(?m)^\s*(?:directory|NPDRM SELF|raw data):\+\s*(\d+): ([^\r\n]+)", section)}
+    # PSL1GHT tools/sfo_pkg/pkg.c aligns only the executable after 0x30.
+    boot = "USRDIR/EBOOT.BIN"
+    original_size = entries[boot]
+    entries[boot] = ((original_size - 0x30 + 63) & ~63) + 0x30
     assert actual == entries, (actual, entries)
+    if "--sdk" in sys.argv:
+        sdk = Path(sys.argv[sys.argv.index("--sdk")+1]).resolve()
+        with TemporaryDirectory(dir=build) as tmp:
+            check = Path(tmp) / "check.pkg"
+            subprocess.run([sdk/"pkg.exe", "--contentid", CONTENT.decode(),
+                            f"build/{folder}/", check], cwd=root, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run([sdk/"pkg.exe", "-x", check.name], cwd=tmp, check=True, stdout=subprocess.DEVNULL)
+            extracted = Path(tmp) / CONTENT.decode()
+            assert {f.relative_to(extracted).as_posix() for f in extracted.rglob("*")} == set(entries)
+            for name in entries:
+                if (stage/name).is_dir():
+                    continue
+                expected = (stage/name).read_bytes()
+                if name == boot:
+                    expected += bytes(entries[boot] - original_size)
+                assert (extracted/name).read_bytes() == expected, name
+            subprocess.run([sdk/"package_finalize.exe", check], check=True, stdout=subprocess.DEVNULL)
+            assert check.read_bytes() == path.read_bytes(), "final package differs from verified rebuild"
+            print(kind, "exact repack, extracted files match, EBOOT padding", entries[boot]-original_size)
     data = path.read_bytes()
     count, size, offset, length = struct.unpack_from(">IQQQ", data, 20)
     assert data[:8] == b"\x7fPKG\x80\0\0\1" and data[48:84] == CONTENT

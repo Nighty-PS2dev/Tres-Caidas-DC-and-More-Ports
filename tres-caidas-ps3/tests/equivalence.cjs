@@ -17,9 +17,9 @@ const ctx=vm.createContext({});
 vm.runInContext(core,ctx,{timeout:3000});
 const tmp=fs.mkdtempSync(path.resolve('build/check-'));
 fs.mkdirSync(path.join(tmp,'build'));
-let lines;
+let lines,missions;
 try{
- cp.execFileSync(path.resolve('build/account_test.exe'),[],{cwd:tmp});
+ missions=cp.execFileSync(path.resolve('build/account_test.exe'),[],{cwd:tmp,encoding:'utf8'}).trim().split(/\r?\n/);
  for(const f of ['perfil-a.dat','perfil-b.dat'])fs.unlinkSync(path.join(tmp,'build',f));
  lines=cp.execFileSync(path.resolve('build/reference.exe'),[],{cwd:tmp,encoding:'utf8'}).trim().split(/\r?\n/);
 }finally{
@@ -140,3 +140,33 @@ if(root){
 }else assert.equal(lines.splice(row).length,24);
 assert.equal(row,lines.length);
 console.log('OK',row,'cases,',fields,'values compared against',root?'V3 modules':'original HTML');
+
+if(root){
+ // Render V3 cards into a minimal action surface. Follow the actual onclick
+ // handlers through +1, claim and removal of the claimed card's button.
+ const buttons=new Map();
+ ctx.document={createElement(tag){
+   if(tag==='button')return {};
+   const card={querySelector(){return {append(btn){card.btn=btn;},insertAdjacentHTML(){}};}};
+   return card;
+ }};
+ const wrappers={};
+ ctx.__dependencies.ui={It:{snd(){}},Ye(key){
+   return wrappers[key]??={append(card){buttons.set(buttons.size,card.btn);}};
+ }};
+ ctx.__dependencies.battlePass={BP_QUEST_DEFS:ctx.data.quests,bpAddXP:ctx.bpAddXP,bpBumpQ:ctx.bpBumpQ,
+    bpConfetti(){},bpUpdateCardStates(){}};
+ ctx.nt.bp=ctx.bpDefaultState();
+ vm.runInContext(part(system('battlePassView'),'function bpRenderQuests','function bpSelectTier'),ctx);
+ for(const line of missions){
+   const actual=line.split(' ').map(Number),i=actual[0];
+   buttons.clear();ctx.bpRenderQuests();
+   buttons.get(i).onclick();
+   const b=ctx.nt.bp,qs=ctx.data.quests.map(d=>b.quests[d.id]);
+   const done=qs.reduce((mask,q,j)=>mask|(+!!q.c<<j),0);
+   assert.deepEqual(actual,[i,qs[i].p,done,b.lvl,b.xp]);
+   buttons.clear();ctx.bpRenderQuests();
+   assert.equal(!!buttons.get(i),!qs[i].c);
+ }
+ console.log('OK',missions.length,'quest actions against battlePassView');
+}

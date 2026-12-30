@@ -1,4 +1,7 @@
 #include "roster.h"
+#include "presentation.h"
+#include "arena.h"
+#include "tiles.h"
 #include <cassert>
 #include <cmath>
 #include <vector>
@@ -6,6 +9,39 @@
 int main(){
     using namespace roster;
     assert(compat_init());
+    FlatVertex buffer[4]={};
+    SceneBatch batch={buffer,0,3,0};
+    float a[]={-1,-1,0,1},b[]={1,-1,0,1},c[]={0,1,0,-.1f};
+    batch.triangle(a,b,c,0xffffffff);
+    batch.triangle(a,b,c,0xffffffff);
+    assert(batch.count==3 && batch.dropped==1 && buffer[3].w==0);
+    r_fb_clear();
+    r_clip_triangle(a,b,c,0xff001122);
+    assert(r_fb()[240*640+320]==0xff001122);
+    r_fb_clear();
+    r_clip_triangle(c,c,c,0xff001122);
+    assert(r_fb()[240*640+320]==0xff1d0b1f);
+    Arena arena;arena_build(&arena);
+    Tiles ring;tiles_build(&ring);
+    std::vector<FlatVertex> vertices(8*1024*1024/sizeof(FlatVertex));
+    crowdReset();
+    crowdRipple(0,0,0);
+    for(int map=0;map<7;map++){
+        tiles_reset(&ring,map);
+        Camera wide=frameRing(nullptr,0,false);
+        r_set_camera(&wide);
+        SceneBatch frame={vertices.data(),0,unsigned(vertices.size()),0};
+        r_set_batch(&frame);
+        r_budget_begin(90000);
+        r_draw_sky(map);
+        r_draw_parts(arena.nodes,arena.parts,arena.nparts);
+        tiles_draw(&ring);
+        unsigned before=frame.count;
+        int seats=drawCrowd(map,1.2f,.7f);
+        assert(!frame.dropped && seats>0);
+        printf("stage %d seats %d crowd tris %u total %u\n",map,seats,(frame.count-before)/3,frame.count/3);
+        r_set_batch(nullptr);
+    }
     Camera cam={v3(-.053372f,1.25663f,9.10809f),v3(-.00746f,1.196f,0),34.f*3.14159265f/180};
     r_set_camera(&cam);
     for(int k=0;k<6;k++){
@@ -22,6 +58,14 @@ int main(){
             f.nodes[N_ROOT].pos=v3(0,0,pass?-1.f:.35f);
             rig_update(f.nodes,F_NODE_COUNT);
             Model &m=models[k];
+            BoneRanges ranges;
+            unsigned total=pass?m.lowCount:m.source->indices;
+            assert(ranges.split(m,pass?m.lod:m.indices,total));
+            assert(ranges.first[19]==total);
+            if(!pass)for(int j=0;j<19;j++)
+                assert(ranges.first[j+1]-ranges.first[j]==m.source->joint[j].count);
+            uint16_t bad[]={0,1,uint16_t(m.source->vertices)};
+            assert(!ranges.split(m,bad,3));
             std::vector<WorldVertex> stream(m.source->vertices);
             PoseCache cache={};
             assert(skinWorld(m,f,stream.data(),cache)==m.source->vertices);
@@ -53,13 +97,16 @@ int main(){
     assert(safe.front()==0xaabbccdd && safe.back()==0xaabbccdd);
     assert(safe[912*684]==0xff448877);
     for(int i=0;i<640*480;i++)if(i%127==0)p[i]=0xff337799;
+    p[0]=0x80804020;
     for(int lobby=0;lobby<2;lobby++){
         compat_safe(safe.data()+1,lobby);
         assert(safe.front()==0xaabbccdd && safe.back()==0xaabbccdd);
         for(int y=0;y<684;y++)for(int x=0;x<912;x++){
             int i=int((y+.5)*480/684)*640+int((x+.5)*640/912);
             Pixel c=p[i];
-            if(lobby && !c){
+            if(lobby && c && (c>>24)<255){
+                c=blend_pixel(paper[int((y+.5)*720/684)*960+int((x+.5)*960/912)],c,c>>24);
+            }else if(lobby && !c){
                 bool edge=(i>=640 && p[i-640]) || (i<479*640 && p[i+640]) ||
                           (i%640 && p[i-1]) || (i%640!=639 && p[i+1]);
                 c=edge?0xff1d0b1f:paper[int((y+.5)*720/684)*960+int((x+.5)*960/912)];

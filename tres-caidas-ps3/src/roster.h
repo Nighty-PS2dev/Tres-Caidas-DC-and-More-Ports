@@ -27,6 +27,25 @@ struct Model {
     unsigned first[20];
 };
 extern Model models[6];
+// Indices are absolute in the sorted vertex stream. Empty bones are valid.
+struct BoneRanges {
+    unsigned first[20];
+    bool split(const Model &m,const uint16_t *indices,unsigned count){
+        unsigned cursor=0;
+        for(int j=0;j<19;j++){
+            first[j]=cursor;
+            while(cursor<count && indices[cursor]<m.first[j+1]){
+                if(count-cursor<3)return false;
+                for(int k=0;k<3;k++){
+                    unsigned i=indices[cursor++];
+                    if(i<m.first[j] || i>=m.first[j+1])return false;
+                }
+            }
+        }
+        first[19]=cursor;
+        return cursor==count;
+    }
+};
 struct WorldVertex { V3 p,n; };
 struct PoseCache {
     const Model *model;

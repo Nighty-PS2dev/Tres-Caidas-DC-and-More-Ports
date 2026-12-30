@@ -69,7 +69,7 @@ void gpu_scene(void *buffer,bool hybrid){
     frame=(u8*)buffer;
     cpuSkin=hybrid;
     player=0;
-    scene={(FlatVertex*)buffer,0,SceneBytes/sizeof(FlatVertex)};
+    scene={(FlatVertex*)buffer,0,SceneBytes/sizeof(FlatVertex),0};
     r_set_batch(&scene);
 }
 void gpu_transparent(){opaqueEnd=scene.count;}
@@ -78,13 +78,33 @@ static void bind(int attr,u32 addr,int stride,int count,u8 loc=GCM_LOCATION_RSX)
 }
 
 
-struct Packed {V3 p;float bone;V3 normal;};
-struct GpuMesh {u32 vb,ib,lod,count,color[11];bool ready[11];};
+struct Packed {V3 p,normal;};
+struct IndexStream {
+    u32 address[19],count[19];
+    bool init(const Model &m,const uint16_t *index,unsigned total){
+        BoneRanges ranges;
+        if(!ranges.split(m,index,total))return false;
+        for(int j=0;j<19;j++){
+            count[j]=ranges.first[j+1]-ranges.first[j];
+            address[j]=count[j]?upload(index+ranges.first[j],2*count[j]):0;
+        }
+        return !failed;
+    }
+    void draw(const Fighter &f) const {
+        for(int j=0;j<19;j++)if(count[j]){
+            rsxLoadVertexProgramParameterBlock(ctx,0,3,f.nodes[boneNode[j]].world.m);
+            rsxDrawIndexArray(ctx,GCM_TYPE_TRIANGLES,address[j],count[j],GCM_INDEX_TYPE_16B,GCM_LOCATION_RSX);
+            gpu_draws++;
+        }
+    }
+};
+struct GpuMesh {IndexStream full,low;u32 vb,ib,lod,count,color[11];bool ready[11];};
 static GpuMesh meshes[6];
 static int currentStar[2]={-2,-2};
 static const int W=912,H=684,X=(1280-W)/2,Y=(720-H)/2;
 static bool lobbyScene;
-unsigned gpu_draws;
+unsigned gpu_draws,gpu_ui_lost;
+unsigned gpu_dropped(){return scene.dropped;}
 
 void gpu_reset_stage(){
     currentStar[0]=currentStar[1]=-2;
@@ -119,7 +139,7 @@ bool gpu_init(gcmContextData *context){
     for(int x=0;x<W;x++){
         sourceX[x]=(2*x+1)*960/(2*W);
     }
-    static_assert(sizeof(Packed)==28 && sizeof(V3)==12,"RSX attribute layout");
+    static_assert(sizeof(Packed)==24 && sizeof(V3)==12,"RSX attribute layout");
     static_assert(3*32768*sizeof(WorldVertex)<=SkinBytes,"three player streams");
     static_assert(150000*sizeof(FlatVertex)<=SceneBytes,"scene budget");
     world.init(world_vp,model_fp);
@@ -134,12 +154,16 @@ bool gpu_init(gcmContextData *context){
         Packed *v=new Packed[n];
         for(int j=0;j<19;j++)
             for(unsigned i=m.first[j];i<m.first[j+1];i++)
-                v[i]={m.vertices[i].p,float(3*j),m.vertices[i].n};
+                v[i]={m.vertices[i].p,m.vertices[i].n};
         g.vb=upload(v,n*sizeof(Packed));
         delete[] v;
         g.ib=upload(m.indices,m.source->indices*2);
         g.count=m.lod?m.lowCount:m.source->indices;
         g.lod=m.lod?upload(m.lod,g.count*2):g.ib;
+        if(!g.full.init(m,m.indices,m.source->indices))return false;
+        if(m.lod){
+            if(!g.low.init(m,m.lod,m.lowCount))return false;
+        }else g.low=g.full;
         cacheColors(k,0);
     }
     return !failed;
@@ -196,7 +220,7 @@ void gpu_begin(u32 target,bool lobby,int star,int slot,u32 *pixels,u32 address){
     rsxSetFrontFace(ctx,GCM_FRONTFACE_CCW);
     rsxSetCullFaceEnable(ctx,1);
     (cpuSkin?world:model).use();
-    rsxLoadVertexProgramParameterBlock(ctx,cpuSkin?0:57,4,r_projection_view().m);
+    rsxLoadVertexProgramParameterBlock(ctx,cpuSkin?0:3,4,r_projection_view().m);
 }
 
 void gpu_effects(){
@@ -228,10 +252,8 @@ int gpu_fighter(const Fighter &f,float ghost,float rim,V3 eye){
         bind(0,frameAddress+skinCursor,24,3,GCM_LOCATION_CELL);
         bind(2,frameAddress+skinCursor+12,24,3,GCM_LOCATION_CELL);
     }else{
-        bind(0,g.vb,28,3);bind(1,g.vb+12,28,1);bind(2,g.vb+16,28,3);
-        float rows[19][12];
-        for(int j=0;j<19;j++)memcpy(rows[j],f.nodes[boneNode[j]].world.m,48);
-        rsxLoadVertexProgramParameterBlock(ctx,0,57,rows[0]);
+        bind(0,g.vb,24,3);
+        bind(2,g.vb+12,24,3);
     }
     bind(3,g.color[g.ready[f.skin]?f.skin:0],12,3);
     const V3 root=f.nodes[N_ROOT].pos;
@@ -242,18 +264,22 @@ int gpu_fighter(const Fighter &f,float ghost,float rim,V3 eye){
                              {.26f,.036f,.69f},{.93f,.33f,.007f},{.007f,.51f,.46f}};
     V3 bc=colors[f.idx];
     float params[]={eye.x,eye.y,eye.z,1,0,ghost,rim,0,bc.x,bc.y,bc.z,lobbyScene?1.f:0.f};
-    rsxLoadVertexProgramParameterBlock(ctx,cpuSkin?4:61,3,params);
+    rsxLoadVertexProgramParameterBlock(ctx,cpuSkin?4:7,3,params);
     rsxSetCullFace(ctx,GCM_CULL_BACK);
-    rsxDrawIndexArray(ctx,GCM_TYPE_TRIANGLES,far?g.lod:g.ib,count,GCM_INDEX_TYPE_16B,GCM_LOCATION_RSX);
-    gpu_draws++;
-    // Skip the shell for dimmed silhouettes and very small distant models.
-    if(ghost<.5f && distance<20){
+    auto draw=[&](bool low){
+        if(!cpuSkin){(low?g.low:g.full).draw(f);return;}
+        rsxDrawIndexArray(ctx,GCM_TYPE_TRIANGLES,low?g.lod:g.ib,
+                          low?g.count:models[f.idx].source->indices,GCM_INDEX_TYPE_16B,GCM_LOCATION_RSX);
+        gpu_draws++;
+    };
+    draw(far);
+    // Skip the shell for dimmed silhouettes.
+    if(ghost<.5f){
         float ink[]={clampf(distance*.002f,.008f,.024f),0,0,1};
-        rsxLoadVertexProgramParameterBlock(ctx,cpuSkin?5:62,1,ink);
+        rsxLoadVertexProgramParameterBlock(ctx,cpuSkin?5:8,1,ink);
         rsxSetDepthWriteEnable(ctx,0);
         rsxSetCullFace(ctx,GCM_CULL_FRONT);
-        rsxDrawIndexArray(ctx,GCM_TYPE_TRIANGLES,g.lod,g.count,GCM_INDEX_TYPE_16B,GCM_LOCATION_RSX);
-        gpu_draws++;
+        draw(true);
         rsxSetDepthWriteEnable(ctx,1);
         count+=g.count;
     }
@@ -263,6 +289,11 @@ int gpu_fighter(const Fighter &f,float ghost,float rim,V3 eye){
 // One batch of horizontal spans keeps text and panels above the 3D scene.
 void gpu_ui(void *buffer,u32 address){
     struct Point {float x,y,r,g,b,a;};
+    // Equal runs in adjacent rows share a quad, including panel fills.
+    struct Run {u32 color;unsigned end,vertex;int y;};
+    static Run runs[640];
+    memset(runs,0,sizeof(runs));
+    gpu_ui_lost=0;
     Point *out=(Point*)buffer;
     unsigned count=0;
     for(int y=0;y<480;y++){
@@ -272,7 +303,14 @@ void gpu_ui(void *buffer,u32 address){
             if(!c){x++;continue;}
             int start=x++;
             while(x<640 && row[x]==c)x++;
-            if((count+4)*sizeof(Point)>UiBytes)break;
+            Run &run=runs[start];
+            if(run.color==c && run.end==unsigned(x) && run.y==y){
+                out[run.vertex+1].y=out[run.vertex+2].y=1-(y+1)/240.f;
+                run.y++;
+                continue;
+            }
+            if((count+4)*sizeof(Point)>UiBytes){gpu_ui_lost++;continue;}
+            run={c,unsigned(x),count,y+1};
             float left=start/320.f-1,right=x/320.f-1,top=1-y/240.f,bottom=1-(y+1)/240.f;
             Point v={left,top,((c>>16)&255)/255.f,((c>>8)&255)/255.f,(c&255)/255.f,(c>>24)/255.f};
             out[count++]=v;v.y=bottom;out[count++]=v;

@@ -9,6 +9,9 @@ static const char *const tabs[] = {"", "TIENDA", "PASE LIBRE", "PASE ORO", "MISI
 static const char *const tasks[] = {
     "JUGAR UNA LUCHA",  "VISITAR EL PASE",         "EQUIPAR TITULO O MARCO", "JUGAR TRES LUCHAS",
     "RECLAMAR PREMIOS", "EQUIPAR TRAJE O FESTEJO", "GANAR UNA LUCHA",        "LUCHAR EN EL PANTEON"};
+int Account::preview() const {
+    return page==1?stock[row]:-1;
+}
 void Account::open(int section) {
     page = section;
     row = collected = 0;
@@ -44,8 +47,13 @@ bool Account::accept() {
         changed = data.buy(stock[row]);
     if (page == 2 || page == 3)
         changed = data.claim((page - 2) * 12 + row);
-    if (page == 4)
-        changed = data.mission(row);
+    if (page == 4) {
+        // battlePassView exposes a +1 action for unfinished demo quests.
+        if(data.progress[row]<goals[row] && !(data.done & (1u<<row))){
+            data.bump(row);
+            changed=true;
+        }else changed=data.mission(row);
+    }
     collected = 0;
     if (page == 5 && !row)
         changed = data.upgrade(false);
@@ -67,7 +75,7 @@ void Account::draw(int ch) const {
     char buf[96];
     if (!page) {
         ui_quad(0, 445, 640, 480, 0xee1d0b1f);
-        snprintf(buf, sizeof(buf), "[] TIENDA   Tr PASE    NV %d    %d FICHAS", data.level, data.coins);
+        snprintf(buf, sizeof(buf), "[] TIENDA  Tr PASE  R1 AJUSTES  NV%d  %d F", data.level, data.coins);
         ui_text(25, 450, UI_SEL, buf);
         if (data.title || data.frame) {
             ui_panel(172, 58, 296, 33, UI_PANEL,
@@ -76,6 +84,31 @@ void Account::draw(int ch) const {
                                        : UI_BOR);
             ui_text(186, 63, UI_TXT, data.title ? rewards[data.title] : FIGHTER_NAMES[ch]);
         }
+    } else if(page==1){
+        int item=preview();
+        const char *name=item==17?"PAQUETE FERIA":item<11?SKIN_NAMES[item]:FEST_NAMES[item-11];
+        ui_panel(337,32,285,408,UI_PANEL,UI_SEL);
+        ui_text(358,49,UI_SEL,"TIENDA");
+        snprintf(buf,sizeof(buf),"%d FICHAS",data.coins);
+        ui_text(358,82,UI_TI,buf);
+        snprintf(buf,sizeof(buf),"%02d / 12",row+1);
+        ui_text(358,132,UI_DIM,buf);
+        ui_text(358,164,UI_TXT,name);
+        if(item==17){
+            ui_text(358,195,UI_DIM,"ALEBRIJE + SARAPE");
+            ui_text(358,220,UI_DIM,"+ TROMPO");
+        }
+        if(data.owned(item))snprintf(buf,sizeof(buf),"TUYO");
+        else snprintf(buf,sizeof(buf),"%d FICHAS",data.price(item));
+        ui_text(358,261,UI_SEL,buf);
+        if(!data.owned(item))
+            ui_text(358,290,data.coins>=data.price(item)?UI_TXT:UI_AT,
+                    data.coins>=data.price(item)?"X COMPRAR":"FALTAN FICHAS");
+        ui_text(358,343,UI_TXT,"ARRIBA / ABAJO");
+        ui_text(358,371,UI_TXT,"<> SECCION");
+        ui_text(358,399,UI_DIM,"O VOLVER");
+        ui_panel(22,398,290,42,UI_PANEL,UI_BOR);
+        ui_text(42,406,UI_TXT,FIGHTER_NAMES[ch]);
     } else {
         ui_panel(36, 24, 568, 420, 0xfa1d0b1f, UI_SEL);
         snprintf(buf, sizeof(buf), "< %s >     %d FICHAS", tabs[page], data.coins);
@@ -91,14 +124,7 @@ void Account::draw(int ch) const {
             if (j == row)
                 ui_panel(54, y - 3, 530, 34, UI_PANEL2, UI_SEL);
             const char *name = nullptr;
-            if (page == 1) {
-                int k = stock[j];
-                name = k == 17 ? "PAQUETE FERIA" : k < 11 ? SKIN_NAMES[k] : FEST_NAMES[k - 11];
-                if (data.owned(k))
-                    snprintf(buf, sizeof(buf), "TUYO");
-                else
-                    snprintf(buf, sizeof(buf), "%d FICHAS", data.price(k));
-            } else if (page <= 3) {
+            if (page <= 3) {
                 int i = (page - 2) * 12 + j;
                 name = rewards[i];
                 bool got = data.claimed[page - 2] & (1u << j);
@@ -121,6 +147,8 @@ void Account::draw(int ch) const {
                          j ? (data.gold ? "ACTIVO" : "500 FICHAS")
                            : (data.tier == 12 ? "MAXIMO" : "120 FICHAS"));
             }
+            if(page==4)
+                ui_bar(66,y+25,280,4,float(data.progress[j])/goals[j],UI_TI,UI_BOR_DIM);
             ui_text(66, y, color, name);
             ui_text(407, y, color, buf);
         }
@@ -134,8 +162,19 @@ void Account::draw(int ch) const {
         }
         if (page == 5 && !row && data.coins < 120 && data.tier < 12)
             snprintf(buf, sizeof(buf), "FALTAN %d FICHAS", 120 - data.coins);
+        if(page==4){
+            int done=0,ready=0,xp=0;
+            for(int i=0;i<8;i++){
+                if(data.done&(1u<<i))done++;
+                else {xp+=prizes[i];ready+=data.progress[i]>=goals[i];}
+            }
+            snprintf(buf,sizeof(buf),"%d/8 HECHAS   %d LISTAS   +%d XP",done,ready,xp);
+        }
         ui_text(58, 373, UI_TI, buf);
-        ui_text(58, 405, UI_TXT, "<> SECCION   X ACEPTAR   O VOLVER");
+        const char *action=page!=4?"ACEPTAR":data.done&(1u<<row)?"HECHO":
+            data.progress[row]>=goals[row]?"RECLAMAR":"+1 PROGRESO";
+        snprintf(buf,sizeof(buf),"<> SECCION   X %s   O VOLVER",action);
+        ui_text(58,405,UI_TXT,buf);
     }
     if (modal) {
         ui_panel(60, 96, 520, 296, 0xff1d0b1f, UI_SEL);

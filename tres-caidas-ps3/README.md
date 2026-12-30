@@ -5,13 +5,23 @@ El port usa C++11, PSL1GHT y el compilador PPU. La entrada está en
 la interfaz de la cuenta están en profile y account. Los objetos y ejecutables antiguos de la raíz y de
 `src` quedan fuera de la compilación. El identificador es `TCPS30001`.
 
-## Versión 01.04
+## Versión 01.05
 
-La [matriz funcional](EQUIVALENCIA.md) compara 56 unidades con la versión anterior.
-Hay 34 completas dentro del alcance documentado, 18 parciales, 2 simplificadas y
-2 ausentes. La cobertura estricta es del 60,7 %. Queda pendiente probar la ejecución
-en PS3. El paso de simulación no indica la tasa de cuadros presentada.
+La [matriz funcional](EQUIVALENCIA.md) distingue comparaciones modulares,
+pruebas de host y lo pendiente de verificar en PS3. El paso lógico es de
+120 Hz. El rendimiento de 01.04 y 01.05 sigue sin medir.
 
+- En el lobby, R1 abre los ajustes de sesión. Cruz cambia música, efectos
+  y público, movimiento reducido o la asignación de salto y tope. Círculo
+  vuelve. Durante una partida, START en un mando libre puede sustituir
+  a un jugador local desconectado.
+- En la tienda se ve el traje o festejo antes de comprar. Feria alterna los
+  dos trajes con el trompo. En las misiones sin terminar, Cruz reproduce
+  la acción de prueba +1 del original. Al completar la meta, otra pulsación
+  cobra los XP una sola vez.
+- El selector de modos conserva la selección manual. Triángulo sortea
+  el mapa. Cruz adelanta el sorteo y Círculo lo cancela. La cámara de
+  juego sigue la dispersión de los luchadores y acerca la victoria.
 - En el lobby, Cuadrado abre la tienda y Triángulo el pase. Izquierda y derecha cambian
   de sección. Arriba y abajo recorren los artículos. Cruz compra, cobra o equipa el
   título o marco seleccionado. Círculo vuelve al lobby. Las compras descuentan fichas
@@ -39,12 +49,12 @@ en PS3. El paso de simulación no indica la tasa de cuadros presentada.
 
 En Windows, build.bat publica en el escritorio real tras verificar PARAM.SFO,
 recursos, cabecera e integridad. Los instaladores FULL van a pkgs. QEMU genera
-en patches la actualización de 01.02 con el mismo EBOOT, PARAM.SFO e icono
+en patches la actualización sobre 01.04 con el mismo EBOOT, PARAM.SFO e icono
 que FULL. Conserva el arranque HG de la instalación en disco y depende de
 los seis archivos de datos de la base. Para instalaciones nuevas usa FULL.
 El nombre identifica el commit y distingue
 cambios locales. Se compara SHA-256 y se conservan las versiones anteriores.
-QEMU escribe `build/tres-caidas-ps3-01.04.pkg` y su variante `-patch.pkg`. Incluye la fuente y el
+QEMU escribe `build/tres-caidas-ps3-01.05.pkg` y su variante `-patch.pkg`. Incluye la fuente y el
 audio en el ejecutable, el icono y PARAM.SFO. La salida está destinada a
 RPCS3 y a consolas que admitan paquetes homebrew. La prueba en el emulador
 no garantiza el funcionamiento en una PS3 física.
@@ -88,7 +98,7 @@ python tests/release.py build/release104.log
 ```
 
 La segunda orden compara el listado anterior a la finalización con los árboles
-de distribución, valida el SFO y los seis recursos de 01.02 y revisa la cabecera
+de distribución, valida el SFO y los seis recursos de 01.04 y revisa la cabecera
 y suma interna de cada PKG final. Añade `--publish` para copiar ambos al escritorio.
 
 ## Lobby y presentación
@@ -129,6 +139,12 @@ en el emulador.
 
 ### Diagnóstico de GLSL 4.30
 
+En 01.05, `python tests/gl430.py --probe` consulta GL_COMPILE_STATUS
+con tres shaders mínimos sin ejecutar el emulador. El controlador Intel
+indicado rechazó mix entero y aceptó operandos flotantes y selecciones
+por componente. Cambiar el programa Cg del juego no controla el GLSL
+del lector de atributos del emulador.
+
 `python tests/gl430.py RUTA_AL_LOG` compila en Windows el programa
 8CAA542CC7EE9955.vp de un registro anterior. El lector de atributos
 de [RPCS3](https://github.com/RPCS3/rpcs3/blob/468c065c/rpcs3/Emu/RSX/GL/GLVertexProgram.cpp)
@@ -141,13 +157,17 @@ el rendimiento ni prueban el juego en ejecución.
 
 ### Motor nativo
 
-- Dos bloques mapeados de 13 MiB alternan por flip. Cada uno reserva
-  5 MiB para el escenario o el fondo DMA, tres áreas de 1 MiB para los
+- Dos bloques mapeados de 16 MiB alternan por flip. Cada uno reserva
+  8 MiB para el escenario o el fondo DMA, tres áreas de 1 MiB para los
   luchadores y 5 MiB para los tramos de interfaz. La ruta híbrida compara
   las matrices por hueso, modelo, jugador y bloque antes de escribir.
   Los índices de 16 bits, las mallas de reposo y los colores por traje
   permanecen en memoria local del RSX. El programa híbrido usa ATTR0,
-  ATTR2 y ATTR3 en F32 y constantes c0 a c6. El de paleta añade ATTR1.
+  ATTR2 y ATTR3 en F32 y constantes c0 a c6. La ruta de skinning RSX usa esos mismos
+  atributos y constantes c0 a c9. El coste adicional es un dibujo por
+  hueso no vacío en cada pasada, con índices absolutos alineados a 128 bytes.
+  La UI agrupa tramos idénticos en filas consecutivas. El aviso LIMITE
+  informa de triángulos de escena o tramos de UI descartados.
 - La PPU calcula visibilidad y luz plana de la arena. En modo acelerado
   envía cielo, arena, cuerdas, losas y cinturón en un lote de triángulos.
   RSX recorta las mallas en coordenadas homogéneas y comparte Z24S8 con

@@ -1,6 +1,7 @@
 #include "account.h"
 #include "ui.h"
 #include <cassert>
+#include <cstdio>
 #include <string>
 
 const char *FIGHTER_NAMES[6]={"J1"}, *SKIN_NAMES[11], *FEST_NAMES[6];
@@ -11,6 +12,30 @@ void ui_quad(float,float,float,float,uint32_t){}
 void ui_bar(float,float,float,float,float,uint32_t,uint32_t){}
 
 int main(){
+    Account tasks{};
+    tasks.data.reset();
+    tasks.open(4);
+    for(int i=0;i<8;i++){
+        tasks.row=i;
+        auto snapshot=[&](){
+            printf("%d %d %u %d %d\n",i,tasks.data.progress[i],tasks.data.done,tasks.data.tier,tasks.data.passXP);
+        };
+        while(tasks.data.progress[i]<goals[i]){
+            int prior=tasks.data.progress[i];
+            assert(tasks.accept() && tasks.data.progress[i]==prior+1);
+            snapshot();
+        }
+        labels.clear();
+        tasks.draw(0);
+        assert(labels.find("RECLAMAR")!=std::string::npos);
+        assert(tasks.accept() && !tasks.accept());
+        snapshot();
+    }
+    assert(tasks.data.done==255);
+    tasks.open(1);
+    assert(tasks.preview()==17);
+    tasks.move(0,1);
+    assert(tasks.preview()==2);
     for(int balance : {499,500,501}){
         Account a{};
         a.data.reset();

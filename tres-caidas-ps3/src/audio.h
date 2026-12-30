@@ -4,9 +4,10 @@
 /* SFX del original (ZE): ids para audio_sfx() */
 enum {
     A_JUMP = 0, A_DASH, A_HIT, A_SLAM, A_LAND, A_ROPE, A_CRACK, A_TILE,
-    A_FALL, A_BELL, A_JOIN, A_TICK, A_CAE, A_BOOM, A_FANFARE
+    A_FALL, A_BELL, A_JOIN, A_TICK, A_CAE, A_BOOM, A_FANFARE, A_CARD, A_CHAIR, A_TOCK, A_ROAR, A_THROW, A_WIND, A_CLOCK
 };
 
+void audio_effects(bool enabled);
 void audio_init(void);
 void audio_shutdown(void);
 /* autotest del secuenciador (0=OK); en host cubre todo el mixer */

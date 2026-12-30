@@ -1,0 +1,100 @@
+#include "render.h"
+#include <vector>
+#include <cmath>
+
+// scenarios.Av and Pv. Keep a private visual seed independent of Si and audio.
+namespace {
+struct Fan { V3 base; float angle,dist,speed,phase,size,tone; };
+struct Ripple {float x,z,t;};
+std::vector<Fan> seats;
+Ripple waves[3];
+int current=-1,nextWave;
+unsigned seed;
+float random01(){
+    seed=1664525u*seed+1013904223u;
+    return (seed>>8)*(1.f/16777216);
+}
+const unsigned palette[][6]={
+    {0xff7417,0x3a0b33,0x8c1150,0xc01a55,0x5b0f45,0xff9a2a},
+    {0xffb08a,0x0b4a4a,0x0f6b5c,0xe0447c,0x12555f,0xffd27a},
+    {0xb3202c,0x1d0716,0x3d0c22,0x5f1326,0x2a0a1e,0xff7a2a},
+    {0xd5f1fc,0x1c3f7a,0x2f62a8,0xd8433f,0x274d8f,0xffffff},
+    {0x4a35a0,0x8f8bc4,0xc9c6ea,0xf1efff,0xa9a5d8,0xffffff},
+    {0xff8a70,0x2a1050,0x7a1f62,0xe0486a,0x46176a,0xffcf6b},
+    {0x3a1a5c,0xff7a2a,0xffd24a,0xc23a7a,0x2a1048,0xf6ead0}
+};
+void populate(int map){
+    static const float layout[][4]={{1.2f,1.72f,46,1},{29,2,46,1},{27,1.9f,48,1},
+        {13,2.6f,44,.42f},{11,2.1f,44,.5f},{13,2.3f,40,.24f},{20,2.4f,46,.5f}};
+    const float *p=layout[map];
+    current=map;seed=map+1;seats.clear();
+    int row=0;
+    for(float d=p[0];d<p[2];d+=p[1],row++){
+        int count=int(6.283f*d/1.8f);
+        for(int k=0;k<count;k++){
+            float a=(k+(row%2)*.5f)*6.2832f/count;
+            float z=sinf(a)*d;
+            if(z>=21 || random01()>=p[3])continue;
+            float x=cosf(a)*d+(random01()-.5f)*.4f;
+            z+=(random01()-.5f)*.4f;
+            float y=map<3?-13.2f+fmaxf(0,d-13)*.36f:map==5?-13.1f:-13.f;
+            seats.push_back({v3(x,y,z),atan2f(-x,-z),sqrtf(x*x+z*z),
+                2.4f+random01()*2.2f,random01()*40,random01(),random01()});
+        }
+    }
+}
+}
+void crowdReset(){for(auto &w:waves)w.t=-99;}
+void crowdRipple(float x,float z,float t){waves[nextWave++%3]={x,z,t};}
+int drawCrowd(int map,float time,float hype){
+    if(current!=map)populate(map);
+    static Part parts[4]={};
+    if(!parts[0].mesh){
+        for(auto &p:parts)p.mesh=mesh_new();
+        mesh_taper(parts[0].mesh,.5f,.34f,1.1f,6,0xffffff,0,0);
+        mesh_uv_sphere(parts[1].mesh,.36f,6,5,0xffffff);
+        for(int i=2;i<4;i++)mesh_taper(parts[i].mesh,.13f,.1f,.85f,4,0xffffff,0,0);
+        mat4_compose(&parts[0].local,v3(0,1.1f,0),{},v3(1,1,1));
+        mat4_compose(&parts[1].local,v3(0,1.42f,0),{},v3(1,1,1));
+    }
+    const unsigned *colors=palette[map];
+    for(const Fan &f:seats){
+        float x,y,iz;
+        if(!r_project_ex(f.base.x,f.base.y+1.4f,f.base.z,&x,&y,&iz))continue;
+        float margin=5000*iz;
+        if(x<-margin||x>640+margin||y<-margin||y>480+margin)continue;
+        float jump=fabsf(sinf(time*f.speed+f.phase))*(.1f+hype*(.5f+f.size));
+        float wave=sinf(f.angle+1.1f*time);
+        if(f.dist>=10 && wave>0)jump+=powf(wave,14)*.9f;
+        for(const auto &w:waves){
+            float t=time-w.t;
+            if(t<=0 || t>=5 || w.t<0)continue;
+            float dx=f.base.x-w.x,dz=f.base.z-w.z;
+            float d=sqrtf(dx*dx+dz*dz)-t*11;
+            jump+=expf(-d*d*.22f-t*1.1f)*2.6f;
+        }
+        // Radius two encloses the arms, torso and lunar ears at maximum scale.
+        if(!r_project_ex(f.base.x,f.base.y+jump+1.4f,f.base.z,&x,&y,&iz))continue;
+        float nearW=1/iz-2;
+        if(nearW>.12f && r_hidden(x,y,2*(790+fmaxf(fabsf(x-320),fabsf(y-240)))/nearW,64/nearW))continue;
+        float arms=clampf(jump*1.3f+(f.tone-.6f)*1.4f,0,1);
+        for(int i=2;i<4;i++){
+            float sign=i==2?-1:1;
+            bool ears=map==4;
+            float h=ears?1:arms;
+            float top=ears?2.48f+.12f*arms:.62f+1.14f*arms;
+            mat4_compose(&parts[i].local,v3(sign*(ears?.255f:.605f),top,0),
+                         v3(0,0,-sign*.25f),v3(ears?.42f:1,h,1));
+        }
+        unsigned tone=colors[f.tone<.36f?1:f.tone<.62f?4:f.tone<.85f?2:3];
+        float fog=clampf((f.dist-16)/30,0,1);
+        parts[0].tint=blend_pixel(0xff000000|tone,colors[0],unsigned(255*fog*fog*(3-2*fog)));
+        parts[1].tint=parts[2].tint=parts[3].tint=blend_pixel(parts[0].tint,colors[3],102);
+        Node root;
+        float scale=.92f+f.size*.24f;
+        mat4_compose(&root.world,v3_add(f.base,v3(0,jump,0)),v3(0,f.angle,0),v3(scale,scale,scale));
+        root.pos=f.base;
+        r_draw_parts(&root,parts,4);
+    }
+    return seats.size();
+}

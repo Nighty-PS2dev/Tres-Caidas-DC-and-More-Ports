@@ -54,6 +54,8 @@ static AuV V[AU_MAXV];
 static float bed_t;              /* fase del publico */
 static float bed_l, bed_b;       /* SVF del publico */
 static float bed_gain = 0.03f;   /* py(n) */
+static bool effects=true;
+void audio_effects(bool enabled){effects=enabled;}
 static int music_on = 1;
 static float bpm = 98.0f;
 
@@ -266,7 +268,7 @@ __attribute__((unused)) static void audio_mix(int n, int16_t *out) {
         }
 
         /* --- musica del repo (ADPCM en loop) --- */
-        s += mus_next();
+        float music=mus_next();
 
         /* --- voces --- */
         for (int vi = 0; vi < AU_MAXV; vi++) {
@@ -293,7 +295,7 @@ __attribute__((unused)) static void audio_mix(int n, int16_t *out) {
             if (v->t >= v->dur + 0.01f) v->on = 0;
         }
 
-        int x = (int)(s * 20000.0f);
+        int x = (int)((music+(effects?s:0)) * 20000.0f);
         if (x > 32767) x = 32767;
         if (x < -32768) x = -32768;
         out[i] = (int16_t)x;
@@ -469,6 +471,18 @@ void audio_crowd(float intensity) {
 void audio_sfx(int sfx, int idx, float intensity) {
     float b = BA[idx >= 0 && idx < 6 ? idx : 2];
     switch (sfx) {
+    case A_CARD: nzv(2,1800,5200,1,.07f,.3f);qt(2,210,120,.05f,.2f,0);break;
+    case A_CHAIR: {
+        audio_sfx(A_HIT,idx,1.1f);
+        const float partials[]={523,811,1290,1733};
+        for(float f:partials)qt(1,f,f*.985f,.42f,.07f,0);
+        break;
+    }
+    case A_TOCK: qt(2,300+420*intensity,170+200*intensity,.09f,.5f,0);nzv(0,1500,700,2,.05f,.4f);break;
+    case A_ROAR: nzv(0,420,950,.6f,1.5f*intensity,.5f*intensity);break;
+    case A_THROW: nzv(0,400,1400,2,.3f,.2f);break;
+    case A_WIND: nzv(0,300,1100,.9f,intensity?2.4f:1,intensity?.75f:.35f);break;
+    case A_CLOCK: qt(1,880,880,.06f,.12f,0);break;
     case A_JUMP:  qt(2, 250 * b, 520 * b, 0.14f, 0.28f, 0); break;
     case A_DASH:
         nzv(0, 500, 2600, 1.4f, 0.2f, 0.5f);

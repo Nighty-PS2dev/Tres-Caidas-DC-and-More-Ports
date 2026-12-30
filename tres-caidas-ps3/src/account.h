@@ -5,6 +5,7 @@ struct Account {
     int page, row, gain;
     bool failed, modal;
     int collected, available;
+    int preview() const;
     void open(int section);
     bool collect();
     void save() { failed = !data.save(); }

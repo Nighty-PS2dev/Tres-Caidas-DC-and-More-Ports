@@ -7,7 +7,12 @@ int lastStar=-2;
 }
 using namespace roster;
 namespace {
-static Projected screen[32768];
+struct ScreenCache {
+    Mat4 clip[19];
+    bool valid[19];
+    Projected screen[32768];
+};
+alignas(128) static ScreenCache caches[6];
 static V3 localDir(const Mat4 &m,V3 d){
     const float *a=m.m;
     return v3_norm(v3(a[0]*d.x+a[4]*d.y+a[8]*d.z,a[1]*d.x+a[5]*d.y+a[9]*d.z,a[2]*d.x+a[6]*d.y+a[10]*d.z));
@@ -29,41 +34,68 @@ int compat_draw(const Fighter &f,float ghost,float rim,V3 eye){
     const uint16_t *index=far?m.lod:m.indices;
     unsigned count=far?m.lowCount:m.source->indices;
     unsigned shade=unsigned(ghost*150);
+    ScreenCache &cache=caches[f.idx];
+    Projected *screen=cache.screen;
+    static BoneRanges ranges[6][2];
+    BoneRanges &range=ranges[f.idx][far];
+    if(!range.first[19] && !range.split(m,index,count))return 0;
     for(int j=0;j<19;j++){
-        const Bone &b=m.source->joint[j];
-        if(!b.count)continue;
+        if(range.first[j]==range.first[j+1])continue;
         const Mat4 &world=f.nodes[boneNode[j]].world;
-        V3 light=localDir(world,v3(5,19,11.5f));
-        V3 view=localDir(world,v3_sub(eye,v3(world.m[3],world.m[7],world.m[11])));
         Mat4 clip;
         mat4_mul(&clip,&r_projection_view(),&world);
         const float *a=clip.m;
-        for(unsigned i=m.first[j];i<m.first[j+1];i++){
-            const Vertex &v=m.vertices[i];
-            Projected &s=screen[i];
-            float x=v.p.x,y=v.p.y,z=v.p.z;
-            float w=a[12]*x+a[13]*y+a[14]*z+a[15];
-            if(w<.12f){s.z=0;continue;}
-            float inv=1/w;
-            s.x=320+320*(a[0]*x+a[1]*y+a[2]*z+a[3])*inv;
-            s.y=240-240*(a[4]*x+a[5]*y+a[6]*z+a[7])*inv;
-            s.z=64*inv;
-            float l=clampf(v3_dot(v.n,light),0,1),facing=v3_dot(v.n,view);
+        if(!cache.valid[j] || memcmp(a,cache.clip[j].m,sizeof(clip))){
+            cache.clip[j]=clip;
+            cache.valid[j]=true;
+            for(unsigned i=m.first[j];i<m.first[j+1];i++){
+                const V3 &v=m.vertices[i].p;
+                Projected &p=screen[i];
+                float w=a[12]*v.x+a[13]*v.y+a[14]*v.z+a[15];
+                if(w<.12f || w>60){p.z=0;continue;}
+                float inv=1/w;
+                p.x=320+320*(a[0]*v.x+a[1]*v.y+a[2]*v.z+a[3])*inv;
+                p.y=240-240*(a[4]*v.x+a[5]*v.y+a[6]*v.z+a[7])*inv;
+                p.z=64*inv;
+            }
+        }
+        // Flat rasterization reads only the leading vertex. Delay all normal
+        // and color work until a front face covers a possible pixel center.
+        V3 light=localDir(world,v3(5,19,11.5f));
+        V3 view=localDir(world,v3_sub(eye,v3(world.m[3],world.m[7],world.m[11])));
+        auto color=[&](unsigned i){
+            V3 n=m.vertices[i].n;
+            float l=clampf(v3_dot(n,light),0,1);
             unsigned k=unsigned(157+98*l);
             Pixel c=m.colors[i];
             c=0xff000000|((((c&0xff00ff)*k)>>8)&0xff00ff)|((((c&0xff00)*k)>>8)&0xff00);
             if(shade)c=blend_pixel(c,0xff2a0a2c,shade);
-            if(facing<.5f && rim>0)c=blend_pixel(c,0xffffedc0,unsigned(rim*74*clampf((.5f-facing)*5.55f,0,1)));
-            s.color=c;
+            if(rim>0){
+                float facing=v3_dot(n,view);
+                if(facing<.5f)c=blend_pixel(c,0xffffedc0,unsigned(rim*74*clampf((.5f-facing)*5.55f,0,1)));
+            }
+            return c;
+        };
+        for(unsigned i=range.first[j];i<range.first[j+1];i+=3){
+            const uint16_t *ix=index+i;
+            const Projected &p=screen[ix[0]],&q=screen[ix[1]],&r=screen[ix[2]];
+            if(!p.z || !q.z || !r.z){
+                float v[3][4];
+                for(int k=0;k<3;k++){
+                    V3 u=m.vertices[ix[k]].p;
+                    mat4_point(&clip,u.x,u.y,u.z,v[k],v[k]+1,v[k]+2,v[k]+3);
+                }
+                r_clip_triangle(v[0],v[1],v[2],color(ix[0]),true);
+                continue;
+            }
+            if((q.x-p.x)*(r.y-p.y)>=(r.x-p.x)*(q.y-p.y))continue;
+            auto empty=[](float a,float b,float c){
+                float edge=ceilf(a-.5f);
+                return edge==ceilf(b-.5f) && edge==ceilf(c-.5f);
+            };
+            if(empty(p.y,q.y,r.y)||empty(p.x,q.x,r.x))continue;
+            r_rast_tri(p.x,p.y,p.z,color(ix[0]),q.x,q.y,q.z,0,r.x,r.y,r.z,0,0);
         }
-    }
-    for(unsigned i=0;i<count;i+=3,index+=3){
-        const Projected &p=screen[index[0]],&q=screen[index[1]],&r=screen[index[2]];
-        if(!p.z || !q.z || !r.z)continue;
-        if((q.x-p.x)*(r.y-p.y)>=(r.x-p.x)*(q.y-p.y))continue;
-        // No pixel center in this interval. Match the rasterizer's half-open spans.
-        if(ceilf(p.y-.5f)==ceilf(q.y-.5f) && ceilf(q.y-.5f)==ceilf(r.y-.5f))continue;
-        r_rast_tri(p.x,p.y,p.z,p.color,q.x,q.y,q.z,q.color,r.x,r.y,r.z,r.color,0);
     }
     return count/3;
 }
@@ -92,7 +124,9 @@ void compat_safe(Pixel *out,bool lobby){
         for(int x=0;x<912;x++){
             int i=ix[x];
             Pixel c=row[i];
-            if(lobby && !c){
+            if(lobby && c && (c>>24)<255){
+                c=blend_pixel(bg[bx[x]],c,c>>24);
+            }else if(lobby && !c){
                 bool edge=(i && row[i-1]) || (i<639 && row[i+1]) ||
                           (sy && row[i-640]) || (sy<479 && row[i+640]);
                 c=edge?0xff1d0b1f:bg[bx[x]];

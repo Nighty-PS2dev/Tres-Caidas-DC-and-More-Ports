@@ -359,12 +359,13 @@ void mesh_disc(Mesh *m, float r, uint32_t rgb) {
 void mesh_dots(Mesh *m, float r, uint32_t rgb) {
     static const float P[3][2] = { { 0, 0 }, { .52f, .30f }, { -.52f, .30f } };
     for (int k = 0; k < 3; k++) {
-        int c = m->nv;
-        mesh_vert(m, P[k][0], 0.005f, P[k][1]);
-        mesh_vert(m, P[k][0] - r, 0.005f, P[k][1] + r);
-        mesh_vert(m, P[k][0] + r, 0.005f, P[k][1] + r);
-        mesh_vert(m, P[k][0], 0.005f, P[k][1]);
-        mesh_quad(m, c, c + 1, c + 2, c + 3, rgb);
+        const int center=m->nv;
+        mesh_vert(m,P[k][0],.005f,P[k][1]);
+        for(int j=0;j<8;j++){
+            float a=j*(float)M_PI/4;
+            mesh_vert(m,P[k][0]+r*sinf(a),.005f,P[k][1]+r*cosf(a));
+        }
+        for(int j=0;j<8;j++)mesh_tri(m,center,center+1+j,center+1+(j+1)%8,rgb);
     }
 }
 

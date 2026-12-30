@@ -49,6 +49,14 @@ void loadProps() {
     for (auto &prop : props)
         prop.load(p);
 }
+void drawChair(const Node &torso){
+    Node chair;
+    Mat4 local;
+    mat4_compose(&local,v3(0,1.35f,.25f),v3(-1.2f,0,0),v3(1,1,1));
+    mat4_mul(&chair.world,&torso.world,&local);
+    chair.pos=torso.pos;
+    r_draw_parts(&chair,props[2].parts,props[2].count);
+}
 void drawBelt(float x, float y, float z, float u) {
     props[5].draw(v3(x, y + .3f + sinf(u * 4) * .1f, z),
                   v3(-.62f, sinf(u * 2.2f) * .45f, sinf(u * 3.1f) * .08f), 1.3f);
