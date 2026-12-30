@@ -17,6 +17,9 @@ typedef struct {
     uint32_t tint;
 } Part;
 
+void r_rast_tri(float x0, float y0, float z0, uint32_t a0,
+                float x1, float y1, float z1, uint32_t a1,
+                float x2, float y2, float z2, uint32_t a2, int mode);
 void r_init(void);
 int r_project(float wx, float wy, float wz, float *sx, float *sy);
 void r_set_sky_mode(int m);
@@ -33,9 +36,19 @@ void r_draw_belt(float x, float y, float z, float yaw, float sc);
 void r_draw_sky(void);
 
 /* software framebuffer (PS3) */
+void r_set_framebuffer(uint32_t *pixels);
 void r_fb_clear(void);
-void r_fb_present(void);
-unsigned char *r_fb(void);
+uint32_t *r_fb(void);
+
+// Packed XRGB, shared by the rasterizer, glyphs and HUD.
+inline uint32_t blend_pixel(uint32_t dst, uint32_t src, unsigned a) {
+    if (a == 255) return src | 0xff000000u;
+    const unsigned rb = 0x00ff00ffu, g = 0xff00u;
+    a += a >> 7;
+    return 0xff000000u |
+        ((((dst & rb) * (256-a) + (src & rb) * a) >> 8) & rb) |
+        ((((dst & g) * (256-a) + (src & g) * a) >> 8) & g);
+}
 int r_fb_w(void);
 int r_fb_h(void);
 

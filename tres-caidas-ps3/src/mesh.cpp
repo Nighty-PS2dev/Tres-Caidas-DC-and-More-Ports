@@ -374,9 +374,12 @@ void mesh_bound(Mesh *m) {
     float maxx = -1e9f, maxy = -1e9f, maxz = -1e9f;
     for (int i = 0; i < m->nv; i++) {
         MVert *v = &m->v[i];
-        if (v->x < minx) minx = v->x; if (v->x > maxx) maxx = v->x;
-        if (v->y < miny) miny = v->y; if (v->y > maxy) maxy = v->y;
-        if (v->z < minz) minz = v->z; if (v->z > maxz) maxz = v->z;
+        if (v->x < minx) minx = v->x;
+        if (v->x > maxx) maxx = v->x;
+        if (v->y < miny) miny = v->y;
+        if (v->y > maxy) maxy = v->y;
+        if (v->z < minz) minz = v->z;
+        if (v->z > maxz) maxz = v->z;
     }
     m->bcx = (minx + maxx) * 0.5f;
     m->bcy = (miny + maxy) * 0.5f;

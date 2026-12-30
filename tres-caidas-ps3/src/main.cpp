@@ -1,5 +1,5 @@
 /*
- * Tres Caídas — Dreamcast
+ * Tres Caídas — PS3
  * FASE 5: DOS MODOS DE JUEGO con 3 luchadores en el ring.
  *
  *   VS AI — 1 humano + 2 CPU (persiguen al mas cercano: saltan, pegan
@@ -20,6 +20,12 @@
 #include <io/pad.h>
 #include <rsx/rsx.h>
 #include <sysutil/video.h>
+#include <sysutil/sysutil.h>
+
+static bool finished;
+static void system_event(u64 status, u64, void *) {
+    if (status == SYSUTIL_EXIT_GAME) finished = true;
+}
 #include "render.h"
 #include "fighter.h"
 #include "arena.h"
@@ -29,17 +35,21 @@
 #include "audio.h"
 #include "fx.h"
 #include "ui.h"
+#include "gpu.h"
+#include "compat.h"
 
 /* PS3 input mapping to KOS-style constants */
 #define CONT_DPAD_LEFT  0x01
 #define CONT_DPAD_DOWN  0x02
 #define CONT_DPAD_RIGHT 0x04
 #define CONT_DPAD_UP    0x08
+#define CONT_L1 0x200
+#define CONT_R1 0x400
 #define CONT_START      0x10
-#define CONT_X          0x20
-#define CONT_A          0x40
-#define CONT_B          0x80
-#define CONT_Y          0x100
+#define CONT_SQUARE          0x20
+#define CONT_CROSS          0x40
+#define CONT_CIRCLE          0x80
+#define CONT_TRIANGLE          0x100
 
 typedef struct { int joyx, joyy; } cont_state_t;
 
@@ -58,7 +68,7 @@ typedef struct {
     int claimed;        /* mando que reclama el slot (-1 = libre) */
     int ch, skin, fest;
 } Slot;
-static Slot slots[3] = { { -1, 0, 0, 0 }, { -1, 1, 0, 0 }, { -1, 4, 0, 0 } };
+static Slot slots[3] = { { -1, 0, 0, 0 }, { -1, 1, 0, 0 }, { -1, 2, 0, 0 } };
 
 typedef struct {
     int connected;
@@ -137,6 +147,55 @@ static int winner = -1;   /* indice de plys que gana; -2 empate total */
 
 /* impacto de embestida: salpicadura del color del agresor + gelatina
    (la victima se aplasta, el agresor rebota estirado) */
+static const char *powerName(Power p) {
+    return p==Power::Chile ? "CHILE" : p==Power::Tamal ? "TAMAL" : "SILLA";
+}
+
+struct Pickup {
+    Power kind;
+    float x, y, z, vy, age, wait;
+    void reset() { kind = Power::None; wait = 4.f; }
+    void tick(Tiles &ring, float dt) {
+        if (kind == Power::None) {
+            if ((wait -= dt) > 0) return;
+            int first = rand()%ring.count;
+            for (int k=0; k<ring.count; ++k) {
+                const Tile &tile = ring.tiles[(first+k)%ring.count];
+                if (tile.state != T_XI || fabsf(tile.x)>5 || fabsf(tile.z)>5) continue;
+                x=tile.x; z=tile.z; y=8; vy=age=0;
+                kind = static_cast<Power>(1+rand()%3);
+                break;
+            }
+            return;
+        }
+        age += dt;
+        vy = fmaxf(-7.f,vy-14*dt);
+        y += vy*dt;
+        if (y<.75f && tiles_floor(&ring,x,z,.1f)) { y=.75f; vy=0; }
+        if (age>13 || y < -12) { reset(); return; }
+        for (int k=0;k<nply;++k) {
+            Sim &s=plys[k].sim;
+            if (!s.active || s.out || fabsf(s.y+.6f-y)>=1.4f) continue;
+            float dx=s.x-x, dz=s.z-z, r=.6f+.55f*s.scale;
+            if (dx*dx+dz*dz >= r*r) continue;
+            s.equip(kind);
+            audio_sfx(A_JOIN,k,0);
+            reset();
+            break;
+        }
+    }
+    void draw() const {
+        float u,v;
+        if (kind==Power::None || (age>10.5f && sinf(age*22)>.2f) ||
+            !r_project(x,y,z,&u,&v)) return;
+        unsigned color=kind==Power::Chile ? 0xffff634d : kind==Power::Tamal ? UI_SEL : 0xff50ead9;
+        ui_panel(u-36,v-20,72,26,UI_PANEL,color);
+        ui_text(u-30,v-19,color,powerName(kind));
+        ui_quad(u-3,v+6,u+3,v+11,color);
+    }
+};
+static Pickup pickup;
+
 static void hit_hook(int atk_i, int vic_i, float power) {
     /* F9: sin sonido de choque (A_HIT retirado a peticion del usuario).
        Se anota el ultimo agresor (ventana de 5 s, como el original) y,
@@ -203,8 +262,16 @@ static void ai_input(Ply *P, float dt, float *ix, float *iz, int *jump, int *das
         float d = dx * dx + dz * dz;
         if (d < bd) { bd = d; tgt = i; }
     }
+    if (gm_mode == GM_CINTURON && belt_holder >= 0 && &plys[belt_holder] != P)
+        tgt = belt_holder;
     if (tgt < 0) return;
     float dx = plys[tgt].sim.x - S->x, dz = plys[tgt].sim.z - S->z;
+    if (gm_mode == GM_CINTURON && belt_on) {
+        dx=belt_x-S->x; dz=belt_z-S->z;
+    } else if (pickup.kind != Power::None && S->power == Power::None &&
+               gm_mode != GM_CINTURON && bd > 9.f) {
+        dx=pickup.x-S->x; dz=pickup.z-S->z;
+    }
     float dist = sqrtf(dx * dx + dz * dz);
     if (dist < 1e-3f) dist = 1e-3f;
     float nx = dx / dist, nz = dz / dist;
@@ -345,9 +412,11 @@ static void reset_round(Tiles *tiles) {
         P->lastHit = -1; P->lastHitT = 0; P->prev_caidas = 0;
     }
     tiles_reset(tiles);
+    pickup.reset();
 }
 
 static void start_game(int vs_ai) {
+    pickup.reset();
     nply = 0;
     winner = -1;
     banner_t = 0;
@@ -375,11 +444,11 @@ static void start_game(int vs_ai) {
                     int ok = 0;
                     for (int tries = 0; tries < 12 && !ok; tries++) {
                         P->ch = rand() % 6;
-                        ok = !ch_dup(P->ch, nply - 1) && P->ch != slots[starter_slot].ch;
+                        ok = !ch_dup(P->ch, nply - 1) && !ch_taken_by_other(P->ch,s);
                     }
                     if (!ok) {
                         for (P->ch = 0; P->ch < 6; P->ch++)
-                            if (!ch_dup(P->ch, nply - 1) && P->ch != slots[starter_slot].ch)
+                            if (!ch_dup(P->ch, nply - 1) && !ch_taken_by_other(P->ch,s))
                                 break;
                     }
                     slots[s].ch = P->ch;
@@ -437,12 +506,12 @@ int main(int argc, char **argv) {
     videoState vstate;
     videoGetState(0, 0, &vstate);
     videoResolution vres;
-    videoGetResolution(VIDEO_RESOLUTION_480, &vres);
+    videoGetResolution(VIDEO_RESOLUTION_720, &vres);
     videoConfiguration vcfg;
     memset(&vcfg, 0, sizeof(vcfg));
-    vcfg.resolution = VIDEO_RESOLUTION_480;
+    vcfg.resolution = VIDEO_RESOLUTION_720;
     vcfg.format = VIDEO_BUFFER_FORMAT_XRGB;
-    vcfg.aspect = VIDEO_ASPECT_4_3;
+    vcfg.aspect = VIDEO_ASPECT_16_9;
     vcfg.pitch = vres.width * 4;
     videoConfigure(0, &vcfg, NULL, 0);
 
@@ -451,13 +520,13 @@ int main(int argc, char **argv) {
     void *ioBuffer = NULL;
     ioBuffer = memalign(0x100000, ioSize);
     gcmContextData *context = NULL;
-    rsxInit(&context, 0x10000, ioSize, ioBuffer);
+    rsxInit(&context, 0x40000, ioSize, ioBuffer);
     gGcmContext = context;
     gcmSetFlipMode(GCM_FLIP_VSYNC);
     gcmResetFlipStatus();
 
-    int width = vres.width;   /* 720 */
-    int height = vres.height; /* 480 */
+    int width = vres.width;   /* 1280 */
+    int height = vres.height; /* 720 */
     void *colorBuffer[2];
     u32 colorOffset[2];
     colorBuffer[0] = rsxMemalign(64, width * height * 4);
@@ -467,7 +536,22 @@ int main(int argc, char **argv) {
     gcmSetDisplayBuffer(0, colorOffset[0], width * 4, width, height);
     gcmSetDisplayBuffer(1, colorOffset[1], width * 4, width, height);
 
-    int finished = 0;
+    u32 sourceOffset=0;
+    const u32 layerSize=2*1024*1024;
+    u8 *staging=(u8*)memalign(0x100000,layerSize*2);
+    if(!staging || gcmMapMainMemory(staging,layerSize*2,&sourceOffset)!=0)return 1;
+#ifdef RSX_COMPAT
+    memset(colorBuffer[0],0,width*height*4);
+    memset(colorBuffer[1],0,width*height*4);
+    if(!compat_init())return 1;
+    r_set_framebuffer(nullptr);
+#else
+    if(!gpu_init(context))
+        return 1;
+    r_set_framebuffer((u32*)staging);
+#endif
+
+    sysUtilRegisterCallback(0,system_event,nullptr);
     struct timeval tv;
     gettimeofday(&tv, NULL);
     unsigned long last_ms = (unsigned long)(tv.tv_sec * 1000 + tv.tv_usec / 1000);
@@ -505,11 +589,14 @@ int main(int argc, char **argv) {
 
     const float FIXED_DT = 1.0f / 60.0f;
     int caras = 0;
-    int cpu_ms = 0;
+    bool diagnostics = false;
     float myaw = 0;
+    int featured = 0;
+    int display[3] = {0, 1, 2};
     int curBuf = 0;
 
     while (!finished) {
+        sysUtilCheckCallback();
         audio_frame();
         gettimeofday(&tv, NULL);
         unsigned long now = (unsigned long)(tv.tv_sec * 1000 + tv.tv_usec / 1000);
@@ -523,33 +610,35 @@ int main(int argc, char **argv) {
         int in_jump[3] = { 0, 0, 0 }, in_dash[3] = { 0, 0, 0 };
         float in_ix[3] = { 0, 0, 0 }, in_iz[3] = { 0, 0, 0 };
         cont_state_t *st = NULL;
+        padInfo pinfo{};
+        ioPadGetInfo(&pinfo);
         for (int c = 0; c < 3; c++) {
-            padInfo pinfo;
-            ioPadGetInfo(&pinfo);
             uint32_t btn = 0;
             int connected = 0;
             if (pinfo.status[c]) {
-                ioPadGetData(c, &pdata[c]);
+                padData sample{};
+                if (ioPadGetData(c, &sample) == 0 && sample.len > 0) pdata[c] = sample;
+                if (pdata[c].BTN_SELECT) btn |= 0x800;
                 myst[c].joyx = (int)pdata[c].ANA_L_H - 128;
                 myst[c].joyy = (int)pdata[c].ANA_L_V - 128;
                 st = &myst[c];
                 /* build btn mask from padData bitfields */
-                if (pdata[c].BTN_LEFT) btn |= 0x01;
-                if (pdata[c].BTN_DOWN) btn |= 0x02;
-                if (pdata[c].BTN_RIGHT) btn |= 0x04;
-                if (pdata[c].BTN_UP) btn |= 0x08;
-                if (pdata[c].BTN_START) btn |= 0x10;
-                if (pdata[c].BTN_SQUARE) btn |= 0x20;   /* X-ish */
-                if (pdata[c].BTN_CROSS) btn |= 0x40;    /* A */
-                if (pdata[c].BTN_CIRCLE) btn |= 0x80;   /* B */
-                if (pdata[c].BTN_TRIANGLE) btn |= 0x100; /* Y */
+                if (pdata[c].BTN_LEFT) btn |= CONT_DPAD_LEFT;
+                if (pdata[c].BTN_DOWN) btn |= CONT_DPAD_DOWN;
+                if (pdata[c].BTN_RIGHT) btn |= CONT_DPAD_RIGHT;
+                if (pdata[c].BTN_UP) btn |= CONT_DPAD_UP;
+                if (pdata[c].BTN_START) btn |= CONT_START;
+                if (pdata[c].BTN_SQUARE) btn |= CONT_SQUARE;
+                if (pdata[c].BTN_CROSS) btn |= CONT_CROSS;
+                if (pdata[c].BTN_CIRCLE) btn |= CONT_CIRCLE;
+                if (pdata[c].BTN_TRIANGLE) btn |= CONT_TRIANGLE;
+                if (pdata[c].BTN_L1) btn |= CONT_L1;
+                if (pdata[c].BTN_R1) btn |= CONT_R1;
                 connected = 1;
             }
             ctrls[c].connected = connected;
-            /* map to KOS-style CONT_* via a local remap: we'll store raw btn
-               and translate checks below is too invasive; instead define
-               CONT_* aliases at top of loop via preprocessor? Use direct. */
             uint32_t press = btn & ~prev_btn[c];
+            if (press & 0x800) diagnostics = !diagnostics;
 
             if (mode == M_LOBBY) {
                 if (!ctrls[c].connected) {
@@ -562,9 +651,13 @@ int main(int argc, char **argv) {
                     { ctrls[c].cur = (ctrls[c].cur + 2) % 3; audio_sfx(A_TICK, 0, 0); }
                 if (press & (CONT_DPAD_RIGHT | CONT_DPAD_DOWN))
                     { ctrls[c].cur = (ctrls[c].cur + 1) % 3; audio_sfx(A_TICK, 0, 0); }
-                if (press & CONT_A) {
+                if (press & (CONT_DPAD_LEFT | CONT_DPAD_RIGHT | CONT_DPAD_UP |
+                             CONT_DPAD_DOWN | CONT_CROSS)) featured = ctrls[c].cur;
+                if (press & CONT_CROSS) {
                     int s = ctrls[c].cur;
-                    if (slots[s].claimed == c || slots[s].claimed == -1) {
+                    if (slots[s].claimed == c || (slots[s].claimed == -1 && slot_of(c)<0)) {
+                        if (ch_taken_by_other(slots[s].ch,s))
+                            slots[s].ch=ch_step(slots[s].ch,1,s);
                         slots[s].claimed = c;
                         editor_ctrl = c;
                         editor_slot = s;
@@ -572,7 +665,7 @@ int main(int argc, char **argv) {
                         audio_sfx(A_JOIN, s, 0);
                     }
                 }
-                if (press & CONT_B) {
+                if (press & CONT_CIRCLE) {
                     int s = ctrls[c].cur;
                     if (slots[s].claimed == c) slots[s].claimed = -1;
                 }
@@ -587,6 +680,7 @@ int main(int argc, char **argv) {
                     if (s >= 0) {
                         starter_ctrl = c;
                         starter_slot = s;
+                        ms_row = gm_mode;
                         mode = M_MODESEL;
                     }
                 }
@@ -606,16 +700,17 @@ int main(int argc, char **argv) {
                     slots[s].ch = ch_step(slots[s].ch, -1, s);
                 if (press & (CONT_DPAD_RIGHT | CONT_DPAD_DOWN))
                     slots[s].ch = ch_step(slots[s].ch, 1, s);
-                if (press & CONT_X)  slots[s].fest = (slots[s].fest + 1) % 6;
-                if (press & CONT_Y)  slots[s].fest = (slots[s].fest + 5) % 6;
-                if (press & CONT_B) slots[s].skin = (slots[s].skin + 1) % 9;
-                if (press & CONT_A) {
+                if (press & CONT_SQUARE)  slots[s].fest = (slots[s].fest + 1) % 6;
+                if (press & CONT_TRIANGLE)  slots[s].fest = (slots[s].fest + 5) % 6;
+                if (press & CONT_CIRCLE) slots[s].skin = (slots[s].skin + 1) % 9;
+                if (press & CONT_CROSS) {
                     fighter_build_ext(&fs[slots[s].ch], slots[s].ch, slots[s].skin);
                     editor_ctrl = -1;
                     editor_slot = -1;
                     mode = M_LOBBY;
                 }
             } else if (mode == M_MODESEL) {
+                if (c == starter_ctrl && !ctrls[c].connected) mode = M_LOBBY;
                 if (c != starter_ctrl || !ctrls[c].connected) {
                     prev_btn[c] = btn;
                     continue;
@@ -631,21 +726,24 @@ int main(int argc, char **argv) {
                         mode_vs_ai = !mode_vs_ai;   /* fila RIVAL */
                     }
                 }
-                if (press & CONT_A) {
+                if (press & CONT_CROSS) {
                     if (ms_row < 5) gm_mode = ms_row;
-                    start_game(mode_vs_ai);
+                    int count=0;
+                    for (const Slot &slot : slots) if (slot.claimed>=0) ++count;
+                    if (mode_vs_ai || count>=2) start_game(mode_vs_ai);
+                    else ms_row=5;
                 }
-                if (press & CONT_B) mode = M_LOBBY;
+                if (press & CONT_CIRCLE) mode = M_LOBBY;
             } else if (mode == M_GAME && ctrls[c].connected) {
                 if (paused_inf) {
-                    /* pausa de TIEMPO INFINITO: A termina la lucha */
-                    if (press & CONT_A) {
+                    /* pausa de TIEMPO INFINITO: X termina la lucha */
+                    if (press & CONT_CROSS) {
                         int w = leader_by_pts();
                         paused_inf = 0;
                         winner = (w >= 0) ? w : -2;
                         banner_t = 0;
                         if (w >= 0) audio_sfx(A_FANFARE, plys[w].ch, 0);
-                    } else if (press & (CONT_B | CONT_START)) {
+                    } else if (press & (CONT_CIRCLE | CONT_START)) {
                         paused_inf = 0;
                     }
                     prev_btn[c] = btn;
@@ -668,11 +766,11 @@ int main(int argc, char **argv) {
                 }
                 for (int p = 0; p < nply; p++) {
                     if (plys[p].ctrl != c || plys[p].elim) continue;
-                    if ((btn & CONT_A) && !(prev_btn[c] & CONT_A)) {
+                    if ((btn & CONT_CROSS) && !(prev_btn[c] & CONT_CROSS)) {
                         in_jump[p] = 1;
                         audio_sfx(A_JUMP, plys[p].ch, 0);
                     }
-                    if ((btn & CONT_B) && !(prev_btn[c] & CONT_B)) {
+                    if ((btn & CONT_CIRCLE) && !(prev_btn[c] & CONT_CIRCLE)) {
                         in_dash[p] = 1;
                         audio_sfx(A_DASH, plys[p].ch, 0);
                     }
@@ -682,8 +780,8 @@ int main(int argc, char **argv) {
                     if (btn & CONT_DPAD_DOWN)  in_iz[p] += 1;
                     if (st->joyx > 40 || st->joyx < -40) in_ix[p] += st->joyx / 126.0f;
                     if (st->joyy > 40 || st->joyy < -40) in_iz[p] += st->joyy / 126.0f;
-                    if (btn & CONT_DPAD_UP)    cam_radius -= frame_dt * 6.0f;
-                    if (btn & CONT_DPAD_DOWN)  cam_radius += frame_dt * 6.0f;
+                    if (btn & CONT_L1) cam_radius -= frame_dt * 6.0f;
+                    if (btn & CONT_R1) cam_radius += frame_dt * 6.0f;
                     cam_radius = clampf(cam_radius, 8.0f, 18.0f);
                 }
             }
@@ -697,7 +795,7 @@ int main(int argc, char **argv) {
             if (!plys[p].elim) alive += 1;
 
         if (mode == M_GAME) {
-            int frozen = (paused_inf || round_over_t > 0.0f);
+            int frozen = (winner != -1 || paused_inf || round_over_t > 0.0f);
             for (int p = 0; p < nply; p++) {
                 Ply *P = &plys[p];
                 if (!P->ko) continue;
@@ -724,6 +822,11 @@ int main(int argc, char **argv) {
                 Ply *P = &plys[p];
                 if (P->elim || P->ko || frozen) continue;
                 float ix = in_ix[p], iz = in_iz[p];
+                if (P->ctrl >= 0) {
+                    float c=cosf(cam_yaw), s=sinf(cam_yaw);
+                    ix=c*in_ix[p]+s*in_iz[p];
+                    iz=c*in_iz[p]-s*in_ix[p];
+                }
                 if (gm_mode == GM_CINTURON && belt_holder == p) {
                     ix *= 0.93f; iz *= 0.93f;   /* el cinturon pesa (original) */
                 }
@@ -732,10 +835,16 @@ int main(int argc, char **argv) {
             if (frozen) acc = 0.0f;
             while (!frozen && acc >= FIXED_DT) {
                 acc -= FIXED_DT;
+                pickup.tick(tiles,FIXED_DT);
+                tiles_update(&tiles,FIXED_DT,gm_mode!=GM_RONDAS);
                 for (int p = 0; p < nply; p++) {
                     Ply *P = &plys[p];
                     if (P->elim || P->ko) continue;
                     sim_update(&P->sim, FIXED_DT, &tiles);
+                    if (P->sim.slamLanded) {
+                        audio_sfx(A_SLAM, P->ch, 1.0f);
+                        fighter_poke(P->f, -9.0f);
+                    }
                 }
                 {
                     Sim all[3];
@@ -744,7 +853,7 @@ int main(int argc, char **argv) {
                     for (int p = 0; p < nply; p++) plys[p].sim = all[p];
                 }
             }
-            tiles_update(&tiles, frame_dt);
+
             arena_update(&arena, frame_dt);
             for (int p = 0; p < nply; p++) {
                 Ply *P = &plys[p];
@@ -764,7 +873,11 @@ int main(int argc, char **argv) {
                     P->stretch = 1;
                 }
                 if (P->sim.dashT <= 0) P->stretch = 0;
-                fighter_animate(P->f, &P->sim, frame_dt);
+                if (winner == p && banner_t > .8f) {
+                    fighter_party(P->f,frame_dt,slots[P->slot].fest,cam_yaw);
+                    P->f->nodes[N_ROOT].pos = v3(P->sim.x,0,P->sim.z);
+                    rig_update(P->f->nodes,F_NODE_COUNT);
+                } else if (!paused_inf) fighter_animate(P->f, &P->sim, frame_dt);
             }
             /* --- estado de partida segun el modo (F9) --- */
             if (winner == -1 && !paused_inf) {
@@ -799,7 +912,8 @@ int main(int argc, char **argv) {
                     int ec = 0, last = -1;
                     for (int p = 0; p < nply; p++)
                         if (plys[p].elim) ec++; else last = p;
-                    if (ec == nply - 1 && last >= 0) {
+                    if (ec == nply) reset_round(&tiles);
+                    else if (ec == nply - 1 && last >= 0 && !plys[last].ko) {
                         round_winner = last;
                         plys[last].wins++;
                         if (plys[last].wins >= gm_goal()) match_end(last);
@@ -816,14 +930,22 @@ int main(int argc, char **argv) {
             }
         } else {
             tiles_reset(&tiles);
-            arena_update(&arena, frame_dt);
 
             if (mode == M_LOBBY || mode == M_MODESEL) {
-                for (int s = 0; s < 3; s++) {
-                    if (slots[s].claimed < 0) continue;
-                    Fighter *lf = &fs[slots[s].ch];
-                    fighter_menu(lf, frame_dt, 0, myaw);
-                    lf->nodes[N_ROOT].pos.x = (s - 1) * 3.4f;
+                // Reserve claimed characters first. Each podium needs a distinct rig.
+                bool used[6] = {};
+                for (int s = 0; s < 3; ++s)
+                    if (slots[s].claimed >= 0) used[slots[s].ch] = true;
+                for (int s = 0; s < 3; ++s) {
+                    int ch = slots[s].ch;
+                    if (slots[s].claimed < 0)
+                        while (used[ch]) ch = (ch + 1) % 6;
+                    used[ch] = true;
+                    display[s] = ch;
+                    Fighter *lf = &fs[ch];
+                    fighter_menu(lf, frame_dt, s == featured, -.2f - (s==featured?.1f:.26f)*(s-1));
+                    const float px[]={-1.309477f,.000809f,1.717523f};
+                    lf->nodes[N_ROOT].pos=v3(px[s],s==0?.03f:0,s==0?.35f:-1);
                     rig_update(lf->nodes, F_NODE_COUNT);
                 }
             } else if (mode == M_CHARSEL) {
@@ -860,17 +982,17 @@ int main(int argc, char **argv) {
             cam_look = v3(cam_look.x + (target.x - cam_look.x) * ck,
                           cam_look.y,
                           cam_look.z + (target.z - cam_look.z) * ck);
-            cam_yaw += frame_dt * 0.18f;
+            if (!paused_inf) cam_yaw += frame_dt * 0.18f;
             cam.center = cam_look;
             cam.fovy = 45.0f * (float)M_PI / 180.0f;
             float rad = nply >= 3 ? cam_radius + 2.5f : cam_radius;
             cam.eye = v3(cam_look.x + sinf(cam_yaw) * rad,
                          cam_look.y + rad * 0.55f,
                          cam_look.z + cosf(cam_yaw) * rad);
-        } else if (mode == M_LOBBY) {
-            cam.center = v3(0, 1.15f, 0);
-            cam.fovy = 40.0f * (float)M_PI / 180.0f;
-            cam.eye = v3(sinf(myaw) * 8.2f, 2.3f, cosf(myaw) * 8.2f);
+        } else if (mode == M_LOBBY || mode == M_MODESEL) {
+            cam.center = v3(0, 1.196f, 0);
+            cam.fovy = 34.0f * (float)M_PI / 180.0f;
+            cam.eye = v3(0, 1.25663f, 9.10809f);
         } else {
             cam.center = v3(cosf(myaw) * 0.95f, 1.05f, -sinf(myaw) * 0.95f);
             cam.fovy = 34.0f * (float)M_PI / 180.0f;
@@ -883,25 +1005,18 @@ int main(int argc, char **argv) {
 
         fx_update(frame_dt);
 
-        r_fb_clear();
-        r_budget_begin(30000);
-        r_draw_sky();
-        r_draw_parts(arena.nodes, arena.parts, arena.nparts);
-        tiles_draw(&tiles);
-        caras = 0;
+
+        r_budget_begin(90000);
+        const bool lobby=mode==M_LOBBY || mode==M_MODESEL;
+#ifdef RSX_COMPAT
+        if(lobby)compat_begin(mode==M_LOBBY?display[featured]:-1);
+#else
+        r_set_framebuffer((u32*)staging);
+#endif
+        if(!lobby) r_draw_sky();
         if (mode == M_GAME) {
-            for (int p = 0; p < nply; p++)
-                if (!plys[p].elim)
-                    caras += r_draw_parts(plys[p].f->nodes, plys[p].f->parts,
-                                          plys[p].f->nparts);
-        } else if (mode == M_LOBBY || mode == M_MODESEL) {
-            for (int s = 0; s < 3; s++) {
-                if (slots[s].claimed < 0) continue;
-                Fighter *lf = &fs[slots[s].ch];
-                caras += r_draw_parts(lf->nodes, lf->parts, lf->nparts);
-            }
-        } else {
-            caras = (pv_ch >= 0) ? r_draw_parts(pv.nodes, pv.parts, pv.nparts) : 0;
+            r_draw_parts(arena.nodes, arena.parts, arena.nparts);
+            tiles_draw(&tiles);
         }
         if (mode == M_GAME && gm_mode == GM_CINTURON && winner == -1) {
             if (belt_holder >= 0) {
@@ -915,7 +1030,7 @@ int main(int argc, char **argv) {
             }
         }
 
-        r_draw_beams((float)(now % 10000000) * 0.001f);
+        if(!lobby) r_draw_beams((float)(now % 10000000) * 0.001f);
         if (mode == M_GAME) {
             for (int p = 0; p < nply; p++) {
                 Ply *P = &plys[p];
@@ -924,40 +1039,38 @@ int main(int argc, char **argv) {
                     r_draw_shadow(P->f->nodes, 0, 0.40f, 0x46);
             }
         }
+        if(!lobby) fx_draw(cam.eye.x,cam.eye.y,cam.eye.z);
+#ifdef RSX_COMPAT
+        auto drawModel=compat_draw;
+#else
+        auto drawModel=gpu_fighter;
+        __asm__ volatile("sync" ::: "memory");
+        gpu_begin(colorOffset[curBuf],lobby,sourceOffset);
+#endif
+        caras=0;
+        if(mode==M_GAME){
+            for(int p=0;p<nply;p++) if(!plys[p].elim)
+                caras+=drawModel(*plys[p].f,0,0,cam.eye);
+        } else if(lobby){
+            for(int s=0;s<3;s++)
+                caras+=drawModel(fs[display[s]],s==featured?0:.74f,s==featured?.7f:.08f,cam.eye);
+        } else if(pv_ch>=0) caras=drawModel(pv,0,.6f,cam.eye);
+        bool overlay=mode!=M_LOBBY || diagnostics || featured!=0;
+        for(int s=0;s<3;s++) if(slots[s].claimed>=0) overlay=true;
+#ifndef RSX_COMPAT
+        r_set_framebuffer((u32*)(staging+layerSize));
+        if(overlay) memset(r_fb(),0,640*480*4);
+#endif
         font_begin();
-        if (mode == M_LOBBY) {
-            ui_panel(16, 8, 608, 40, UI_PANEL, UI_BOR);
-            ui_text(30, 15, UI_SEL, "TRES CAIDAS");
-            ui_text(172, 15, UI_DIM, "BUILD 37");
-            ui_text(334, 15, UI_TXT, "LOBBY: ELIGE TU JUGADOR");
-            ui_panel(16, 56, 608, 60, UI_PANEL, UI_BOR_DIM);
-            ui_text(52, 62, UI_TXT, "D-pad: cursor    A: unirse/editar    B: soltar");
-            ui_text(118, 86, UI_DIM, "START (mando con slot): elegir modo");
-            for (int s = 0; s < 3; s++) {
-                float x = 16.0f + s * 208.0f, y = 338.0f, w = 192.0f, h = 112.0f;
-                int claimed = slots[s].claimed >= 0;
-                uint32_t col = claimed ? (0xff000000u | FIGHTER_MAIN[slots[s].ch])
-                                       : 0xff4a4455;
-                ui_panel(x, y, w, h, claimed ? UI_PANEL2 : UI_PANEL,
-                         claimed ? UI_SEL : UI_BOR_DIM);
-                ui_slot(x, y, w, 8, col);
-                snprintf(line, sizeof(line), "P%d", s + 1);
-                ui_text(x + 10, y + 12, claimed ? UI_SEL : UI_DIM, line);
-                if (claimed) {
-                    ui_text(x + 52, y + 12, UI_TXT, FIGHTER_NAMES[slots[s].ch]);
-                    snprintf(line, sizeof(line), "%s", SKIN_NAMES[slots[s].skin]);
-                    ui_text(x + 10, y + 36, UI_DIM, line);
-                    snprintf(line, sizeof(line), "%s", FEST_NAMES[slots[s].fest]);
-                    ui_text(x + 10, y + 60, UI_DIM, line);
-                } else {
-                    ui_text(x + 10, y + 40, UI_DIM, "(A para unirse)");
+        if(mode==M_GAME && winner==-1)pickup.draw();
+        if(mode==M_LOBBY){
+            for(int s=0;s<3;s++){
+                int x=160+s*111;
+                if(slots[s].claimed>=0){
+                    ui_quad(x+3,390,x+96,419,UI_PANEL);
+                    ui_text(x+4,392,UI_SEL,FIGHTER_NAMES[display[s]]);
                 }
-                for (int c = 0; c < 3; c++) {
-                    if (!ctrls[c].connected || ctrls[c].cur != s) continue;
-                    ui_slot(x + w - 82, y + 84, 72, 22, 0xcc0c6f7c);
-                    snprintf(line, sizeof(line), "MANDO %d", c + 1);
-                    ui_text(x + w - 76, y + 84, UI_TXT, line);
-                }
+                if(featured==s && overlay)ui_quad(x+6,421,x+94,424,UI_SEL);
             }
         } else if (mode == M_CHARSEL) {
             int s = editor_slot;
@@ -966,7 +1079,7 @@ int main(int argc, char **argv) {
                 ui_panel(px, py, pw, ph, UI_PANEL, UI_BOR);
                 snprintf(line, sizeof(line), "JUGADOR %d", s + 1);
                 ui_text(px + 14, py + 10, UI_SEL, line);
-                ui_text(px + pw - 82, py + 10, UI_DIM, "BUILD 37");
+
                 ui_text(px + 14, py + 34, UI_TXT, "ELIGE LUCHADOR");
                 for (int i = 0; i < 6; i++) {
                     int col = i % 2, row = i / 2;
@@ -998,15 +1111,15 @@ int main(int argc, char **argv) {
                        UI_TI, 0x661d0b1f);
                 ry += 48.0f;
                 ui_text(px + 14, ry, UI_DIM, "D-pad: luchador");
-                ui_text(px + 14, ry + 22, UI_DIM, "B skin / X/Y festejo");
-                ui_text(px + 14, ry + 44, UI_DIM, "A: listo");
+                ui_text(px + 14, ry + 22, UI_DIM, "O: skin  []/Tr: baile");
+                ui_text(px + 14, ry + 44, UI_DIM, "X: listo");
                 /* cartel del luchador actual bajo la vista 3D */
                 ui_panel(16, 396, 336, 52, UI_PANEL, UI_BOR_DIM);
                 ui_text(28, 402, UI_SEL, FIGHTER_NAMES[slots[s].ch]);
                 ui_text(28, 424, UI_DIM, FIGHTER_NICKS[slots[s].ch]);
             }
         } else if (mode == M_MODESEL) {
-            float px = 96.0f, py = 56.0f, pw = 448.0f, ph = 368.0f;
+            float px = 96.0f, py = 36.0f, pw = 448.0f, ph = 408.0f;
             ui_panel(px, py, pw, ph, UI_PANEL, UI_BOR);
             ui_text(px + (pw - strlen("MODO DE JUEGO") * 12.0f) * 0.5f,
                     py + 12, UI_SEL, "MODO DE JUEGO");
@@ -1039,6 +1152,10 @@ int main(int argc, char **argv) {
             /* descripcion del modo elegido (textos del original) */
             {
                 int smr = ms_row < 5 ? ms_row : gm_mode;
+                int joined=0;
+                for (const Slot &slot : slots) if (slot.claimed>=0) ++joined;
+                if (!mode_vs_ai && joined<2)
+                    ui_text(px+32,py+332,UI_SEL,"Se necesitan dos mandos unidos");
                 float dy = py + 46.0f + 6 * 34.0f + 10.0f;
                 for (int l = 0; l < 3; l++) {
                     const char *t = GM_DESC[smr][l];
@@ -1047,10 +1164,10 @@ int main(int argc, char **argv) {
                     dy += 26.0f;
                 }
             }
-            ui_text(px + (pw - strlen("A: jugar   B: volver") * 12.0f) * 0.5f,
-                    py + ph - 52, UI_DIM, "A: jugar   B: volver");
+            ui_text(px + (pw - strlen("X: jugar   O: volver") * 12.0f) * 0.5f,
+                    py + ph - 52, UI_DIM, "X: jugar   O: volver");
             ui_text(px + 16, py + ph - 26, UI_DIM, "D-pad: modo / opcion");
-            ui_text(px + pw - 96, py + ph - 26, UI_DIM, "BUILD 37");
+
         } else {
             if (gm_mode == GM_TIEMPO || gm_mode == GM_INFINITO) {
                 int cs = (int)ceilf(match_clock - 0.000001f);
@@ -1064,7 +1181,7 @@ int main(int argc, char **argv) {
                             46, 0xffffc213, "PUNTO DE ORO");
             } else {
                 ui_panel(492, 12, 136, 30, UI_PANEL, UI_BOR_DIM);
-                ui_text(512, 15, UI_DIM, "BUILD 37");
+                ui_text(504, 15, UI_DIM, GM_NAMES[gm_mode]);
             }
             for (int p = 0; p < nply; p++) {
                 float x = 12.0f, y = 12.0f + p * 36.0f, w = 330.0f, h = 34.0f;
@@ -1132,11 +1249,11 @@ int main(int argc, char **argv) {
                             by + 70, UI_DIM, "START: volver al lobby");
                 }
             } else {
-                ui_panel(12, 406, 420, 36, UI_PANEL, UI_BOR_DIM);
+                ui_panel(12, 406, 520, 36, UI_PANEL, UI_BOR_DIM);
                 ui_text(24, 412, UI_TXT,
                         gm_mode == GM_INFINITO
-                            ? "A: salto/slam   B: dash   START: pausa"
-                            : "A: salto/slam   B: dash   START: lobby");
+                            ? "X: salto/plancha   O: dash   START: pausa"
+                            : "X: salto/plancha   O: dash   START: lobby");
             }
             if (round_over_t > 0.0f && winner == -1) {
                 float bw = 360.0f, bh = 64.0f;
@@ -1153,8 +1270,8 @@ int main(int argc, char **argv) {
                 float bx = (640.0f - bw) * 0.5f, by = 185.0f;
                 ui_panel(bx, by, bw, bh, UI_PANEL, UI_SEL);
                 ui_text(bx + (bw - strlen("PAUSA") * 12.0f) * 0.5f, by + 12, UI_SEL, "PAUSA");
-                ui_text(bx + (bw - strlen("A: Terminar lucha") * 12.0f) * 0.5f, by + 46, UI_TXT, "A: Terminar lucha");
-                ui_text(bx + (bw - strlen("B/START: seguir") * 12.0f) * 0.5f, by + 76, UI_DIM, "B/START: seguir");
+                ui_text(bx + (bw - strlen("X: Terminar lucha") * 12.0f) * 0.5f, by + 46, UI_TXT, "X: Terminar lucha");
+                ui_text(bx + (bw - strlen("O/START: seguir") * 12.0f) * 0.5f, by + 76, UI_DIM, "O/START: seguir");
             }
             /* tags de nombre sobre la cabeza (s.tags del original) */
             for (int p = 0; p < nply; p++) {
@@ -1165,28 +1282,35 @@ int main(int argc, char **argv) {
                 float wy = P->f->nodes[N_ROOT].world.m[7];
                 float wz = P->f->nodes[N_ROOT].world.m[11];
                 if (r_project(wx, wy + 2.25f, wz, &sx, &sy)) {
+                    if (P->sim.power != Power::None) {
+                        snprintf(line,sizeof(line),"%s %d",powerName(P->sim.power),int(ceilf(P->sim.remaining)));
+                        ui_slot(sx-52,sy-26,104,24,UI_PANEL);
+                        ui_text(sx-48,sy-26,UI_SEL,line);
+                    }
                     snprintf(line, sizeof(line), "P%d", p + 1);
                     ui_quad(sx - 9, sy - 2, sx + 19, sy + 22, 0xaa1d0b1f);
                     ui_text(sx - 6, sy, 0xff000000u | FIGHTER_MAIN[P->ch], line);
                 }
             }
         }
-        snprintf(line, sizeof(line), "FPS: %d  caras: %d  cpu: %dms", fps_show, caras, cpu_ms);
-        ui_text(16, 454, 0xff2ee66b, line);
-        fx_draw(cam.eye.x, cam.eye.y, cam.eye.z);
-        ui_flush();
-        /* present: copy fb to color buffer and flip */
-        unsigned char *dst = (unsigned char*)colorBuffer[curBuf];
-        /* center 640x480 in 720x480 */
-        for (int y = 0; y < 480; y++) {
-            memset(dst + y * width * 4, 0, 40 * 4);
-            memcpy(dst + y * width * 4 + 40 * 4, r_fb() + y * 640 * 4, 640 * 4);
-            memset(dst + y * width * 4 + (40 + 640) * 4, 0, 40 * 4);
+        if (diagnostics) {
+            snprintf(line,sizeof(line),"%d FPS   %d caras",fps_show,caras);
+            ui_text(16,452,0xff2ee66b,line);
         }
+        ui_flush();
+#ifdef RSX_COMPAT
+        compat_present((u32*)staging,lobby);
+        __asm__ volatile("sync" ::: "memory");
+        rsxSetTransferData(context,GCM_TRANSFER_MAIN_TO_LOCAL,
+                           colorOffset[curBuf]+160*4,width*4,sourceOffset,960*4,960*4,720);
+#else
+        __asm__ volatile("sync" ::: "memory");
+        gpu_ui(mode==M_LOBBY?display[featured]:-1,sourceOffset+layerSize,overlay);
+#endif
         /* flip */
-        gcmSetFlip(context, curBuf);
+        if (gcmSetFlip(context, curBuf) != 0) break;
         rsxFlushBuffer(context);
-        while (gcmGetFlipStatus() == 0) { usleep(1000); }
+        while (gcmGetFlipStatus() != 0) { usleep(1000); }
         gcmResetFlipStatus();
         curBuf ^= 1;
 
@@ -1201,6 +1325,7 @@ int main(int argc, char **argv) {
     for (int i = 0; i < 6; i++) fighter_free(&fs[i]);
     fighter_free(&pv);
     audio_shutdown();
+    sysUtilUnregisterCallback(0);
     ioPadEnd();
     return 0;
 }

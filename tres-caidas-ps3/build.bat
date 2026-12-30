@@ -1,12 +1,11 @@
 @echo off
 setlocal
-cd /d "%~dp0"
-set "WSLPATH=/mnt/c/Users/Usuario/Documents/Tres Caidas DC Source Code/tres-caidas-ps3"
-echo Building Tres Caidas PS3 port via WSL...
-wsl -d Ubuntu -e bash -l -c "cd '%WSLPATH%' && make"
-if errorlevel 1 (
-    echo Build failed.
-    exit /b 1
+cd /d "%~dp0" || exit /b 1
+if not defined PS3VM set "PS3VM=%CD%\..\..\work"
+if exist "%PS3VM%\base.img" (
+    python build_vm.py "%PS3VM%"
+) else (
+    wsl.exe --cd . -e bash -lc "make -j4 pkg"
 )
-echo Build OK. Artifact: tres-caidas-ps3.self
-endlocal
+if errorlevel 1 exit /b 1
+echo Compilado: build\tres-caidas-ps3.pkg

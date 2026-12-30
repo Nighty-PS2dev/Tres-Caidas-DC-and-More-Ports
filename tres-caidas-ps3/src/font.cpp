@@ -43,11 +43,11 @@ void font_init(void) {
         for (unsigned r = 0; r < g->bitmap.rows; r++) {
             for (unsigned cc = 0; cc < g->bitmap.width; cc++) {
                 unsigned char v = g->bitmap.buffer[r * g->bitmap.pitch + cc];
-                if (v > 128) {
+                if (v) {
                     int cx = xoff + (int)cc;
                     int cy = yoff + (int)r;
                     if (cx >= 0 && cx < CELL_W && cy >= 0 && cy < CELL_H)
-                        cell[cy * ATLAS_W + cx] = 0xFFFF;
+                        cell[cy * ATLAS_W + cx] = v;
                 }
             }
         }
@@ -58,7 +58,7 @@ void font_begin(void) { /* no-op software */ }
 
 void font_text(float x, float y, uint32_t argb, const char *s) {
     int ix = (int)x, iy = (int)y;
-    unsigned ra = (argb >> 16) & 0xff, ga = (argb >> 8) & 0xff, ba = argb & 0xff, aa = (argb >> 24) & 0xff;
+    uint32_t *fb = r_fb();
     for (const char *p = s; *p; p++, ix += FONT_ADV_PX) {
         uint8_t c = (uint8_t)*p;
         if (c < 0x20 || c > 0xff) c = '?';
@@ -72,11 +72,7 @@ void font_text(float x, float y, uint32_t argb, const char *s) {
                 int px = ix + gx, py = iy + gy;
                 if (px < 0 || py < 0 || px >= 640 || py >= 480) continue;
                 int i = py * 640 + px;
-                unsigned char *fb = r_fb();
-                /* alpha blend */
-                fb[i*4+0] = (unsigned char)(fb[i*4+0] * (1.0f - aa/255.0f) + ra * (aa/255.0f));
-                fb[i*4+1] = (unsigned char)(fb[i*4+1] * (1.0f - aa/255.0f) + ga * (aa/255.0f));
-                fb[i*4+2] = (unsigned char)(fb[i*4+2] * (1.0f - aa/255.0f) + ba * (aa/255.0f));
+                fb[i] = blend_pixel(fb[i], argb, v * (argb >> 24) / 255);
             }
         }
     }

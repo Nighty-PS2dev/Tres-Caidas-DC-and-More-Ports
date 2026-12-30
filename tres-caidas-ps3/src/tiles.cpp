@@ -139,7 +139,7 @@ int tiles_floor(Tiles *t, float x, float z, float r) {
     return 0;
 }
 
-void tiles_update(Tiles *t, float dt) {
+void tiles_update(Tiles *t, float dt, bool respawn) {
     int dirty = 0;
     for (int i = 0; i < t->count; i++) {
         Tile *tl = &t->tiles[i];
@@ -173,6 +173,7 @@ void tiles_update(Tiles *t, float dt) {
             }
             break;
         case T_ML:
+            if (!respawn) break;
             if (tl->t < 3.2f) {
                 tl->t += dt;
             } else {
@@ -261,7 +262,7 @@ void tiles_draw(Tiles *t) {
             }
         }
 
-        if (0 && tl->dmg >= 1) {
+        if (tl->dmg >= 1) {
             parts[n].mesh = t->mesh_crk;
             parts[n].node = i;
             parts[n].tint = 0xffffff;

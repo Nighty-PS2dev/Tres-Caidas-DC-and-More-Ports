@@ -12,20 +12,15 @@ void ui_flush(void) { }
 static void fill_rect(float x0, float y0, float x1, float y1, uint32_t argb) {
     if (!ui_quad_on) return;
     int ix0 = (int)x0, iy0 = (int)y0, ix1 = (int)x1, iy1 = (int)y1;
-    if (ix0 < 0) ix0 = 0; if (iy0 < 0) iy0 = 0;
-    if (ix1 > 640) ix1 = 640; if (iy1 > 480) iy1 = 480;
-    unsigned char *fb = r_fb();
-    unsigned a = (argb >> 24) & 0xff;
-    unsigned r = (argb >> 16) & 0xff;
-    unsigned g = (argb >> 8) & 0xff;
-    unsigned b = argb & 0xff;
-    float alpha = a / 255.0f;
-    for (int y = iy0; y < iy1; y++)
-        for (int x = ix0; x < ix1; x++) {
+    if (ix0 < 0) ix0 = 0;
+    if (iy0 < 0) iy0 = 0;
+    if (ix1 > 640) ix1 = 640;
+    if (iy1 > 480) iy1 = 480;
+    uint32_t *fb = r_fb();
+    for (int y = iy0; y < iy1; ++y)
+        for (int x = ix0; x < ix1; ++x) {
             int i = y * 640 + x;
-            fb[i*4+0] = (unsigned char)(fb[i*4+0]*(1-alpha) + r*alpha);
-            fb[i*4+1] = (unsigned char)(fb[i*4+1]*(1-alpha) + g*alpha);
-            fb[i*4+2] = (unsigned char)(fb[i*4+2]*(1-alpha) + b*alpha);
+            fb[i] = blend_pixel(fb[i], argb, argb >> 24);
         }
 }
 
@@ -76,22 +71,13 @@ void ui_arrow(float x, float y, float size, uint32_t argb) {
     if (!ui_quad_on) return;
     int ix = (int)x, iy = (int)y, is = (int)size;
     for (int row = 0; row < is; row++) {
-        float t = (row + 0.5f) / size;
-        /* left edge x=ix, right edge from ix (top) to ix+size (middle) then back */
-        int xr;
-        if (row < is/2) xr = ix + (int)(size * 2.0f * t * 0.5f);
-        else xr = ix + (int)(size * (1.0f - 2.0f*(t-0.5f)) * 0.5f? 0 : 0);
-        /* simpler: linearly expand then shrink */
         float w = (row < is/2) ? (size * 0.5f * (row*2.0f/is)) : (size * 0.5f * (2.0f - row*2.0f/(float)is));
-        xr = ix + (int)w;
+        int xr = ix + (int)w;
         if (iy + row < 0 || iy + row >= 480) continue;
         for (int xx = ix; xx <= xr && xx < 640; xx++) {
             if (xx < 0) continue;
             int i = (iy + row) * 640 + xx;
-            unsigned char *fb = r_fb();
-            fb[i*4+0] = (argb >> 16) & 0xff;
-            fb[i*4+1] = (argb >> 8) & 0xff;
-            fb[i*4+2] = argb & 0xff;
+            r_fb()[i] = argb;
         }
     }
 }

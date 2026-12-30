@@ -3,28 +3,67 @@ PS3DEV  ?= /usr/local/ps3dev
 
 PORTNAME := tres-caidas-ps3
 TITLE    := Tres Caidas PS3
-APPID    := TC3PS3001
+APPID    := TCPS30001
 
-CFLAGS := -std=gnu99 -O2 -Wall
-CFLAGS += -Isrc -I$(PSL1GHT)/ppu/include -I$(PS3DEV)/ppu/include -I$(PS3DEV)/portlibs/ppu/include -I$(PS3DEV)/portlibs/ppu/include/freetype2
-CFLAGS += -D__PS3__
-
-SRCS := src/main.c src/math3d.c src/mesh.c src/rig.c src/render.c src/fighter.c src/arena.c src/tiles.c src/sim.c src/audio.c src/fx.c src/ui.c src/font.c src/font_data.c src/music_data.c
-OBJS := $(SRCS:.c=.o)
+PPU_CXX := $(PS3DEV)/ppu/bin/ppu-g++
+CXXFLAGS := -std=gnu++11 -O3 -fno-exceptions -fno-rtti -fno-math-errno -Wall -MMD -MP -D__PS3__
+CXXFLAGS += -Isrc -I$(PSL1GHT)/ppu/include -I$(PS3DEV)/ppu/include -I$(PS3DEV)/portlibs/ppu/include -I$(PS3DEV)/portlibs/ppu/include/freetype2
+SRCS := $(wildcard src/*.cpp)
+# Compatibility default for RPCS3 OpenGL drivers without GLSL 4.50.
+COMPAT ?= 1
+ifeq ($(COMPAT),1)
+CXXFLAGS += -DRSX_COMPAT
+SRCS := $(filter-out src/gpu.cpp,$(SRCS))
+else
+SRCS := $(filter-out src/compat.cpp,$(SRCS))
+endif
+OBJS := $(patsubst src/%.cpp,build/%.o,$(SRCS))
+TARGET := build/$(PORTNAME)
 
 LDFLAGS := -L$(PSL1GHT)/ppu/lib -L$(PS3DEV)/ppu/lib -L$(PS3DEV)/portlibs/ppu/lib
-LIBS := -lrsx -lgcm_sys -lio -lsysutil -laudio -llv2 -lfreetype -lz -lm
+LIBS := -lrsx -lgcm_sys -lio -lsysutil -laudio -lfreetype -lz -lm
 
-all: $(PORTNAME).self
+.PHONY: all clean test
+all: $(TARGET).self
 
-%.o: %.c
-	$(PS3DEV)/ppu/bin/ppu-gcc $(CFLAGS) -c $< -o $@
+build:
+	mkdir build
 
-$(PORTNAME).elf: $(OBJS)
-	$(PS3DEV)/ppu/bin/ppu-gcc $(OBJS) -o $@ $(LDFLAGS) $(LIBS)
+build/%.o: src/%.cpp Makefile | build
+	$(PPU_CXX) $(CXXFLAGS) -c $< -o $@
 
-$(PORTNAME).self: $(PORTNAME).elf
-	$(PS3DEV)/bin/make_self $(PORTNAME).elf $(PORTNAME).self
+build/gpu.o: $(wildcard assets/*po)
+build/font_data.o: assets/font.ttf
+build/music_data.o: assets/music.adpcm
+
+$(TARGET).elf: $(OBJS)
+	$(PPU_CXX) $(OBJS) -o $@ $(LDFLAGS) $(LIBS)
+	$(PS3DEV)/ppu/bin/ppu-strip -s $@
+	$(PS3DEV)/bin/sprxlinker $@
+
+$(TARGET).self: $(TARGET).elf
+	$(PS3DEV)/bin/make_self $< $@
+
+-include $(OBJS:.o=.d)
+
+HOST_CXX ?= g++
+test: | build
+	$(HOST_CXX) -std=gnu++11 -Isrc tests/combat.cpp src/sim.cpp src/tiles.cpp src/mesh.cpp src/rig.cpp src/math3d.cpp src/render.cpp src/fx.cpp src/arena.cpp src/fighter.cpp -o build/combat_test.exe
+	./build/combat_test.exe
 
 clean:
-	rm -f $(OBJS) *.elf *.self
+	rm -f $(OBJS) $(OBJS:.o=.d) $(TARGET).elf $(TARGET).self $(TARGET).pkg build/pkg/USRDIR/EBOOT.BIN build/combat_test.exe
+
+CONTENTID := UP0001-$(APPID)_00-TRESCAIDASPS3001
+.PHONY: pkg
+build/pkg/USRDIR/EBOOT.BIN: $(TARGET).elf
+	mkdir -p build/pkg/USRDIR
+	$(PS3DEV)/bin/make_self_npdrm $< $@ $(CONTENTID)
+
+pkg: build/pkg/USRDIR/EBOOT.BIN assets/ICON0.PNG
+	cp assets/*.argb assets/*.bin build/pkg/USRDIR/
+	cp assets/ICON0.PNG build/pkg/
+	$(PS3DEV)/bin/sfo --title "$(TITLE)" --appid "$(APPID)" -f $(PS3DEV)/bin/sfo.xml build/pkg/PARAM.SFO
+	$(PS3DEV)/bin/pkg --contentid $(CONTENTID) build/pkg/ $(TARGET).pkg
+	$(PS3DEV)/bin/package_finalize $(TARGET).pkg
+

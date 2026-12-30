@@ -33,15 +33,15 @@ static void emit(float x, float y, float z, float vx, float vy, float vz,
     f->rgb = rgb; f->glw = glw;
 }
 
-static const int *fx_palette(int type, int *n) {
-    static const int DROP[2]   = { 0xffd8fff6, 0xff7fe6da };
-    static const int STAR[3]   = { 0xffd9d6f7, 0xffffc213, 0xffffffff };
-    static const int CONFI[5]  = { 0xffffc213, 0xffe31266, 0xff0c6f7c,
+static const uint32_t *fx_palette(int type, int *n) {
+    static const uint32_t DROP[2]   = { 0xffd8fff6, 0xff7fe6da };
+    static const uint32_t STAR[3]   = { 0xffd9d6f7, 0xffffc213, 0xffffffff };
+    static const uint32_t CONFI[5]  = { 0xffffc213, 0xffe31266, 0xff0c6f7c,
                                    0xff8b35d9, 0xff17a34f };
-    static const int BOOM[3]   = { 0xfff79a14, 0xffd8202f, 0xfffff0c0 };
+    static const uint32_t BOOM[3]   = { 0xfff79a14, 0xffd8202f, 0xfffff0c0 };
     switch (type) {
     case FX_STAR:  *n = 3; return STAR;
-    case FX_PUFF:  *n = 1; return (const int[]) { 0xffffffff };
+    case FX_PUFF:  *n = 1; return &STAR[2];
     case FX_BOOM:  *n = 3; return BOOM;
     case FX_DROP:  *n = 2; return DROP;
     default:       *n = 5; return CONFI;
@@ -50,7 +50,7 @@ static const int *fx_palette(int type, int *n) {
 
 void fx_burst(float x, float y, float z, int type, int n, int seed) {
     int paln;
-    const int *pal = fx_palette(type, &paln);
+    const uint32_t *pal = fx_palette(type, &paln);
     for (int k = 0; k < n; k++) {
         float a, b, c;
         rnd(seed, k, &a, &b, &c);
@@ -98,7 +98,7 @@ void fx_confetti(void) {
     float a, b, c;
     rnd((int)(rand() & 0xffff), fx_n, &a, &b, &c);
     int paln;
-    const int *pal = fx_palette(FX_DEFAULT, &paln);
+    const uint32_t *pal = fx_palette(FX_DEFAULT, &paln);
     emit(-6.0f + 12.0f * a, 6.5f + 2.0f * b, -6.0f + 12.0f * c,
          0.3f * (c - 0.5f), -1.2f - b, 0.3f * (a - 0.5f),
          2.2f, 0.10f, pal[(int)(a * paln) % paln], 0);
@@ -123,7 +123,7 @@ void fx_update(float dt) {
 int fx_draw(float camx, float camy, float camz) {
     if (!fx_n) return 0;
     int drawn = 0;
-    unsigned char *fb = r_fb();
+
     for (int i = 0; i < fx_n; i++) {
         Fx *f = &fx[i];
         float dx = f->x - camx, dy = f->y - camy, dz = f->z - camz;
@@ -134,22 +134,12 @@ int fx_draw(float camx, float camy, float camz) {
         unsigned a = (unsigned)(255.0f * (1.0f - life * life));
         if (f->glw) a = (unsigned)(255.0f * (1.0f - life));
         uint32_t rgb = f->rgb & 0xffffff;
-        float rx = -dz, rz = dx;
-        float rl = sqrtf(rx * rx + rz * rz) + 1e-6f;
-        rx = rx / rl * sc; rz = rz / rl * sc;
-        float dist = sqrtf(dx * dx + dy * dy + dz * dz);
-        float pz = 64.0f / (dist < 0.5f ? 0.5f : dist);
-        /* quad corners in "screen" (replicate original: world coords used directly) */
-        float q0x = f->x - rx, q0y = f->y - sc, q0z = f->z - rz;
-        float q1x = f->x + rx, q1y = f->y - sc, q1z = f->z + rz;
-        float q2x = f->x - rx, q2y = f->y + sc, q2z = f->z - rz;
-        float q3x = f->x + rx, q3y = f->y + sc, q3z = f->z + rz;
-        /* Use original: x/y are world coords treated as screen? Replicate by projecting center? 
-           Original PVR used these as x/y directly with z=pz. Keep. */
-        /* rasterize as two tris with alpha blend, z=pz */
-        /* convert world x/y to screen-ish by using as-is (original behavior) */
-        float s0x=q0x, s0y=q0y; float s1x=q1x, s1y=q1y;
-        float s2x=q2x, s2y=q2y; float s3x=q3x, s3y=q3y;
+        float cx,cy,invw;
+        if (!r_project_ex(f->x,f->y,f->z,&cx,&cy,&invw)) continue;
+        float radius = fmaxf(1.f,sc*580*invw);
+        float pz=64*invw;
+        float s0x=cx-radius,s0y=cy+radius,s1x=cx+radius,s1y=s0y;
+        float s2x=s0x,s2y=cy-radius,s3x=s1x,s3y=s2y;
         uint32_t col = (a << 24) | rgb;
         /* alpha blend tris */
         /* use r_rast_tri mode 1 */

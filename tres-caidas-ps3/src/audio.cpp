@@ -14,10 +14,11 @@
  * En host (test/dump) todo es no-op.
  */
 #include "audio.h"
+#include <stdint.h>
 
 #if defined(__PS3__)
 #include <audio/audio.h>
-#include <sys/event_queue.h>
+#include "ps3_audio_block.hpp"
 #define AU_ON 1
 #else
 #define AU_ON 0
@@ -352,27 +353,29 @@ static void *au_cb(snd_stream_hnd_t hnd, int smp_req, int *smp_recv) {
 #if AU_ON
 static u32 au_port;
 static audioPortConfig au_cfg;
-static sys_event_queue_t au_queue;
-static int au_curBlock = 0;
+static Ps3AudioBlock converter;
+static int au_curBlock = 1;
 static int au_inited = 0;
 #endif
 
 void audio_init(void) {
 #if AU_ON
-    audioInit();
-    audioPortParam p;
+    if (audioInit() != 0) return;
+    audioPortParam p{};
     p.numChannels = AUDIO_PORT_2CH;
     p.numBlocks = AUDIO_BLOCK_16;
-    p.attrib = 0;
     p.level = 1.0f;
-    if (audioPortOpen(&p, &au_port) == 0) {
-        audioGetPortConfig(au_port, &au_cfg);
-        sys_ipc_key_t key;
-        audioCreateNotifyEventQueue(&au_queue, &key);
-        audioSetNotifyEventQueue(key);
-        audioPortStart(au_port);
-        au_inited = 1;
+    if (audioPortOpen(&p, &au_port) != 0) {
+        audioQuit();
+        return;
     }
+    if (audioGetPortConfig(au_port, &au_cfg) != 0 || !au_cfg.readIndex ||
+        !au_cfg.audioDataStart || audioPortStart(au_port) != 0) {
+        audioPortClose(au_port);
+        audioQuit();
+        return;
+    }
+    au_inited = 1;
 #endif
 }
 
@@ -380,7 +383,6 @@ void audio_shutdown(void) {
 #if AU_ON
     if (au_inited) {
         audioPortStop(au_port);
-        audioRemoveNotifyEventQueue(au_port);
         audioPortClose(au_port);
         audioQuit();
         au_inited = 0;
@@ -438,22 +440,13 @@ void audio_frame(void) {
         au_push(au_step_buf, need);
     }
     if (!au_inited) return;
-    audioGetPortConfig(au_port, &au_cfg);
-    int rb = au_cfg.readIndex;
-    while (au_n >= 256 && au_curBlock != rb) {
-        float *block = (float*)(au_cfg.audioDataStart + (size_t)au_curBlock * 2 * 256 * sizeof(float));
-        for (int i = 0; i < 256; i++) {
-            int16_t s = 0;
-            if (au_n > 0) {
-                s = au_fifo[au_r++];
-                if (au_r == AU_FIFO) au_r = 0;
-                au_n--;
-            }
-            float f = (float)s / 32768.0f;
-            block[i*2] = f;
-            block[i*2+1] = f;
-        }
-        au_curBlock = (au_curBlock + 1) % 16;
+    // readIndex es la direccion del contador compartido con el hardware.
+    const auto *reader = reinterpret_cast<const volatile u64 *>(uintptr_t(au_cfg.readIndex));
+    auto *buffer = reinterpret_cast<float *>(uintptr_t(au_cfg.audioDataStart));
+    for (int n = 0; n < AUDIO_BLOCK_16 && *reader != u64(au_curBlock); ++n) {
+        float *block = buffer + au_curBlock * 2 * AUDIO_BLOCK_SAMPLES;
+        if (!converter.write(block, au_fifo, AU_FIFO, au_r, au_n)) break;
+        au_curBlock = (au_curBlock + 1) % AUDIO_BLOCK_16;
     }
 #endif
 }
