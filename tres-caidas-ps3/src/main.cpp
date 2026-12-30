@@ -36,6 +36,7 @@ static void system_event(u64 status, u64, void *) {
 #include "fx.h"
 #include "ui.h"
 #include "gpu.h"
+#include "compat.h"
 
 /* PS3 input mapping to KOS-style constants */
 #define CONT_DPAD_LEFT  0x01
@@ -538,9 +539,17 @@ int main(int argc, char **argv) {
     u32 sourceOffset=0;
     const u32 layerSize=2*1024*1024;
     u8 *staging=(u8*)memalign(0x100000,layerSize*2);
-    if(!staging || gcmMapMainMemory(staging,layerSize*2,&sourceOffset)!=0 || !gpu_init(context))
+    if(!staging || gcmMapMainMemory(staging,layerSize*2,&sourceOffset)!=0)return 1;
+#ifdef RSX_COMPAT
+    memset(colorBuffer[0],0,width*height*4);
+    memset(colorBuffer[1],0,width*height*4);
+    if(!compat_init())return 1;
+    r_set_framebuffer(nullptr);
+#else
+    if(!gpu_init(context))
         return 1;
     r_set_framebuffer((u32*)staging);
+#endif
 
     sysUtilRegisterCallback(0,system_event,nullptr);
     struct timeval tv;
@@ -999,7 +1008,11 @@ int main(int argc, char **argv) {
 
         r_budget_begin(90000);
         const bool lobby=mode==M_LOBBY || mode==M_MODESEL;
+#ifdef RSX_COMPAT
+        if(lobby)compat_begin(mode==M_LOBBY?display[featured]:-1);
+#else
         r_set_framebuffer((u32*)staging);
+#endif
         if(!lobby) r_draw_sky();
         if (mode == M_GAME) {
             r_draw_parts(arena.nodes, arena.parts, arena.nparts);
@@ -1027,20 +1040,27 @@ int main(int argc, char **argv) {
             }
         }
         if(!lobby) fx_draw(cam.eye.x,cam.eye.y,cam.eye.z);
+#ifdef RSX_COMPAT
+        auto drawModel=compat_draw;
+#else
+        auto drawModel=gpu_fighter;
         __asm__ volatile("sync" ::: "memory");
         gpu_begin(colorOffset[curBuf],lobby,sourceOffset);
+#endif
         caras=0;
         if(mode==M_GAME){
             for(int p=0;p<nply;p++) if(!plys[p].elim)
-                caras+=gpu_fighter(*plys[p].f,0,0,cam.eye);
+                caras+=drawModel(*plys[p].f,0,0,cam.eye);
         } else if(lobby){
             for(int s=0;s<3;s++)
-                caras+=gpu_fighter(fs[display[s]],s==featured?0:.74f,s==featured?.7f:.08f,cam.eye);
-        } else if(pv_ch>=0) caras=gpu_fighter(pv,0,.6f,cam.eye);
+                caras+=drawModel(fs[display[s]],s==featured?0:.74f,s==featured?.7f:.08f,cam.eye);
+        } else if(pv_ch>=0) caras=drawModel(pv,0,.6f,cam.eye);
         bool overlay=mode!=M_LOBBY || diagnostics || featured!=0;
         for(int s=0;s<3;s++) if(slots[s].claimed>=0) overlay=true;
+#ifndef RSX_COMPAT
         r_set_framebuffer((u32*)(staging+layerSize));
         if(overlay) memset(r_fb(),0,640*480*4);
+#endif
         font_begin();
         if(mode==M_GAME && winner==-1)pickup.draw();
         if(mode==M_LOBBY){
@@ -1278,8 +1298,15 @@ int main(int argc, char **argv) {
             ui_text(16,452,0xff2ee66b,line);
         }
         ui_flush();
+#ifdef RSX_COMPAT
+        compat_present((u32*)staging,lobby);
+        __asm__ volatile("sync" ::: "memory");
+        rsxSetTransferData(context,GCM_TRANSFER_MAIN_TO_LOCAL,
+                           colorOffset[curBuf]+160*4,width*4,sourceOffset,960*4,960*4,720);
+#else
         __asm__ volatile("sync" ::: "memory");
         gpu_ui(mode==M_LOBBY?display[featured]:-1,sourceOffset+layerSize,overlay);
+#endif
         /* flip */
         if (gcmSetFlip(context, curBuf) != 0) break;
         rsxFlushBuffer(context);

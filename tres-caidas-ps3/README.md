@@ -53,12 +53,29 @@ destaca al luchador de cada plaza. Los modelos y animaciones se calculan
 en C++ sobre una capa fija del escenario. Los seis retratos forman parte
 de esa capa. La selección se realiza con el mando en el editor.
 
-`assets/lobby.argb` contiene 640 × 480 píxeles ARGB en orden de bytes de
-la PPU. Procede del HTML local a 960 × 720 con los grupos de luchadores,
-la cabecera interactiva, el nivel, el pase, las plazas y el botón de inicio
-ocultos durante la exportación. Conserva el logo, el público, las luces,
-las plataformas y los retratos. Los focos de esta capa son estáticos.
+El fondo de 960 × 720 se exporta del HTML junto con la cabecera, los
+retratos, el nivel, el pase, las monedas y los botones. Estos indicadores
+son estáticos. Los nombres se componen desde una capa independiente.
+Los seis modelos usan los vértices, normales, colores, índices y matrices
+de enlace del HTML. El instalador guarda los recursos en USRDIR bajo
+TCPS30001. Para actualizar hay que instalar el paquete completo.
 
-La PPU rasteriza el cuadro. Si GCM permite mapear el búfer de 2 MiB, el
-RSX transfiere las filas a la memoria de vídeo mediante DMA antes del
-flip. Si el mapeo falla se usa la copia por CPU. SELECT muestra los FPS.
+## Compatibilidad gráfica
+
+La compilación predeterminada usa COMPAT=1. La PPU rasteriza los personajes,
+la arena y la interfaz dinámica a 640 × 480. Compone el resultado con el
+fondo a 960 × 720 y el RSX transfiere el cuadro por DMA al centro de una
+salida de 1280 × 720. Se conservan las proporciones 4:3. SELECT muestra
+los FPS. El coste de rasterizar todas las mallas en la PPU puede ser alto.
+
+Este modo evita la carga de texturas del RSX. En RPCS3 0.0.44-20798 con
+Intel HD 5500 y OpenGL 4.3 esa operación activó un programa interno que
+solicita GLSL 4.50. La ruta experimental con shaders sigue disponible
+en Linux mediante `make clean` y después `make COMPAT=0 pkg`. Al cambiar
+de modo hay que limpiar los objetos, ya que comparten directorio.
+
+Los archivos de assets ya están generados. Para renovarlos desde el HTML,
+ejecuta `python extract.py` y `python dress.py` con Playwright, Edge,
+Pillow, fontTools y Brotli. La variable EDGE permite indicar el ejecutable.
+La extracción se hace en memoria sin sobrescribir el HTML. Para regenerar
+los programas experimentales usa `python shaders.py RUTA_A_RSX-CGC`.
