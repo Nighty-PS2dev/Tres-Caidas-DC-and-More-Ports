@@ -66,7 +66,7 @@ typedef struct {
     int claimed;        /* mando que reclama el slot (-1 = libre) */
     int ch, skin, fest;
 } Slot;
-static Slot slots[3] = { { -1, 0, 0, 0 }, { -1, 1, 0, 0 }, { -1, 4, 0, 0 } };
+static Slot slots[3] = { { -1, 0, 0, 0 }, { -1, 1, 0, 0 }, { -1, 2, 0, 0 } };
 
 typedef struct {
     int connected;
@@ -534,6 +534,14 @@ int main(int argc, char **argv) {
     gcmSetDisplayBuffer(0, colorOffset[0], width * 4, width, height);
     gcmSetDisplayBuffer(1, colorOffset[1], width * 4, width, height);
 
+    // One mapped staging surface. The flip below is a fence for the DMA read.
+    u32 sourceOffset = 0;
+    const size_t stagingSize = 2 * 1024 * 1024;
+    void *staging = memalign(0x100000, stagingSize);
+    bool dma = staging && gcmMapMainMemory(staging, stagingSize, &sourceOffset) == 0;
+    if (dma) r_set_framebuffer(static_cast<uint32_t *>(staging));
+    for (int i = 0; i < 2; ++i) memset(colorBuffer[i], 0, width * height * 4);
+
     sysUtilRegisterCallback(0,system_event,nullptr);
     struct timeval tv;
     gettimeofday(&tv, NULL);
@@ -574,6 +582,8 @@ int main(int argc, char **argv) {
     int caras = 0;
     bool diagnostics = false;
     float myaw = 0;
+    int featured = 0;
+    int display[3] = {0, 1, 2};
     int curBuf = 0;
 
     while (!finished) {
@@ -632,6 +642,8 @@ int main(int argc, char **argv) {
                     { ctrls[c].cur = (ctrls[c].cur + 2) % 3; audio_sfx(A_TICK, 0, 0); }
                 if (press & (CONT_DPAD_RIGHT | CONT_DPAD_DOWN))
                     { ctrls[c].cur = (ctrls[c].cur + 1) % 3; audio_sfx(A_TICK, 0, 0); }
+                if (press & (CONT_DPAD_LEFT | CONT_DPAD_RIGHT | CONT_DPAD_UP |
+                             CONT_DPAD_DOWN | CONT_CROSS)) featured = ctrls[c].cur;
                 if (press & CONT_CROSS) {
                     int s = ctrls[c].cur;
                     if (slots[s].claimed == c || (slots[s].claimed == -1 && slot_of(c)<0)) {
@@ -909,14 +921,26 @@ int main(int argc, char **argv) {
             }
         } else {
             tiles_reset(&tiles);
-            arena_update(&arena, frame_dt);
 
             if (mode == M_LOBBY || mode == M_MODESEL) {
-                for (int s = 0; s < 3; s++) {
-                    if (slots[s].claimed < 0) continue;
-                    Fighter *lf = &fs[slots[s].ch];
-                    fighter_menu(lf, frame_dt, 0, myaw);
-                    lf->nodes[N_ROOT].pos.x = (s - 1) * 3.4f;
+                // Reserve claimed characters first. Each podium needs a distinct rig.
+                bool used[6] = {};
+                for (int s = 0; s < 3; ++s)
+                    if (slots[s].claimed >= 0) used[slots[s].ch] = true;
+                for (int s = 0; s < 3; ++s) {
+                    int ch = slots[s].ch;
+                    if (slots[s].claimed < 0)
+                        while (used[ch]) ch = (ch + 1) % 6;
+                    used[ch] = true;
+                    display[s] = ch;
+                    Fighter *lf = &fs[ch];
+                    fighter_menu(lf, frame_dt, s == featured, -.2f - .22f * (s - 1));
+                    // Match the three podium centres at 640 x 480.
+                    const float px[] = {202.f, 320.f, 455.f};
+                    float depth = s == featured ? 5.8f : 6.4f;
+                    float pixel = depth / 659.3946f;
+                    lf->nodes[N_ROOT].pos = v3((px[s]-320)*pixel,
+                        1.f - (s == 0 ? 104.f : 93.f)*pixel, 5.8f-depth);
                     rig_update(lf->nodes, F_NODE_COUNT);
                 }
             } else if (mode == M_CHARSEL) {
@@ -960,10 +984,10 @@ int main(int argc, char **argv) {
             cam.eye = v3(cam_look.x + sinf(cam_yaw) * rad,
                          cam_look.y + rad * 0.55f,
                          cam_look.z + cosf(cam_yaw) * rad);
-        } else if (mode == M_LOBBY) {
-            cam.center = v3(0, 1.15f, 0);
+        } else if (mode == M_LOBBY || mode == M_MODESEL) {
+            cam.center = v3(0, 1, 0);
             cam.fovy = 40.0f * (float)M_PI / 180.0f;
-            cam.eye = v3(sinf(myaw) * 8.2f, 2.3f, cosf(myaw) * 8.2f);
+            cam.eye = v3(0, 1, 5.8f);
         } else {
             cam.center = v3(cosf(myaw) * 0.95f, 1.05f, -sinf(myaw) * 0.95f);
             cam.fovy = 34.0f * (float)M_PI / 180.0f;
@@ -977,10 +1001,12 @@ int main(int argc, char **argv) {
         fx_update(frame_dt);
 
 
-        r_budget_begin(30000);
+        r_budget_begin(90000);
         r_draw_sky();
-        r_draw_parts(arena.nodes, arena.parts, arena.nparts);
-        tiles_draw(&tiles);
+        if (mode == M_GAME) {
+            r_draw_parts(arena.nodes, arena.parts, arena.nparts);
+            tiles_draw(&tiles);
+        }
         caras = 0;
         if (mode == M_GAME) {
             for (int p = 0; p < nply; p++)
@@ -989,8 +1015,7 @@ int main(int argc, char **argv) {
                                           plys[p].f->nparts);
         } else if (mode == M_LOBBY || mode == M_MODESEL) {
             for (int s = 0; s < 3; s++) {
-                if (slots[s].claimed < 0) continue;
-                Fighter *lf = &fs[slots[s].ch];
+                Fighter *lf = &fs[display[s]];
                 caras += r_draw_parts(lf->nodes, lf->parts, lf->nparts);
             }
         } else {
@@ -1021,39 +1046,31 @@ int main(int argc, char **argv) {
         font_begin();
         if (mode == M_GAME && winner == -1) pickup.draw();
         if (mode == M_LOBBY) {
-            ui_panel(16, 8, 608, 40, UI_PANEL, UI_BOR);
-            ui_text(30, 15, UI_SEL, "TRES CAIDAS");
-
-            ui_text(334, 15, UI_TXT, "LOBBY: ELIGE TU JUGADOR");
-            ui_panel(16, 56, 608, 60, UI_PANEL, UI_BOR_DIM);
-            ui_text(52, 62, UI_TXT, "D-pad: cursor    X: unirse/editar    O: soltar");
-            ui_text(118, 86, UI_DIM, "START (mando con slot): elegir modo");
-            for (int s = 0; s < 3; s++) {
-                float x = 16.0f + s * 208.0f, y = 338.0f, w = 192.0f, h = 112.0f;
-                int claimed = slots[s].claimed >= 0;
-                uint32_t col = claimed ? (0xff000000u | FIGHTER_MAIN[slots[s].ch])
-                                       : 0xff4a4455;
-                ui_panel(x, y, w, h, claimed ? UI_PANEL2 : UI_PANEL,
-                         claimed ? UI_SEL : UI_BOR_DIM);
-                ui_slot(x, y, w, 8, col);
-                snprintf(line, sizeof(line), "P%d", s + 1);
-                ui_text(x + 10, y + 12, claimed ? UI_SEL : UI_DIM, line);
-                if (claimed) {
-                    ui_text(x + 52, y + 12, UI_TXT, FIGHTER_NAMES[slots[s].ch]);
-                    snprintf(line, sizeof(line), "%s", SKIN_NAMES[slots[s].skin]);
-                    ui_text(x + 10, y + 36, UI_DIM, line);
-                    snprintf(line, sizeof(line), "%s", FEST_NAMES[slots[s].fest]);
-                    ui_text(x + 10, y + 60, UI_DIM, line);
-                } else {
-                    ui_text(x + 10, y + 40, UI_DIM, "(X para unirse)");
-                }
-                for (int c = 0; c < 3; c++) {
+            ui_text(15, 5, UI_TXT, "LOBBY");
+            ui_text(142, 5, UI_TXT, "X: unirse/editar   O: soltar");
+            ui_text(510, 5, UI_SEL, "START");
+            int ch = display[featured];
+            ui_panel(446, 63, 188, 30, UI_PANEL2, UI_BOR);
+            ui_text(458, 62, UI_TXT, "En esta esquina");
+            ui_text(612 - 12 * (int)strlen(FIGHTER_NAMES[ch]), 94, UI_TXT, FIGHTER_NAMES[ch]);
+            for (int s = 0; s < 3; ++s) {
+                float x = 154.f + 118.f * s;
+                bool claimed = slots[s].claimed >= 0;
+                ui_panel(x, 384, 115, 62, UI_PANEL2, s == featured ? UI_YU : UI_BOR);
+                snprintf(line, sizeof(line), "Jugador %d", s + 1);
+                ui_text(x + 4, 382, UI_TXT, line);
+                ui_text(x + 4, 408, claimed ? UI_SEL : UI_TXT,
+                        claimed ? FIGHTER_NAMES[display[s]] : "Entra X");
+                for (int c = 0; c < 3; ++c) {
                     if (!ctrls[c].connected || ctrls[c].cur != s) continue;
-                    ui_slot(x + w - 82, y + 84, 72, 22, 0xcc0c6f7c);
-                    snprintf(line, sizeof(line), "MANDO %d", c + 1);
-                    ui_text(x + w - 76, y + 84, UI_TXT, line);
+                    snprintf(line, sizeof(line), "M%d", c + 1);
+                    ui_slot(x + c*37, 447, 35, 29, UI_RO);
+                    ui_text(x + 4 + c*37, 444, UI_TXT, line);
                 }
             }
+            ui_panel(511, 384, 122, 62, (slots[0].claimed >= 0 || slots[1].claimed >= 0 || slots[2].claimed >= 0) ? UI_YU : UI_PANEL2, UI_BOR);
+            ui_text(540, 382, UI_TXT, "START");
+            ui_text(526, 408, UI_TXT, "\xa1Jugar!");
         } else if (mode == M_CHARSEL) {
             int s = editor_slot;
             if (s >= 0) {
@@ -1280,16 +1297,19 @@ int main(int argc, char **argv) {
             ui_text(16,452,0xff2ee66b,line);
         }
         ui_flush();
-        /* present: copy fb to color buffer and flip */
-        unsigned char *dst = (unsigned char*)colorBuffer[curBuf];
-        /* center 640x480 in 720x480 */
-        for (int y = 0; y < 480; y++) {
-            memset(dst + y * width * 4, 0, 40 * 4);
-            memcpy(dst + y * width * 4 + 40 * 4, r_fb() + y * 640, 640 * 4);
-            memset(dst + y * width * 4 + (40 + 640) * 4, 0, 40 * 4);
+        const int inset = (width - r_fb_w()) / 2;
+        if (dma) {
+            __asm__ volatile("sync" ::: "memory");
+            rsxSetTransferData(context, GCM_TRANSFER_MAIN_TO_LOCAL,
+                colorOffset[curBuf] + 4 * inset, 4 * width, sourceOffset,
+                4 * r_fb_w(), 4 * r_fb_w(), r_fb_h());
+        } else {
+            auto dst = static_cast<uint32_t *>(colorBuffer[curBuf]);
+            for (int y = 0; y < r_fb_h(); ++y)
+                memcpy(dst + y * width + inset, r_fb() + y * r_fb_w(), r_fb_w() * 4);
         }
         /* flip */
-        if (gcmSetFlip(context, curBuf) != 0) continue;
+        if (gcmSetFlip(context, curBuf) != 0) break;
         rsxFlushBuffer(context);
         while (gcmGetFlipStatus() != 0) { usleep(1000); }
         gcmResetFlipStatus();

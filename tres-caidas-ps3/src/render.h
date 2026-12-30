@@ -36,6 +36,7 @@ void r_draw_belt(float x, float y, float z, float yaw, float sc);
 void r_draw_sky(void);
 
 /* software framebuffer (PS3) */
+void r_set_framebuffer(uint32_t *pixels);
 void r_fb_clear(void);
 uint32_t *r_fb(void);
 

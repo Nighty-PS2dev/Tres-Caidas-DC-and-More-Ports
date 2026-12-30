@@ -24,6 +24,7 @@ build:
 build/%.o: src/%.cpp Makefile | build
 	$(PPU_CXX) $(CXXFLAGS) -c $< -o $@
 
+build/render.o: assets/lobby.argb
 build/font_data.o: assets/font.ttf
 build/music_data.o: assets/music.adpcm
 

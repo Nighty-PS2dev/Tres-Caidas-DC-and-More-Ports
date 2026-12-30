@@ -7,7 +7,15 @@
 #define W 640
 #define H 480
 
-alignas(128) static uint32_t fb[W * H];   /* XRGB */
+alignas(128) static uint32_t local_fb[W * H];
+static uint32_t *fb = local_fb;
+void r_set_framebuffer(uint32_t *pixels) { fb = pixels ? pixels : local_fb; }
+
+#ifdef __PS3__
+extern const uint32_t lobby_argb[];
+__asm__(".section .rodata\n.balign 128\n.globl lobby_argb\n"
+        "lobby_argb:\n.incbin \"assets/lobby.argb\"\n.section .text\n");
+#endif
 static float zbuf[W * H];
 
 static Mat4 s_vp;
@@ -122,6 +130,13 @@ void r_init(void) {
 }
 
 void r_draw_sky(void) {
+#ifdef __PS3__
+    if (sky_mode == 1) {
+        memcpy(fb, lobby_argb, W*H*sizeof(*fb));
+        std::fill_n(zbuf, W*H, 0.f);
+        return;
+    }
+#endif
     static const float SKY_A[3] = { 1.00f, 0.76f, 0.12f };
     static const float SKY_B[3] = { 1.00f, 0.45f, 0.09f };
     static const float SKY_C[3] = { 0.89f, 0.07f, 0.40f };
@@ -145,30 +160,6 @@ void r_draw_sky(void) {
         std::fill(fb + i*W*H/NB, fb + (i+1)*W*H/NB, argb);
     }
     std::fill_n(zbuf, W*H, 0.f);
-    if (sky_mode == 1) {
-        /* sol cartel: octagon rings opaque */
-        /* simplified: draw filled octagons as fans via tris - skip detail, draw circles as polygons */
-        /* We'll just draw the 4 rings as octagon fans */
-        for (int ri = 0; ri < 4; ri++) {
-            static const uint32_t cols[4] = { 0xffe8c85a, 0xffc07818, 0xffa03028, 0xff5c1a30 };
-            float R = (ri==0)?34.0f:(ri==1?62.0f:(ri==2?92.0f:128.0f));
-            float thick = (ri==0)?34.0f:(ri==1?14.0f:(ri==2?14.0f:16.0f));
-            float z = 0.030f + 0.001f*ri;
-            /* draw ring as 8 quads */
-            for (int k = 0; k < 8; k++) {
-                float a0 = (float)k * (float)M_PI / 4.0f;
-                float a1 = (float)(k+1) * (float)M_PI / 4.0f;
-                float c0c = cosf(a0), s0 = sinf(a0), c1 = cosf(a1), s1 = sinf(a1);
-                float r0 = R - thick, r1 = R;
-                float x00 = 320 + c0c*r0, y00 = 128 + s0*r0;
-                float x01 = 320 + c1*r0, y01 = 128 + s1*r0;
-                float x10 = 320 + c0c*r1, y10 = 128 + s0*r1;
-                float x11 = 320 + c1*r1, y11 = 128 + s1*r1;
-                r_rast_tri(x00,y00,z,cols[ri], x01,y01,z,cols[ri], x10,y10,z,cols[ri], 0);
-                r_rast_tri(x01,y01,z,cols[ri], x11,y11,z,cols[ri], x10,y10,z,cols[ri], 0);
-            }
-        }
-    }
 }
 
 void r_draw_beams(float t) {
@@ -194,42 +185,6 @@ void r_draw_beams(float t) {
             }
         }
         return;
-    }
-    if (sky_mode != 1) return;
-    for (int f = 0; f < 4; f++) {
-        float bx = 320.0f + ((float)f - 1.5f) * 62.0f;
-        float an = 0.42f * sinf(t * (0.23f + (float)f * 0.06f) + (float)f * 2.1f)
-                 - ((float)f - 1.5f) * 0.45f * 0.35f;
-        float dx = sinf(an), dy = cosf(an);
-        float w0 = 11.0f, w1 = 46.0f, L = 560.0f;
-        float x0 = bx - w0, y0 = -12.0f;
-        float x1p = bx + w0, y1p = -12.0f;
-        float x2 = bx + dx*L - w1, y2 = -12.0f + dy*L;
-        float x3 = bx + dx*L + w1, y3 = -12.0f + dy*L;
-        r_rast_tri(x0,y0,1.5f,0xff2a1808, x1p,y1p,1.5f,0xff2a1808, x2,y2,1.5f,0xff2a1808, 2);
-        r_rast_tri(x1p,y1p,1.5f,0xff2a1808, x3,y3,1.5f,0xff2a1808, x2,y2,1.5f,0xff2a1808, 2);
-    }
-    {
-        float on = fmodf(t * 0.22f, 1.0f);
-        if (on < 0.98f) {
-            float k = (1.0f - on) * 0.30f;
-            uint32_t col = 0xff000000u | ((unsigned)(255.0f*k)<<16) | ((unsigned)(242.0f*k)<<8) | (unsigned)(208.0f*k);
-            float R = 24.0f + on * 220.0f;
-            float thick = 5.0f * (1.0f - on) + 2.0f;
-            float z = 0.034f;
-            for (int seg = 0; seg < 8; seg++) {
-                float a0 = (float)seg * (float)M_PI / 4.0f;
-                float a1 = (float)(seg+1) * (float)M_PI / 4.0f;
-                float c0c=cosf(a0),s0=sinf(a0),c1=cosf(a1),s1=sinf(a1);
-                float r0=R-thick, r1=R;
-                float x00=320+c0c*r0, y00=128+s0*r0;
-                float x01=320+c1*r0, y01=128+s1*r0;
-                float x10=320+c0c*r1, y10=128+s0*r1;
-                float x11=320+c1*r1, y11=128+s1*r1;
-                r_rast_tri(x00,y00,z,col, x01,y01,z,col, x10,y10,z,col, 2);
-                r_rast_tri(x01,y01,z,col, x11,y11,z,col, x10,y10,z,col, 2);
-            }
-        }
     }
 }
 
@@ -283,6 +238,10 @@ int r_draw_parts(Node *nodes, Part *parts, int nparts) {
             float lam = v3_dot(n, s_light);
             if (lam < 0) lam = 0;
             float shade = 0.60f + 0.40f * lam;
+            if (sky_mode == 1) {
+                shade = lam < .12f ? .56f : lam < .55f ? .83f : 1.f;
+                if (nodes[0].pos.z < 0.f) shade *= .62f;
+            }
 
             if (s_budget <= 0) break;
             s_budget -= (f->n == 4) ? 4 : 3;

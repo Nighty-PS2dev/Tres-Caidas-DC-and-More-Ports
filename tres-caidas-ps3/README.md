@@ -45,3 +45,20 @@ Usa `mingw32-make test` en Windows con MinGW o `make test` en Linux.
 Las pruebas comprueban impactos, losas, potenciadores, profundidad, color
 XRGB y conversión de audio. La física avanza en pasos de 1/60 s.
 El ritmo de presentación depende del tiempo que tarda en dibujarse cada cuadro.
+
+## Lobby y presentación
+
+El lobby muestra desde el inicio a Ajolote, Nopalón y Tecolote. La cruceta
+destaca al luchador de cada plaza. Los modelos y animaciones se calculan
+en C++ sobre una capa fija del escenario. Los seis retratos forman parte
+de esa capa. La selección se realiza con el mando en el editor.
+
+`assets/lobby.argb` contiene 640 × 480 píxeles ARGB en orden de bytes de
+la PPU. Procede del HTML local a 960 × 720 con los grupos de luchadores,
+la cabecera interactiva, el nivel, el pase, las plazas y el botón de inicio
+ocultos durante la exportación. Conserva el logo, el público, las luces,
+las plataformas y los retratos. Los focos de esta capa son estáticos.
+
+La PPU rasteriza el cuadro. Si GCM permite mapear el búfer de 2 MiB, el
+RSX transfiere las filas a la memoria de vídeo mediante DMA antes del
+flip. Si el mapeo falla se usa la copia por CPU. SELECT muestra los FPS.

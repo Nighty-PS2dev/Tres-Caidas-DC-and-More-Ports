@@ -88,7 +88,17 @@ int main() {
     assert(r_fb()[2*640+2]==0xffaa1234);
     assert(blend_pixel(0xff000000,0xff22ff44,255)==0xff22ff44);
     assert(blend_pixel(0xff000000,0xffffffff,128)==0xff808080);
-    std::puts("OK: XRGB, mezcla y profundidad");
+    auto fallback = r_fb();
+    static uint32_t staging[640 * 480 + 2];
+    staging[0] = staging[640 * 480 + 1] = 0xdeadbeef;
+    r_set_framebuffer(staging + 1);
+    r_fb_clear();
+    triangle(1, 0xff1234aa);
+    assert(staging[1 + 2*640+2] == 0xff1234aa);
+    assert(staging[0] == 0xdeadbeef && staging[640*480+1] == 0xdeadbeef);
+    r_set_framebuffer(nullptr);
+    assert(r_fb() == fallback && fallback[2*640+2] == 0xffaa1234);
+    std::puts("OK: XRGB, mezcla, profundidad y cambio de framebuffer");
     Ps3AudioBlock converter;
     int16_t pcm[600]{};
     float stereo[512]{};
