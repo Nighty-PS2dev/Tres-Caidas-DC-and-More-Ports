@@ -1,5 +1,6 @@
 """Build with a local Linux/PS3DEV initramfs when WSL is unavailable."""
 import base64
+from publish import RESOURCES, classify, publish
 from pathlib import Path
 import shutil
 import subprocess
@@ -84,17 +85,21 @@ def package():
     def run(tool, *args):
         subprocess.run([SDK / (tool + ".exe"), *args], cwd=ROOT, check=True)
 
-    for name in ("lobby.argb","roster.bin","lod.bin","stars.argb","patterns.argb","dress.bin"):
+    for name in sorted(RESOURCES):
         shutil.copyfile(ROOT / "assets" / name, BUILD / "pkg/USRDIR" / name)
     app = "TCPS30001"
     target = "build/tres-caidas-ps3.pkg"
+    template = (SDK / "psl1ght/tools/sfo_pkg/sfo.xml").read_text()
+    (BUILD/"release.xml").write_text(template.replace("01.00", "01.01"))
     shutil.copyfile(ROOT / "assets/ICON0.PNG", BUILD / "pkg/ICON0.PNG")
     run("sfo", "--title", "Tres Caidas PS3", "--appid", app, "-f",
-        SDK / "psl1ght/tools/sfo_pkg/sfo.xml", "build/pkg/PARAM.SFO")
+        BUILD / "release.xml", "build/pkg/PARAM.SFO")
+    if classify(BUILD/"pkg") != "FULL":
+        raise ValueError("Se esperaba un instalador completo")
     run("pkg", "--contentid", f"UP0001-{app}_00-TRESCAIDASPS3001", "build/pkg/", target)
     run("pkg", "-l", target)
     run("package_finalize", target)
-    print(ROOT / target)
+    publish(ROOT / target, BUILD / 'pkg')
 
 
 if __name__ == "__main__":
