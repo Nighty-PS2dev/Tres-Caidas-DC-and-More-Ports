@@ -1,0 +1,101 @@
+"""Build with a local Linux/PS3DEV initramfs when WSL is unavailable."""
+import base64
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+
+ROOT = Path(__file__).resolve().parent
+SDK = Path(sys.argv[1]).resolve()
+BUILD = ROOT / "build"
+EBOOT = "build/pkg/USRDIR/EBOOT.BIN"
+INIT = b"""#!/bin/sh
+mount -t devtmpfs devtmpfs /dev
+mount -t proc proc /proc
+mount -t sysfs sys /sys
+export PS3DEV=/usr/local/ps3dev
+export PSL1GHT=$PS3DEV
+export PATH=$PS3DEV/bin:$PS3DEV/ppu/bin:/bin:/usr/bin
+cd /game
+if make -j3 build/pkg/USRDIR/EBOOT.BIN; then
+    echo BEGINOUT
+    base64 build/pkg/USRDIR/EBOOT.BIN
+    echo ENDOUT
+fi
+poweroff -f
+"""
+
+
+def write_image(path):
+    # Append the sources to the uncompressed newc archive, before its trailer.
+    with path.open("wb") as out, (SDK / "base.img").open("rb") as base:
+        shutil.copyfileobj(base, out)
+        entries = set()
+
+        def put(name, data=b"", mode=0o100755):
+            if name in entries:
+                return
+            if "/" in name:
+                put(name.rsplit("/", 1)[0], b"", 0o40755)
+            entries.add(name)
+            filename = name.encode() + b"\0"
+            fields = [len(entries), mode, 0, 0, 1, 0, len(data), 0, 0, 0, 0, len(filename), 0]
+            header = b"070701" + "".join(f"{i:08x}" for i in fields).encode() + filename
+            out.write(header + bytes(-len(header) % 4))
+            out.write(data + bytes(-len(data) % 4))
+
+        for folder in ("dev", "sys", "proc", "tmp", "game/build"):
+            put(folder, b"", 0o40755)
+        for pattern in ("Makefile", "src/*.cpp", "src/*.h", "src/*.hpp", "assets/*"):
+            for file in ROOT.glob(pattern):
+                if file.is_file():
+                    put("game/" + file.relative_to(ROOT).as_posix(), file.read_bytes())
+        put("usr/local/ps3dev/portlibs/ppu/include/ft2build.h",
+            (SDK / "freetype/include/ft2build.h").read_bytes())
+        put("init", INIT)
+        put("TRAILER!!!")
+
+
+def compile_game():
+    BUILD.mkdir(exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=BUILD) as tmp:
+        image = Path(tmp) / "vm.img"
+        write_image(image)
+        subprocess.run([SDK / "q/qemu-system-x86_64.exe", "-L", SDK / "q/share",
+                        "-m", "1450", "-smp", "3", "-cpu", "max", "-kernel", SDK / "kernel",
+                        "-initrd", image, "-append", "console=ttyS0 quiet panic=1 nokaslr",
+                        "-display", "none", "-serial", "file:vm.log", "-no-reboot",
+                        "-nic", "none"], cwd=tmp, check=True, timeout=1800)
+        log = (Path(tmp) / "vm.log").read_bytes()
+        messages, _, result = log.partition(b"BEGINOUT")
+        print(messages.decode(errors="replace"))
+        payload, end, _ = result.partition(b"ENDOUT")
+        if not end:
+            raise RuntimeError("No se recibió el EBOOT de la PPU")
+        binary = base64.b64decode(b"".join(payload.split()), validate=True)
+        if not binary.startswith(b"SCE\0"):
+            raise RuntimeError("EBOOT incorrecto")
+        (ROOT / EBOOT).parent.mkdir(parents=True, exist_ok=True)
+        (ROOT / EBOOT).write_bytes(binary)
+
+
+def package():
+    def run(tool, *args):
+        subprocess.run([SDK / (tool + ".exe"), *args], cwd=ROOT, check=True)
+
+    app = "TCPS30001"
+    target = "build/tres-caidas-ps3.pkg"
+    shutil.copyfile(ROOT / "assets/ICON0.PNG", BUILD / "pkg/ICON0.PNG")
+    run("sfo", "--title", "Tres Caidas PS3", "--appid", app, "-f",
+        SDK / "psl1ght/tools/sfo_pkg/sfo.xml", "build/pkg/PARAM.SFO")
+    run("pkg", "--contentid", f"UP0001-{app}_00-TRESCAIDASPS3001", "build/pkg/", target)
+    run("pkg", "-l", target)
+    run("package_finalize", target)
+    print(ROOT / target)
+
+
+if __name__ == "__main__":
+    if "--package-only" not in sys.argv:
+        compile_game()
+    package()

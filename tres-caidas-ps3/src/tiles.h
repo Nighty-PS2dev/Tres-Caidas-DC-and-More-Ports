@@ -50,7 +50,7 @@ void tiles_crack(Tiles *t, float x, float z, float e);
 int  tiles_at(Tiles *t, float x, float z);
 /* port de UT(): hay piso vivo bajo el punto con margen r? */
 int  tiles_floor(Tiles *t, float x, float z, float r);
-void tiles_update(Tiles *t, float dt);
+void tiles_update(Tiles *t, float dt, bool respawn = true);
 void tiles_draw(Tiles *t);
 
 #endif

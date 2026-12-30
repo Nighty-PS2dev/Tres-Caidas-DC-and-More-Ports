@@ -123,7 +123,7 @@ void fx_update(float dt) {
 int fx_draw(float camx, float camy, float camz) {
     if (!fx_n) return 0;
     int drawn = 0;
-    unsigned char *fb = r_fb();
+
     for (int i = 0; i < fx_n; i++) {
         Fx *f = &fx[i];
         float dx = f->x - camx, dy = f->y - camy, dz = f->z - camz;
@@ -134,22 +134,12 @@ int fx_draw(float camx, float camy, float camz) {
         unsigned a = (unsigned)(255.0f * (1.0f - life * life));
         if (f->glw) a = (unsigned)(255.0f * (1.0f - life));
         uint32_t rgb = f->rgb & 0xffffff;
-        float rx = -dz, rz = dx;
-        float rl = sqrtf(rx * rx + rz * rz) + 1e-6f;
-        rx = rx / rl * sc; rz = rz / rl * sc;
-        float dist = sqrtf(dx * dx + dy * dy + dz * dz);
-        float pz = 64.0f / (dist < 0.5f ? 0.5f : dist);
-        /* quad corners in "screen" (replicate original: world coords used directly) */
-        float q0x = f->x - rx, q0y = f->y - sc, q0z = f->z - rz;
-        float q1x = f->x + rx, q1y = f->y - sc, q1z = f->z + rz;
-        float q2x = f->x - rx, q2y = f->y + sc, q2z = f->z - rz;
-        float q3x = f->x + rx, q3y = f->y + sc, q3z = f->z + rz;
-        /* Use original: x/y are world coords treated as screen? Replicate by projecting center? 
-           Original PVR used these as x/y directly with z=pz. Keep. */
-        /* rasterize as two tris with alpha blend, z=pz */
-        /* convert world x/y to screen-ish by using as-is (original behavior) */
-        float s0x=q0x, s0y=q0y; float s1x=q1x, s1y=q1y;
-        float s2x=q2x, s2y=q2y; float s3x=q3x, s3y=q3y;
+        float cx,cy,invw;
+        if (!r_project_ex(f->x,f->y,f->z,&cx,&cy,&invw)) continue;
+        float radius = fmaxf(1.f,sc*580*invw);
+        float pz=64*invw;
+        float s0x=cx-radius,s0y=cy+radius,s1x=cx+radius,s1y=s0y;
+        float s2x=s0x,s2y=cy-radius,s3x=s1x,s3y=s2y;
         uint32_t col = (a << 24) | rgb;
         /* alpha blend tris */
         /* use r_rast_tri mode 1 */

@@ -3,17 +3,17 @@ PS3DEV  ?= /usr/local/ps3dev
 
 PORTNAME := tres-caidas-ps3
 TITLE    := Tres Caidas PS3
-APPID    := TC3PS3001
+APPID    := TCPS30001
 
 PPU_CXX := $(PS3DEV)/ppu/bin/ppu-g++
-CXXFLAGS := -std=gnu++11 -O2 -Wall -MMD -MP -D__PS3__
+CXXFLAGS := -std=gnu++11 -O3 -fno-exceptions -fno-rtti -fno-math-errno -Wall -MMD -MP -D__PS3__
 CXXFLAGS += -Isrc -I$(PSL1GHT)/ppu/include -I$(PS3DEV)/ppu/include -I$(PS3DEV)/portlibs/ppu/include -I$(PS3DEV)/portlibs/ppu/include/freetype2
 SRCS := $(wildcard src/*.cpp)
 OBJS := $(patsubst src/%.cpp,build/%.o,$(SRCS))
 TARGET := build/$(PORTNAME)
 
 LDFLAGS := -L$(PSL1GHT)/ppu/lib -L$(PS3DEV)/ppu/lib -L$(PS3DEV)/portlibs/ppu/lib
-LIBS := -lrsx -lgcm_sys -lio -lsysutil -laudio -llv2 -lfreetype -lz -lm
+LIBS := -lrsx -lgcm_sys -lio -lsysutil -laudio -lfreetype -lz -lm
 
 .PHONY: all clean test
 all: $(TARGET).self
@@ -29,6 +29,8 @@ build/music_data.o: assets/music.adpcm
 
 $(TARGET).elf: $(OBJS)
 	$(PPU_CXX) $(OBJS) -o $@ $(LDFLAGS) $(LIBS)
+	$(PS3DEV)/ppu/bin/ppu-strip -s $@
+	$(PS3DEV)/bin/sprxlinker $@
 
 $(TARGET).self: $(TARGET).elf
 	$(PS3DEV)/bin/make_self $< $@
@@ -41,4 +43,16 @@ test: | build
 	./build/combat_test.exe
 
 clean:
-	rm -f $(OBJS) $(OBJS:.o=.d) $(TARGET).elf $(TARGET).self build/combat_test.exe
+	rm -f $(OBJS) $(OBJS:.o=.d) $(TARGET).elf $(TARGET).self $(TARGET).pkg build/pkg/USRDIR/EBOOT.BIN build/combat_test.exe
+
+CONTENTID := UP0001-$(APPID)_00-TRESCAIDASPS3001
+.PHONY: pkg
+build/pkg/USRDIR/EBOOT.BIN: $(TARGET).elf
+	mkdir -p build/pkg/USRDIR
+	$(PS3DEV)/bin/make_self_npdrm $< $@ $(CONTENTID)
+
+pkg: build/pkg/USRDIR/EBOOT.BIN assets/ICON0.PNG
+	cp assets/ICON0.PNG build/pkg/
+	$(PS3DEV)/bin/sfo --title "$(TITLE)" --appid "$(APPID)" -f $(PS3DEV)/bin/sfo.xml build/pkg/PARAM.SFO
+	$(PS3DEV)/bin/pkg --contentid $(CONTENTID) build/pkg/ $(TARGET).pkg
+	$(PS3DEV)/bin/package_finalize $(TARGET).pkg

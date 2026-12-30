@@ -20,6 +20,12 @@
 #include <io/pad.h>
 #include <rsx/rsx.h>
 #include <sysutil/video.h>
+#include <sysutil/sysutil.h>
+
+static bool finished;
+static void system_event(u64 status, u64, void *) {
+    if (status == SYSUTIL_EXIT_GAME) finished = true;
+}
 #include "render.h"
 #include "fighter.h"
 #include "arena.h"
@@ -139,6 +145,55 @@ static int winner = -1;   /* indice de plys que gana; -2 empate total */
 
 /* impacto de embestida: salpicadura del color del agresor + gelatina
    (la victima se aplasta, el agresor rebota estirado) */
+static const char *powerName(Power p) {
+    return p==Power::Chile ? "CHILE" : p==Power::Tamal ? "TAMAL" : "SILLA";
+}
+
+struct Pickup {
+    Power kind;
+    float x, y, z, vy, age, wait;
+    void reset() { kind = Power::None; wait = 4.f; }
+    void tick(Tiles &ring, float dt) {
+        if (kind == Power::None) {
+            if ((wait -= dt) > 0) return;
+            int first = rand()%ring.count;
+            for (int k=0; k<ring.count; ++k) {
+                const Tile &tile = ring.tiles[(first+k)%ring.count];
+                if (tile.state != T_XI || fabsf(tile.x)>5 || fabsf(tile.z)>5) continue;
+                x=tile.x; z=tile.z; y=8; vy=age=0;
+                kind = static_cast<Power>(1+rand()%3);
+                break;
+            }
+            return;
+        }
+        age += dt;
+        vy = fmaxf(-7.f,vy-14*dt);
+        y += vy*dt;
+        if (y<.75f && tiles_floor(&ring,x,z,.1f)) { y=.75f; vy=0; }
+        if (age>13 || y < -12) { reset(); return; }
+        for (int k=0;k<nply;++k) {
+            Sim &s=plys[k].sim;
+            if (!s.active || s.out || fabsf(s.y+.6f-y)>=1.4f) continue;
+            float dx=s.x-x, dz=s.z-z, r=.6f+.55f*s.scale;
+            if (dx*dx+dz*dz >= r*r) continue;
+            s.equip(kind);
+            audio_sfx(A_JOIN,k,0);
+            reset();
+            break;
+        }
+    }
+    void draw() const {
+        float u,v;
+        if (kind==Power::None || (age>10.5f && sinf(age*22)>.2f) ||
+            !r_project(x,y,z,&u,&v)) return;
+        unsigned color=kind==Power::Chile ? 0xffff634d : kind==Power::Tamal ? UI_SEL : 0xff50ead9;
+        ui_panel(u-36,v-20,72,26,UI_PANEL,color);
+        ui_text(u-30,v-19,color,powerName(kind));
+        ui_quad(u-3,v+6,u+3,v+11,color);
+    }
+};
+static Pickup pickup;
+
 static void hit_hook(int atk_i, int vic_i, float power) {
     /* F9: sin sonido de choque (A_HIT retirado a peticion del usuario).
        Se anota el ultimo agresor (ventana de 5 s, como el original) y,
@@ -205,8 +260,16 @@ static void ai_input(Ply *P, float dt, float *ix, float *iz, int *jump, int *das
         float d = dx * dx + dz * dz;
         if (d < bd) { bd = d; tgt = i; }
     }
+    if (gm_mode == GM_CINTURON && belt_holder >= 0 && &plys[belt_holder] != P)
+        tgt = belt_holder;
     if (tgt < 0) return;
     float dx = plys[tgt].sim.x - S->x, dz = plys[tgt].sim.z - S->z;
+    if (gm_mode == GM_CINTURON && belt_on) {
+        dx=belt_x-S->x; dz=belt_z-S->z;
+    } else if (pickup.kind != Power::None && S->power == Power::None &&
+               gm_mode != GM_CINTURON && bd > 9.f) {
+        dx=pickup.x-S->x; dz=pickup.z-S->z;
+    }
     float dist = sqrtf(dx * dx + dz * dz);
     if (dist < 1e-3f) dist = 1e-3f;
     float nx = dx / dist, nz = dz / dist;
@@ -347,9 +410,11 @@ static void reset_round(Tiles *tiles) {
         P->lastHit = -1; P->lastHitT = 0; P->prev_caidas = 0;
     }
     tiles_reset(tiles);
+    pickup.reset();
 }
 
 static void start_game(int vs_ai) {
+    pickup.reset();
     nply = 0;
     winner = -1;
     banner_t = 0;
@@ -377,11 +442,11 @@ static void start_game(int vs_ai) {
                     int ok = 0;
                     for (int tries = 0; tries < 12 && !ok; tries++) {
                         P->ch = rand() % 6;
-                        ok = !ch_dup(P->ch, nply - 1) && P->ch != slots[starter_slot].ch;
+                        ok = !ch_dup(P->ch, nply - 1) && !ch_taken_by_other(P->ch,s);
                     }
                     if (!ok) {
                         for (P->ch = 0; P->ch < 6; P->ch++)
-                            if (!ch_dup(P->ch, nply - 1) && P->ch != slots[starter_slot].ch)
+                            if (!ch_dup(P->ch, nply - 1) && !ch_taken_by_other(P->ch,s))
                                 break;
                     }
                     slots[s].ch = P->ch;
@@ -469,7 +534,7 @@ int main(int argc, char **argv) {
     gcmSetDisplayBuffer(0, colorOffset[0], width * 4, width, height);
     gcmSetDisplayBuffer(1, colorOffset[1], width * 4, width, height);
 
-    int finished = 0;
+    sysUtilRegisterCallback(0,system_event,nullptr);
     struct timeval tv;
     gettimeofday(&tv, NULL);
     unsigned long last_ms = (unsigned long)(tv.tv_sec * 1000 + tv.tv_usec / 1000);
@@ -507,11 +572,12 @@ int main(int argc, char **argv) {
 
     const float FIXED_DT = 1.0f / 60.0f;
     int caras = 0;
-    int cpu_ms = 0;
+    bool diagnostics = false;
     float myaw = 0;
     int curBuf = 0;
 
     while (!finished) {
+        sysUtilCheckCallback();
         audio_frame();
         gettimeofday(&tv, NULL);
         unsigned long now = (unsigned long)(tv.tv_sec * 1000 + tv.tv_usec / 1000);
@@ -525,13 +591,15 @@ int main(int argc, char **argv) {
         int in_jump[3] = { 0, 0, 0 }, in_dash[3] = { 0, 0, 0 };
         float in_ix[3] = { 0, 0, 0 }, in_iz[3] = { 0, 0, 0 };
         cont_state_t *st = NULL;
+        padInfo pinfo{};
+        ioPadGetInfo(&pinfo);
         for (int c = 0; c < 3; c++) {
-            padInfo pinfo;
-            ioPadGetInfo(&pinfo);
             uint32_t btn = 0;
             int connected = 0;
             if (pinfo.status[c]) {
-                ioPadGetData(c, &pdata[c]);
+                padData sample{};
+                if (ioPadGetData(c, &sample) == 0 && sample.len > 0) pdata[c] = sample;
+                if (pdata[c].BTN_SELECT) btn |= 0x800;
                 myst[c].joyx = (int)pdata[c].ANA_L_H - 128;
                 myst[c].joyy = (int)pdata[c].ANA_L_V - 128;
                 st = &myst[c];
@@ -551,6 +619,7 @@ int main(int argc, char **argv) {
             }
             ctrls[c].connected = connected;
             uint32_t press = btn & ~prev_btn[c];
+            if (press & 0x800) diagnostics = !diagnostics;
 
             if (mode == M_LOBBY) {
                 if (!ctrls[c].connected) {
@@ -565,7 +634,9 @@ int main(int argc, char **argv) {
                     { ctrls[c].cur = (ctrls[c].cur + 1) % 3; audio_sfx(A_TICK, 0, 0); }
                 if (press & CONT_CROSS) {
                     int s = ctrls[c].cur;
-                    if (slots[s].claimed == c || slots[s].claimed == -1) {
+                    if (slots[s].claimed == c || (slots[s].claimed == -1 && slot_of(c)<0)) {
+                        if (ch_taken_by_other(slots[s].ch,s))
+                            slots[s].ch=ch_step(slots[s].ch,1,s);
                         slots[s].claimed = c;
                         editor_ctrl = c;
                         editor_slot = s;
@@ -588,6 +659,7 @@ int main(int argc, char **argv) {
                     if (s >= 0) {
                         starter_ctrl = c;
                         starter_slot = s;
+                        ms_row = gm_mode;
                         mode = M_MODESEL;
                     }
                 }
@@ -617,6 +689,7 @@ int main(int argc, char **argv) {
                     mode = M_LOBBY;
                 }
             } else if (mode == M_MODESEL) {
+                if (c == starter_ctrl && !ctrls[c].connected) mode = M_LOBBY;
                 if (c != starter_ctrl || !ctrls[c].connected) {
                     prev_btn[c] = btn;
                     continue;
@@ -634,7 +707,10 @@ int main(int argc, char **argv) {
                 }
                 if (press & CONT_CROSS) {
                     if (ms_row < 5) gm_mode = ms_row;
-                    start_game(mode_vs_ai);
+                    int count=0;
+                    for (const Slot &slot : slots) if (slot.claimed>=0) ++count;
+                    if (mode_vs_ai || count>=2) start_game(mode_vs_ai);
+                    else ms_row=5;
                 }
                 if (press & CONT_CIRCLE) mode = M_LOBBY;
             } else if (mode == M_GAME && ctrls[c].connected) {
@@ -698,7 +774,7 @@ int main(int argc, char **argv) {
             if (!plys[p].elim) alive += 1;
 
         if (mode == M_GAME) {
-            int frozen = (paused_inf || round_over_t > 0.0f);
+            int frozen = (winner != -1 || paused_inf || round_over_t > 0.0f);
             for (int p = 0; p < nply; p++) {
                 Ply *P = &plys[p];
                 if (!P->ko) continue;
@@ -725,6 +801,11 @@ int main(int argc, char **argv) {
                 Ply *P = &plys[p];
                 if (P->elim || P->ko || frozen) continue;
                 float ix = in_ix[p], iz = in_iz[p];
+                if (P->ctrl >= 0) {
+                    float c=cosf(cam_yaw), s=sinf(cam_yaw);
+                    ix=c*in_ix[p]+s*in_iz[p];
+                    iz=c*in_iz[p]-s*in_ix[p];
+                }
                 if (gm_mode == GM_CINTURON && belt_holder == p) {
                     ix *= 0.93f; iz *= 0.93f;   /* el cinturon pesa (original) */
                 }
@@ -733,6 +814,8 @@ int main(int argc, char **argv) {
             if (frozen) acc = 0.0f;
             while (!frozen && acc >= FIXED_DT) {
                 acc -= FIXED_DT;
+                pickup.tick(tiles,FIXED_DT);
+                tiles_update(&tiles,FIXED_DT,gm_mode!=GM_RONDAS);
                 for (int p = 0; p < nply; p++) {
                     Ply *P = &plys[p];
                     if (P->elim || P->ko) continue;
@@ -749,7 +832,7 @@ int main(int argc, char **argv) {
                     for (int p = 0; p < nply; p++) plys[p].sim = all[p];
                 }
             }
-            tiles_update(&tiles, frame_dt);
+
             arena_update(&arena, frame_dt);
             for (int p = 0; p < nply; p++) {
                 Ply *P = &plys[p];
@@ -769,7 +852,11 @@ int main(int argc, char **argv) {
                     P->stretch = 1;
                 }
                 if (P->sim.dashT <= 0) P->stretch = 0;
-                fighter_animate(P->f, &P->sim, frame_dt);
+                if (winner == p && banner_t > .8f) {
+                    fighter_party(P->f,frame_dt,slots[P->slot].fest,cam_yaw);
+                    P->f->nodes[N_ROOT].pos = v3(P->sim.x,0,P->sim.z);
+                    rig_update(P->f->nodes,F_NODE_COUNT);
+                } else if (!paused_inf) fighter_animate(P->f, &P->sim, frame_dt);
             }
             /* --- estado de partida segun el modo (F9) --- */
             if (winner == -1 && !paused_inf) {
@@ -804,7 +891,8 @@ int main(int argc, char **argv) {
                     int ec = 0, last = -1;
                     for (int p = 0; p < nply; p++)
                         if (plys[p].elim) ec++; else last = p;
-                    if (ec == nply - 1 && last >= 0) {
+                    if (ec == nply) reset_round(&tiles);
+                    else if (ec == nply - 1 && last >= 0 && !plys[last].ko) {
                         round_winner = last;
                         plys[last].wins++;
                         if (plys[last].wins >= gm_goal()) match_end(last);
@@ -865,7 +953,7 @@ int main(int argc, char **argv) {
             cam_look = v3(cam_look.x + (target.x - cam_look.x) * ck,
                           cam_look.y,
                           cam_look.z + (target.z - cam_look.z) * ck);
-            cam_yaw += frame_dt * 0.18f;
+            if (!paused_inf) cam_yaw += frame_dt * 0.18f;
             cam.center = cam_look;
             cam.fovy = 45.0f * (float)M_PI / 180.0f;
             float rad = nply >= 3 ? cam_radius + 2.5f : cam_radius;
@@ -888,7 +976,7 @@ int main(int argc, char **argv) {
 
         fx_update(frame_dt);
 
-        r_fb_clear();
+
         r_budget_begin(30000);
         r_draw_sky();
         r_draw_parts(arena.nodes, arena.parts, arena.nparts);
@@ -929,11 +1017,13 @@ int main(int argc, char **argv) {
                     r_draw_shadow(P->f->nodes, 0, 0.40f, 0x46);
             }
         }
+        fx_draw(cam.eye.x, cam.eye.y, cam.eye.z);
         font_begin();
+        if (mode == M_GAME && winner == -1) pickup.draw();
         if (mode == M_LOBBY) {
             ui_panel(16, 8, 608, 40, UI_PANEL, UI_BOR);
             ui_text(30, 15, UI_SEL, "TRES CAIDAS");
-            ui_text(172, 15, UI_DIM, "PS3 C++");
+
             ui_text(334, 15, UI_TXT, "LOBBY: ELIGE TU JUGADOR");
             ui_panel(16, 56, 608, 60, UI_PANEL, UI_BOR_DIM);
             ui_text(52, 62, UI_TXT, "D-pad: cursor    X: unirse/editar    O: soltar");
@@ -971,7 +1061,7 @@ int main(int argc, char **argv) {
                 ui_panel(px, py, pw, ph, UI_PANEL, UI_BOR);
                 snprintf(line, sizeof(line), "JUGADOR %d", s + 1);
                 ui_text(px + 14, py + 10, UI_SEL, line);
-                ui_text(px + pw - 82, py + 10, UI_DIM, "PS3 C++");
+
                 ui_text(px + 14, py + 34, UI_TXT, "ELIGE LUCHADOR");
                 for (int i = 0; i < 6; i++) {
                     int col = i % 2, row = i / 2;
@@ -1003,7 +1093,7 @@ int main(int argc, char **argv) {
                        UI_TI, 0x661d0b1f);
                 ry += 48.0f;
                 ui_text(px + 14, ry, UI_DIM, "D-pad: luchador");
-                ui_text(px + 14, ry + 22, UI_DIM, "O skin / Cuad-Tri festejo");
+                ui_text(px + 14, ry + 22, UI_DIM, "O: skin  []/Tr: baile");
                 ui_text(px + 14, ry + 44, UI_DIM, "X: listo");
                 /* cartel del luchador actual bajo la vista 3D */
                 ui_panel(16, 396, 336, 52, UI_PANEL, UI_BOR_DIM);
@@ -1011,7 +1101,7 @@ int main(int argc, char **argv) {
                 ui_text(28, 424, UI_DIM, FIGHTER_NICKS[slots[s].ch]);
             }
         } else if (mode == M_MODESEL) {
-            float px = 96.0f, py = 56.0f, pw = 448.0f, ph = 368.0f;
+            float px = 96.0f, py = 36.0f, pw = 448.0f, ph = 408.0f;
             ui_panel(px, py, pw, ph, UI_PANEL, UI_BOR);
             ui_text(px + (pw - strlen("MODO DE JUEGO") * 12.0f) * 0.5f,
                     py + 12, UI_SEL, "MODO DE JUEGO");
@@ -1044,6 +1134,10 @@ int main(int argc, char **argv) {
             /* descripcion del modo elegido (textos del original) */
             {
                 int smr = ms_row < 5 ? ms_row : gm_mode;
+                int joined=0;
+                for (const Slot &slot : slots) if (slot.claimed>=0) ++joined;
+                if (!mode_vs_ai && joined<2)
+                    ui_text(px+32,py+332,UI_SEL,"Se necesitan dos mandos unidos");
                 float dy = py + 46.0f + 6 * 34.0f + 10.0f;
                 for (int l = 0; l < 3; l++) {
                     const char *t = GM_DESC[smr][l];
@@ -1055,7 +1149,7 @@ int main(int argc, char **argv) {
             ui_text(px + (pw - strlen("X: jugar   O: volver") * 12.0f) * 0.5f,
                     py + ph - 52, UI_DIM, "X: jugar   O: volver");
             ui_text(px + 16, py + ph - 26, UI_DIM, "D-pad: modo / opcion");
-            ui_text(px + pw - 96, py + ph - 26, UI_DIM, "PS3 C++");
+
         } else {
             if (gm_mode == GM_TIEMPO || gm_mode == GM_INFINITO) {
                 int cs = (int)ceilf(match_clock - 0.000001f);
@@ -1069,7 +1163,7 @@ int main(int argc, char **argv) {
                             46, 0xffffc213, "PUNTO DE ORO");
             } else {
                 ui_panel(492, 12, 136, 30, UI_PANEL, UI_BOR_DIM);
-                ui_text(512, 15, UI_DIM, "PS3 C++");
+                ui_text(504, 15, UI_DIM, GM_NAMES[gm_mode]);
             }
             for (int p = 0; p < nply; p++) {
                 float x = 12.0f, y = 12.0f + p * 36.0f, w = 330.0f, h = 34.0f;
@@ -1170,22 +1264,28 @@ int main(int argc, char **argv) {
                 float wy = P->f->nodes[N_ROOT].world.m[7];
                 float wz = P->f->nodes[N_ROOT].world.m[11];
                 if (r_project(wx, wy + 2.25f, wz, &sx, &sy)) {
+                    if (P->sim.power != Power::None) {
+                        snprintf(line,sizeof(line),"%s %d",powerName(P->sim.power),int(ceilf(P->sim.remaining)));
+                        ui_slot(sx-52,sy-26,104,24,UI_PANEL);
+                        ui_text(sx-48,sy-26,UI_SEL,line);
+                    }
                     snprintf(line, sizeof(line), "P%d", p + 1);
                     ui_quad(sx - 9, sy - 2, sx + 19, sy + 22, 0xaa1d0b1f);
                     ui_text(sx - 6, sy, 0xff000000u | FIGHTER_MAIN[P->ch], line);
                 }
             }
         }
-        snprintf(line, sizeof(line), "FPS: %d  caras: %d  cpu: %dms", fps_show, caras, cpu_ms);
-        ui_text(16, 454, 0xff2ee66b, line);
-        fx_draw(cam.eye.x, cam.eye.y, cam.eye.z);
+        if (diagnostics) {
+            snprintf(line,sizeof(line),"%d FPS   %d caras",fps_show,caras);
+            ui_text(16,452,0xff2ee66b,line);
+        }
         ui_flush();
         /* present: copy fb to color buffer and flip */
         unsigned char *dst = (unsigned char*)colorBuffer[curBuf];
         /* center 640x480 in 720x480 */
         for (int y = 0; y < 480; y++) {
             memset(dst + y * width * 4, 0, 40 * 4);
-            memcpy(dst + y * width * 4 + 40 * 4, r_fb() + y * 640 * 4, 640 * 4);
+            memcpy(dst + y * width * 4 + 40 * 4, r_fb() + y * 640, 640 * 4);
             memset(dst + y * width * 4 + (40 + 640) * 4, 0, 40 * 4);
         }
         /* flip */
@@ -1206,6 +1306,7 @@ int main(int argc, char **argv) {
     for (int i = 0; i < 6; i++) fighter_free(&fs[i]);
     fighter_free(&pv);
     audio_shutdown();
+    sysUtilUnregisterCallback(0);
     ioPadEnd();
     return 0;
 }

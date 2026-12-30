@@ -39,6 +39,13 @@ void sim_reset(Sim *n, float x, float z) {
     n->coyote = 0.1f;
 }
 
+void Sim::equip(Power item) {
+    power = item;
+    remaining = item == Power::Chile ? 6.5f : item == Power::Tamal ? 7.5f :
+                item == Power::Silla ? 14.f : 0.f;
+    dashCd = 0;
+}
+
 void sim_input(Sim *n, float ix, float iz, int jump, int dash) {
     n->ix = ix;
     n->iz = iz;
@@ -79,10 +86,11 @@ void sim_update(Sim *n, float dt, Tiles *tiles) {
         return;
     }
 
-    int tamal = 0, chile = 0; /* power-ups: no equipados aun */
-    (void)tamal; (void)chile;
-
-    n->scale += (1.0f - n->scale) * (e * 9.0f > 1 ? 1 : e * 9.0f);
+    if (n->power != Power::None && (n->remaining -= e) <= 0)
+        n->power = Power::None;
+    const bool tamal = n->power == Power::Tamal;
+    const bool chile = n->power == Power::Chile;
+    n->scale += ((tamal ? 1.6f : 1.f) - n->scale) * fminf(e*9,1.f);
     n->dashCd -= e;
     n->coyote -= e;
     n->jumpBuf -= e;
@@ -114,15 +122,15 @@ void sim_update(Sim *n, float dt, Tiles *tiles) {
             n->dashZ = cosf(n->yaw);
         }
         n->dashT = DASH_T;
-        n->dashCd = DASH_CD;
+        n->dashCd = chile ? .34f : DASH_CD;
         n->airDash = !n->grounded;
         n->knock = 0;
         if (!n->grounded && n->vy < 2.6f) n->vy = 2.6f;
     }
     if (n->dashT > 0) {
         n->dashT -= e;
-        n->vx = n->dashX * DASH_V;
-        n->vz = n->dashZ * DASH_V;
+        n->vx = n->dashX * DASH_V * (chile ? 1.12f : 1.f);
+        n->vz = n->dashZ * DASH_V * (chile ? 1.12f : 1.f);
         n->yaw = atan2f(n->dashX, n->dashZ);
         if (n->dashT <= 0) {
             n->vx *= DASH_CUT;
@@ -139,7 +147,7 @@ void sim_update(Sim *n, float dt, Tiles *tiles) {
         n->vz += a * 16.0f * e;
     } else {
         /* control normal: accel 62 suelo / 27 aire hacia vel objetivo CT=6.7 */
-        float u = RUN_VX + 0.2f; /* CT (6.7) */
+        float u = (RUN_VX + 0.2f) * (chile ? 1.36f : tamal ? .92f : 1.f); /* CT (6.7) */
         float h = (n->grounded ? 62.0f : 27.0f) * e;
         float f = r * u - n->vx;
         float p = a * u - n->vz;
@@ -217,6 +225,10 @@ void sim_update(Sim *n, float dt, Tiles *tiles) {
             if (n->slam) {
                 /* kT(): el slam rompe la losa bajo el jugador */
                 tiles_crack(tiles, n->x, n->z, 1);
+                if (tamal) for (int k=0; k<6; ++k) {
+                    float angle=(2*k+1)*float(M_PI)/6;
+                    tiles_crack(tiles,n->x+1.7f*cosf(angle),n->z+1.7f*sinf(angle),1);
+                }
                 n->slamLanded = true;
                 n->slam = 0;
                 n->slamHang = 0;
@@ -250,13 +262,14 @@ void sim_update(Sim *n, float dt, Tiles *tiles) {
         n->tomCd = 1.4f;
         n->slam = 0;
         n->slamHang = 0;
+        n->equip(Power::None);
         n->caidas++;
     }
 }
 
 // kT del HTML. La plancha se aplica una vez, despues de mover a todos.
 void Sim::resolveSlam(Sim &target) const {
-    constexpr float radius = 2.7f;
+    const float radius = power == Power::Tamal ? 3.7f : 2.7f;
     if (&target == this || !target.active || target.out || target.safe > 0 ||
         target.y < -0.4f || target.y > 0.9f) return;
 
@@ -264,7 +277,7 @@ void Sim::resolveSlam(Sim &target) const {
     const float distance = sqrtf(dx * dx + dz * dz);
     if (distance >= radius) return;
 
-    const float power = 12.5f - distance * 1.6f;
+    const float power = (12.5f - distance * 1.6f) / target.resistance();
     target.dashT = target.slamHang = 0;
     target.slam = 0;
     if (distance < 0.95f * scale) {
@@ -273,7 +286,7 @@ void Sim::resolveSlam(Sim &target) const {
     } else {
         target.vx = dx / distance * power;
         target.vz = dz / distance * power;
-        target.vy = fmaxf(target.vy, 5.5f);
+        target.vy = fmaxf(target.vy, 5.5f / target.resistance());
         target.y = fmaxf(target.y, 0.02f);
         target.grounded = 0;
         target.knock = 0.5f;
@@ -310,14 +323,19 @@ void sim_pair_pass(Sim *all, int np, float dt) {
                 /* io: knock en la direccion del golpe */
                 float nx = dx / d, nz = dz / d;
                 if (atk == B) { nx = -nx; nz = -nz; }
-                float spd = sqrtf(atk->vx * atk->vx + atk->vz * atk->vz);
-                float pw = spd * 1.05f > 10.0f ? spd * 1.05f : 10.0f;
-                vic->vx = nx * pw;
-                vic->vz = nz * pw;
-                vic->vy = 4.5f;
-                vic->stun = 0.22f;
-                vic->knock = 0.38f;
-                vic->ioIv = 0.75f;
+                bool chair = atk->power == Power::Silla;
+                float multiplier = chair ? 1.7f : atk->power == Power::Tamal ? 1.4f :
+                                   atk->power == Power::Chile ? 1.1f : 1.f;
+                float pw = 9.f * multiplier / vic->resistance();
+                nx = nx*.45f + atk->dashX*.55f;
+                nz = nz*.45f + atk->dashZ*.55f;
+                float len = fmaxf(.001f, sqrtf(nx*nx+nz*nz));
+                vic->vx = nx * pw / len;
+                vic->vz = nz * pw / len;
+                vic->vy = fmaxf(vic->vy,(chair ? 7.f : 4.9f)/vic->resistance());
+                vic->knock = .5f;
+                vic->ioIv = .75f;
+                if (chair) atk->power = Power::None;
                 vic->grounded = 0;
                 if (sim_hit_hook) sim_hit_hook(atk->i, vic->i, pw);
                 /* el atacante frena un poco al conectar */

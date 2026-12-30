@@ -21,7 +21,13 @@
 
 struct Tiles;   /* tiles.h completa el tipo */
 
+enum class Power { None, Chile, Tamal, Silla };
+
 struct Sim {
+    Power power;
+    float remaining;
+    void equip(Power item);
+    float resistance() const { return power == Power::Tamal ? 1.54919334f : 1.f; }
     int i;
     float x, y, z, px, py, pz;
     float vx, vy, vz;

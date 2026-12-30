@@ -579,7 +579,7 @@ void fighter_animate(Fighter *f, Sim *s, float dt) {
     f->sq += f->sqv * dt;
     float sy = f->sq < 0.16f ? 0.16f : f->sq;
     float sxz = 1.0f / sqrtf(sy);
-    N[N_ROOT].scl = v3(sxz, sy, sxz);
+    N[N_ROOT].scl = v3(sxz*s->scale, sy*s->scale, sxz*s->scale);
 
     /* face(a): parpadeo + expresion */
     f->blinkT -= dt;
