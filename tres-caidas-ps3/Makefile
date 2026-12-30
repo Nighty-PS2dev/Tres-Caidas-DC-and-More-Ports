@@ -14,8 +14,6 @@ COMPAT ?= 0
 ifeq ($(COMPAT),1)
 CXXFLAGS += -DRSX_COMPAT
 SRCS := $(filter-out src/gpu.cpp,$(SRCS))
-else
-SRCS := $(filter-out src/compat.cpp,$(SRCS))
 endif
 OBJS := $(patsubst src/%.cpp,build/%.o,$(SRCS))
 TARGET := build/$(PORTNAME)
@@ -47,9 +45,14 @@ $(TARGET).self: $(TARGET).elf
 -include $(OBJS:.o=.d)
 
 HOST_CXX ?= g++
+HOST_SRCS := src/sim.cpp src/tiles.cpp src/mesh.cpp src/rig.cpp src/math3d.cpp src/render.cpp src/fx.cpp src/arena.cpp src/fighter.cpp
 test: | build
-	$(HOST_CXX) -std=gnu++11 -Isrc tests/combat.cpp src/sim.cpp src/tiles.cpp src/mesh.cpp src/rig.cpp src/math3d.cpp src/render.cpp src/fx.cpp src/arena.cpp src/fighter.cpp -o build/combat_test.exe
+	$(HOST_CXX) -std=gnu++11 -Isrc tests/combat.cpp $(HOST_SRCS) -o build/combat_test.exe
 	./build/combat_test.exe
+	python tests/assets.py
+	python tests/fixtures.py
+	$(HOST_CXX) -O2 -std=gnu++11 -Isrc tests/geometry.cpp src/compat.cpp $(HOST_SRCS) -o build/geometry_test.exe
+	./build/geometry_test.exe
 
 clean:
 	rm -f $(OBJS) $(OBJS:.o=.d) $(TARGET).elf $(TARGET).self $(TARGET).pkg build/pkg/USRDIR/EBOOT.BIN build/combat_test.exe

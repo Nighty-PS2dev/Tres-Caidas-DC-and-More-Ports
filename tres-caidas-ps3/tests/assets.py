@@ -10,6 +10,10 @@ off = low = 0
 for model in range(6):
     n, count = struct.unpack_from(">II", raw, off)
     counts = [struct.unpack_from(">I", raw, off+8+16*j)[0] for j in range(19)]
+    assert 0 < n <= 32768 and 0 < count <= 300000
+    assert all(length%3 == 0 for length in counts)
+    vertices = raw[off+312:off+312+n*36]
+    assert all(math.isfinite(f) for v in struct.iter_unpack(">9f", vertices) for f in v)
     off += 312 + n*36
     original = struct.unpack_from(f">{count}H", raw, off)
     off = (off+count*2+3)&~3
@@ -18,7 +22,7 @@ for model in range(6):
     low = (low+4+size*2+3)&~3
     assert 0 < size < count and size%3 == 0 and max(reduced)<n
     mapping = {x:i for i,x in enumerate(dict.fromkeys(original))}
-    assert len(mapping)==n and sum(counts)==count
+    assert max(original)<n and len(mapping)==n and sum(counts)==count
     bone = [-1]*n
     groups = [[] for _ in counts]
     start = 0
@@ -35,6 +39,7 @@ for model in range(6):
         levels[bone[a]].extend((a,b,c))
     for j in [2,*range(7,17)]:
         assert groups[j]==levels[j]
+    assert all(0 <= j*3 <= j*3+2 < 57 for j in bone)
     print(model, count//3, size//3)
 assert off==len(raw) and low==len(lod)
 
@@ -46,7 +51,15 @@ for name, mask in (("model",15),("layer",9)):
     assert struct.unpack_from(">H",fp,40)[0]==0
     count, offset = struct.unpack_from(">HI", vp, 26)
     if name=="model":
-        assert min(struct.unpack_from(">I", vp, offset+20*i)[0] for i in range(count))==64
+        regs = [struct.unpack_from(">I", vp, offset+20*i)[0] for i in range(count)]
+        assert min(regs)==64 and max(regs)<468 and len(set(regs))==count
+        assert 0 < vp[52] <= 32
+    for shader in (vp,fp):
+        start, size = struct.unpack_from(">II",shader,12)
+        assert start%16==size%16==0 and size>0 and start+size<=len(shader)
+
+assert 912*684*4+1280*18*4 <= 3*1024*1024
+assert 24*684 <= 1280*18 and 960*720*4 <= 3*1024*1024
 
 # Project the root positions against the original 960 x 720 stage.
 eye = (-.053372,1.25663,9.10809)

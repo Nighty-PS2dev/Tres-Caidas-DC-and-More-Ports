@@ -7,7 +7,7 @@
 
 extern const Mat4 &r_projection_view();
 extern void r_clear_depth();
-namespace {
+namespace roster {
 using Pixel=uint32_t;
 struct Bone {uint32_t count; V3 bind;};
 struct Source {uint32_t vertices,indices; Bone joint[19];};
@@ -18,20 +18,26 @@ struct Model {
     Source *source;
     Vertex *vertices;
     uint16_t *indices;
+    uint16_t *lod;
+    unsigned lowCount;
     Dress *dress;
     Pixel *colors;
     int skin;
     unsigned first[20];
 };
-static Model models[6];
+extern Model models[6];
 
-static Pixel *stage,*names,*patterns;
-static Pixel paper[960*720];
-static int lastStar=-2;
+extern Pixel *stage,*names,*patterns;
+extern Pixel paper[960*720];
+extern int lastStar;
 
 static void *readFile(const char *name,size_t size){
     char path[128];
+#ifdef __PS3__
     snprintf(path,sizeof(path),"/dev_hdd0/game/TCPS30001/USRDIR/%s",name);
+#else
+    snprintf(path,sizeof(path),"build/fixtures/%s",name);
+#endif
     FILE *fp=fopen(path,"rb");
     if(!fp)return nullptr;
     void *p=malloc(size);
@@ -64,7 +70,7 @@ static void dress(Model &m,int skin){
         m.colors[i]=rgb;
     }
 }
-static bool loadRoster(){
+static inline bool loadRoster(){
     stage=(Pixel*)readFile("lobby.argb",960*720*4);
     names=(Pixel*)readFile("stars.argb",6*320*144*4);
     patterns=(Pixel*)readFile("patterns.argb",9*256*256*4);
@@ -78,7 +84,7 @@ static bool loadRoster(){
         m.source=(Source*)data;
         data+=sizeof(Source);
         unsigned n=m.source->vertices,count=m.source->indices;
-        if(n>32768 || count>300000 || uvEnd-uv<n ||
+        if(!n || !count || count%3 || n>32768 || count>300000 || uvEnd-uv<n ||
            size_t(end-data)<n*sizeof(Vertex)+((count*2+3)&~3u))return false;
         m.vertices=(Vertex*)data;
         m.dress=uv;uv+=n;
@@ -120,10 +126,24 @@ static bool loadRoster(){
         free(map);free(sorted);free(fabric);
         dress(m,0);
     }
-    return data==end && uv==uvEnd;
+    if(data!=end || uv!=uvEnd)return false;
+    const size_t size=1587276;
+    auto lod=(unsigned char*)readFile("lod.bin",size);
+    if(!lod)return true; // Full geometry also works without the optional LOD.
+    size_t off=0;
+    for(Model &m:models){
+        if(off+4>size)return false;
+        memcpy(&m.lowCount,lod+off,4);off+=4;
+        unsigned count=m.lowCount;
+        if(!count || count%3 || count>m.source->indices || off+2*count>size)return false;
+        m.lod=(uint16_t*)(lod+off);
+        for(unsigned i=0;i<count;i++)if(m.lod[i]>=m.source->vertices)return false;
+        off+=(2*count+3)&~3u;
+    }
+    return off==size;
 }
 
-static void composeStage(int star){
+static inline void composeStage(int star){
     if(star!=lastStar){
         memcpy(paper,stage,sizeof(paper));
         if(star>=0)for(int y=0;y<144;y++)for(int x=0;x<320;x++){

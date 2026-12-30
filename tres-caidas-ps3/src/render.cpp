@@ -214,7 +214,9 @@ int r_draw_parts(Node *nodes, Part *parts, int nparts) {
 
         for (int fi = 0; fi < m->nf; fi++) {
             MFace *f = &m->f[fi];
-            int i0 = f->i0, i1 = f->i1, i2 = f->i2, i3 = f->i3;
+            int i0 = f->i0, i1 = f->i1, i2 = f->i2, i3 = f->n==4 ? f->i3 : i2;
+            if(unsigned(i0)>=unsigned(m->nv) || unsigned(i1)>=unsigned(m->nv) ||
+               unsigned(i2)>=unsigned(m->nv) || unsigned(i3)>=unsigned(m->nv))continue;
             V3 a = v3_sub(v3(s_wpos[i1][0], s_wpos[i1][1], s_wpos[i1][2]),
                           v3(s_wpos[i0][0], s_wpos[i0][1], s_wpos[i0][2]));
             V3 b = v3_sub(v3(s_wpos[i2][0], s_wpos[i2][1], s_wpos[i2][2]),
@@ -265,7 +267,7 @@ int r_draw_parts(Node *nodes, Part *parts, int nparts) {
                 }
             }
 
-            if (f->n == 4) {
+            if (nn == 4) {
                 /* two triangles: (0,1,2) and (0,2,3) using Z order */
                 r_rast_tri(sx[0],sy[0],sz[0],argb, sx[1],sy[1],sz[1],argb, sx[3],sy[3],sz[3],argb, 0);
                 r_rast_tri(sx[1],sy[1],sz[1],argb, sx[2],sy[2],sz[2],argb, sx[3],sy[3],sz[3],argb, 0);

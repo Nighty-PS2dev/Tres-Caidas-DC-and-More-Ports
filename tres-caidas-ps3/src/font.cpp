@@ -40,8 +40,8 @@ void font_init(void) {
         int yoff = (CELL_H - (int)g->bitmap.rows) / 2;
         if (xoff < 0) xoff = 0;
         if (yoff < 0) yoff = 0;
-        for (unsigned r = 0; r < g->bitmap.rows; r++) {
-            for (unsigned cc = 0; cc < g->bitmap.width; cc++) {
+        for (int r = 0; r < int(g->bitmap.rows); r++) {
+            for (int cc = 0; cc < int(g->bitmap.width); cc++) {
                 unsigned char v = g->bitmap.buffer[r * g->bitmap.pitch + cc];
                 if (v) {
                     int cx = xoff + (int)cc;

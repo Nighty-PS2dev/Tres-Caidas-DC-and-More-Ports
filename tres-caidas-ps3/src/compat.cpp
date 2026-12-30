@@ -1,4 +1,11 @@
 #include "roster.h"
+namespace roster {
+Model models[6];
+Pixel *stage,*names,*patterns;
+Pixel paper[960*720];
+int lastStar=-2;
+}
+using namespace roster;
 namespace {
 static Projected screen[32768];
 static V3 localDir(const Mat4 &m,V3 d){
@@ -15,9 +22,12 @@ void compat_begin(int star){
 }
 
 int compat_draw(const Fighter &f,float ghost,float rim,V3 eye){
+    if(unsigned(f.idx)>=6 || unsigned(f.skin)>=9)return 0;
     Model &m=models[f.idx];
     dress(m,f.skin);
-    const uint16_t *index=m.indices;
+    bool far=m.lod && v3_len(v3_sub(eye,f.nodes[N_ROOT].pos))>10 && (ghost>.5f || rim==0);
+    const uint16_t *index=far?m.lod:m.indices;
+    unsigned count=far?m.lowCount:m.source->indices;
     unsigned shade=unsigned(ghost*150);
     for(int j=0;j<19;j++){
         const Bone &b=m.source->joint[j];
@@ -46,30 +56,57 @@ int compat_draw(const Fighter &f,float ghost,float rim,V3 eye){
             if(facing<.5f && rim>0)c=blend_pixel(c,0xffffedc0,unsigned(rim*230*clampf((.5f-facing)*5.55f,0,1)));
             s.color=c;
         }
-        for(unsigned i=0;i<b.count;i+=3,index+=3){
-            const Projected &p=screen[index[0]],&q=screen[index[1]],&r=screen[index[2]];
-            if(!p.z || !q.z || !r.z)continue;
-            if((q.x-p.x)*(r.y-p.y)>=(r.x-p.x)*(q.y-p.y))continue;
-            if(int(p.y+.5f)==int(q.y+.5f) && int(q.y+.5f)==int(r.y+.5f))continue;
-            r_rast_tri(p.x,p.y,p.z,p.color,q.x,q.y,q.z,q.color,r.x,r.y,r.z,r.color,0);
-        }
     }
-    return m.source->indices/3;
+    for(unsigned i=0;i<count;i+=3,index+=3){
+        const Projected &p=screen[index[0]],&q=screen[index[1]],&r=screen[index[2]];
+        if(!p.z || !q.z || !r.z)continue;
+        if((q.x-p.x)*(r.y-p.y)>=(r.x-p.x)*(q.y-p.y))continue;
+        // No pixel center in this interval. Match the rasterizer's half-open spans.
+        if(ceilf(p.y-.5f)==ceilf(q.y-.5f) && ceilf(q.y-.5f)==ceilf(r.y-.5f))continue;
+        r_rast_tri(p.x,p.y,p.z,p.color,q.x,q.y,q.z,q.color,r.x,r.y,r.z,r.color,0);
+    }
+    return count/3;
 }
 
+// Cover an empty run with a single background copy. Compute the outline
+// at source resolution once, before expanding each 2x2 block into 3x3.
 void compat_present(Pixel *out,bool lobby){
     const Pixel *src=r_fb();
-    for(int y=0;y<720;y++){
-        int row=(y*2/3)*640;
-        for(int x=0;x<960;x++){
-            int i=row+x*2/3;
-            Pixel c=src[i];
-            if(lobby && !c){
-                bool edge=(i>=640 && src[i-640]) || (i<640*479 && src[i+640]) ||
-                          (i>0 && src[i-1]) || (i<640*480-1 && src[i+1]);
-                c=edge?0xff1d0b1f:paper[y*960+x];
-            }
-            out[y*960+x]=c;
+    for(int y=0;y<480;y++){
+        const Pixel *row=src+y*640;
+        int dy=y*3/2+(y&1);
+        Pixel *dst=out+dy*960;
+        const Pixel *bg=paper+dy*960;
+        bool twice=!(y&1);
+        if(lobby){
+            memcpy(dst,bg,960*4);
+            if(twice)memcpy(dst+960,bg+960,960*4);
         }
+        const Pixel *up=y?row-640:row;
+        const Pixel *down=y<479?row+640:row;
+        for(int x=0;x<640;x+=2,dst+=3){
+            if(lobby && x && x<=622 && !(x&15)){
+                Pixel mask=row[x-1]|row[x+16];
+                for(int k=x;k<x+16;k++)mask|=row[k]|up[k]|down[k];
+                if(!mask){x+=14;dst+=21;continue;}
+            }
+            Pixel a=row[x],b=row[x+1];
+            if(lobby){
+                const Pixel ink=0xff1d0b1f;
+                bool left=a || b || up[x] || down[x] || (x && row[x-1]);
+                bool right=b || a || up[x+1] || down[x+1] || (x<638 && row[x+2]);
+                if(left){
+                    dst[0]=dst[1]=a?a:ink;
+                    if(twice)dst[960]=dst[961]=dst[0];
+                }
+                if(right){
+                    dst[2]=b?b:ink;
+                    if(twice)dst[962]=dst[2];
+                }
+            }else{
+                dst[0]=dst[1]=a;dst[2]=b;
+            }
+        }
+        if(!lobby && twice)memcpy(dst,dst-960,960*4);
     }
 }

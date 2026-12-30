@@ -1,5 +1,6 @@
 #include "gpu.h"
 #include "roster.h"
+using namespace roster;
 #include <cstring>
 #include <cmath>
 #include <cstdio>
@@ -21,7 +22,7 @@ static bool failed;
 static u32 upload(const void *src,u32 size) {
     void *p=rsxMemalign(128,size);
     u32 addr=0;
-    if(!p || rsxAddressToOffset(p,&addr)!=0){failed=true;return 0;}
+    if(!p || rsxAddressToOffset(p,&addr)!=0 || (addr&127)){failed=true;return 0;}
     if(src) memcpy(p,src,size);
     return addr;
 }
@@ -62,6 +63,12 @@ static GpuMesh meshes[6];
 static int currentStar[2]={-2,-2};
 static const int W=912,H=684,X=(1280-W)/2,Y=(720-H)/2;
 static bool lobbyScene;
+unsigned gpu_draws;
+static bool clearBorder[2];
+void gpu_reset_stage(){
+    currentStar[0]=currentStar[1]=-2;
+    clearBorder[0]=clearBorder[1]=true;
+}
 static unsigned short sourceX[2][W];
 static void cacheColors(int idx,int skin){
     GpuMesh &g=meshes[idx];
@@ -90,14 +97,10 @@ bool gpu_init(gcmContextData *context){
         sourceX[0][x]=(2*x+1)*640/(2*W);
         sourceX[1][x]=(2*x+1)*960/(2*W);
     }
-    if(!loadRoster())return false;
+    static_assert(sizeof(Packed)==28 && sizeof(V3)==12,"RSX attribute layout");
     model.init(model_vp,model_fp);
     layer.init(layer_vp,layer_fp);
     depth=upload(nullptr,1280*720*4);
-    const size_t size=1587276;
-    u8 *lod=(u8*)readFile("lod.bin",size);
-    if(!lod)return false;
-    size_t off=0;
     for(int k=0;k<6;k++){
         Model &m=models[k];
         GpuMesh &g=meshes[k];
@@ -109,20 +112,16 @@ bool gpu_init(gcmContextData *context){
         g.vb=upload(v,n*sizeof(Packed));
         delete[] v;
         g.ib=upload(m.indices,m.source->indices*2);
-        if(off+4>size)return false;
-        memcpy(&g.count,lod+off,4);off+=4;
-        if(!g.count || g.count%3 || g.count>m.source->indices || off+2*g.count>size)return false;
-        for(unsigned i=0;i<g.count;i++)if(((u16*)(lod+off))[i]>=n)return false;
-        g.lod=upload(lod+off,g.count*2);
-        off+=(2*g.count+3)&~3u;
+        g.count=m.lod?m.lowCount:m.source->indices;
+        g.lod=m.lod?upload(m.lod,g.count*2):g.ib;
         cacheColors(k,0);
     }
-    free(lod);
-    return !failed && off==size;
+    return !failed;
 }
 
 // Lobby pixels change only on selection. Each flip owns its DMA source.
 void gpu_begin(u32 target,bool lobby,int star,int slot,u32 *pixels,u32 address){
+    gpu_draws=0;
     lobbyScene=lobby;
     if(!lobby || currentStar[slot]!=star){
         if(lobby)composeStage(star);
@@ -135,6 +134,18 @@ void gpu_begin(u32 target,bool lobby,int star,int slot,u32 *pixels,u32 address){
         }
         currentStar[slot]=lobby?star:-2;
         __asm__ volatile("sync" ::: "memory");
+    }
+    // PPU mode uses a larger viewport. Erase its margins once per slot.
+    if(clearBorder[slot]){
+        u32 *black=pixels+W*H;
+        memset(black,0,1280*18*4);
+        __asm__ volatile("sync" ::: "memory");
+        u32 blank=address+W*H*4;
+        for(int y : {0,720-18})
+            rsxSetTransferData(ctx,GCM_TRANSFER_MAIN_TO_LOCAL,target+y*1280*4,1280*4,blank,1280*4,1280*4,18);
+        for(int x : {160,X+W})
+            rsxSetTransferData(ctx,GCM_TRANSFER_MAIN_TO_LOCAL,target+(Y*1280+x)*4,1280*4,blank,24*4,24*4,H);
+        clearBorder[slot]=false;
     }
     rsxSetTransferData(ctx,GCM_TRANSFER_MAIN_TO_LOCAL,target+(Y*1280+X)*4,1280*4,address,W*4,W*4,H);
     gcmSurface s={};
@@ -159,6 +170,7 @@ void gpu_begin(u32 target,bool lobby,int star,int slot,u32 *pixels,u32 address){
     rsxSetDepthFunc(ctx,GCM_LESS);
     rsxSetFrontFace(ctx,GCM_FRONTFACE_CCW);
     rsxSetCullFaceEnable(ctx,1);
+    rsxInvalidateVertexCache(ctx);
     model.use();
     rsxLoadVertexProgramParameterBlock(ctx,57,4,r_projection_view().m);
 }
@@ -167,6 +179,7 @@ static void bind(int attr,u32 addr,int stride,int count,u8 loc=GCM_LOCATION_RSX)
     rsxBindVertexArrayAttrib(ctx,attr,0,addr,stride,count,GCM_VERTEX_DATA_TYPE_F32,loc);
 }
 int gpu_fighter(const Fighter &f,float ghost,float rim,V3 eye){
+    if(unsigned(f.idx)>=6 || unsigned(f.skin)>=9)return 0;
     GpuMesh &g=meshes[f.idx];
     cacheColors(f.idx,f.skin);
     bind(0,g.vb,28,3);bind(1,g.vb+12,28,1);bind(2,g.vb+16,28,3);
@@ -185,12 +198,15 @@ int gpu_fighter(const Fighter &f,float ghost,float rim,V3 eye){
     rsxLoadVertexProgramParameterBlock(ctx,61,3,params);
     rsxSetCullFace(ctx,GCM_CULL_BACK);
     rsxDrawIndexArray(ctx,GCM_TYPE_TRIANGLES,far?g.lod:g.ib,count,GCM_INDEX_TYPE_16B,GCM_LOCATION_RSX);
+    gpu_draws++;
     // Skip the shell for dimmed silhouettes and very small distant models.
     if(ghost<.5f && distance<20){
         float ink[]={lobbyScene?.028f:.019f,0,0,1};
         rsxLoadVertexProgramParameterBlock(ctx,62,1,ink);
         rsxSetCullFace(ctx,GCM_CULL_FRONT);
         rsxDrawIndexArray(ctx,GCM_TYPE_TRIANGLES,g.lod,g.count,GCM_INDEX_TYPE_16B,GCM_LOCATION_RSX);
+        gpu_draws++;
+        count+=g.count;
     }
     return count/3;
 }
