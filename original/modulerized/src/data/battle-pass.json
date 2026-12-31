@@ -1,0 +1,288 @@
+{
+  "max": 12,
+  "xpPer": 300,
+  "goldCost": 500,
+  "tierCost": 120,
+  "tiers": [
+    {
+      "lvl": 1,
+      "free": {
+        "k": "coins",
+        "amt": 50,
+        "r": 0,
+        "name": "50 Fichas",
+        "desc": "Bolsita de bienvenida para estrenarte en la Tienda o guardar para el Pase Oro."
+      },
+      "gold": {
+        "k": "t",
+        "id": "dona",
+        "r": 1,
+        "name": "Dona",
+        "desc": "Traje clásico de feria con chispas de colores para lucirte en cada caída."
+      }
+    },
+    {
+      "lvl": 2,
+      "free": {
+        "k": "title",
+        "id": "ofrenda",
+        "r": 0,
+        "name": "Aprendiz de Ofrenda",
+        "desc": "Título visible en el Lobby. Demuestra que ya empezaste tu camino en el Panteón."
+      },
+      "gold": {
+        "k": "f",
+        "id": "forzudo",
+        "r": 1,
+        "name": "Forzudo",
+        "desc": "Festejo de campeonato: presume músculo después de mandar a todos fuera del ring."
+      }
+    },
+    {
+      "lvl": 3,
+      "free": {
+        "k": "coins",
+        "amt": 75,
+        "r": 1,
+        "name": "75 Fichas",
+        "desc": "Un buen puñado de fichas directo a tu monedero de lucha libre."
+      },
+      "gold": {
+        "k": "t",
+        "id": "sarape",
+        "r": 1,
+        "name": "Sarape",
+        "desc": "Tejido tricolor con grecas tradicionales. Pura presencia mexicana en el cuadrilátero."
+      }
+    },
+    {
+      "lvl": 4,
+      "free": {
+        "k": "f",
+        "id": "trompo",
+        "r": 1,
+        "name": "Trompo",
+        "desc": "Festejo veloz: gira como trompo de madera cuando conquistes la arena."
+      },
+      "gold": {
+        "k": "coins",
+        "amt": 120,
+        "r": 1,
+        "name": "120 Fichas",
+        "desc": "Reembolso brillante para acercarte al siguiente nivel o a un paquete de la Tienda."
+      }
+    },
+    {
+      "lvl": 5,
+      "free": {
+        "k": "frame",
+        "id": "picado",
+        "r": 1,
+        "name": "Papel Picado",
+        "desc": "Marco festivo multicolor para tu tarjeta de luchador en la Temporada 1."
+      },
+      "gold": {
+        "k": "t",
+        "id": "talavera",
+        "r": 1,
+        "name": "Talavera",
+        "desc": "Porcelana azul cobalto y marfil inspirada en la talavera poblana."
+      }
+    },
+    {
+      "lvl": 6,
+      "free": {
+        "k": "coins",
+        "amt": 100,
+        "r": 1,
+        "name": "100 Fichas",
+        "desc": "Cien fichas extra para que el bolsillo nunca se quede vacío."
+      },
+      "gold": {
+        "k": "f",
+        "id": "lagartijas",
+        "r": 2,
+        "name": "Lagartijas",
+        "desc": "Festejo épico: ponte a entrenar encima de tus rivales vencidos."
+      }
+    },
+    {
+      "lvl": 7,
+      "free": {
+        "k": "title",
+        "id": "cempasuchil_t",
+        "r": 2,
+        "name": "Alma Cempasúchil",
+        "desc": "Título épico de temporada que ilumina tu nombre en el Lobby."
+      },
+      "gold": {
+        "k": "t",
+        "id": "cempasuchil",
+        "r": 2,
+        "excl": 1,
+        "name": "Cempasúchil",
+        "desc": "EXCLUSIVO DE TEMPORADA 1. Pétalos dorados de cempasúchil sobre terciopelo morado del Panteón."
+      }
+    },
+    {
+      "lvl": 8,
+      "free": {
+        "k": "coins",
+        "amt": 150,
+        "r": 2,
+        "name": "150 Fichas",
+        "desc": "Recompensa grande de media temporada. ¡Ya pasaste la mitad del camino!"
+      },
+      "gold": {
+        "k": "t",
+        "id": "medianoche",
+        "r": 2,
+        "name": "Medianoche",
+        "desc": "Estrellas doradas sobre cielo índigo para los reyes de la función nocturna."
+      }
+    },
+    {
+      "lvl": 9,
+      "free": {
+        "k": "frame",
+        "id": "vela",
+        "r": 2,
+        "name": "Luz de Vela",
+        "desc": "Marco épico cálido con destellos de veladora de ofrenda."
+      },
+      "gold": {
+        "k": "t",
+        "id": "flamas",
+        "r": 2,
+        "name": "Flamas",
+        "desc": "Fuego ardiente desde la bota hasta la máscara. Nadie querrá toparse contigo."
+      }
+    },
+    {
+      "lvl": 10,
+      "free": {
+        "k": "t",
+        "id": "alebrije",
+        "r": 2,
+        "name": "Alebrije",
+        "desc": "Colores vibrantes de fantasía popular. Recompensa gratuita estelar del nivel 10."
+      },
+      "gold": {
+        "k": "coins",
+        "amt": 250,
+        "r": 2,
+        "name": "250 Fichas",
+        "desc": "La mitad del valor del Pase Oro de vuelta en tus manos."
+      }
+    },
+    {
+      "lvl": 11,
+      "free": {
+        "k": "coins",
+        "amt": 200,
+        "r": 2,
+        "name": "200 Fichas",
+        "desc": "Último empuje de fichas antes del gran cinturón de la temporada."
+      },
+      "gold": {
+        "k": "f",
+        "id": "maroma",
+        "r": 3,
+        "name": "Maroma",
+        "desc": "Festejo de leyenda: acrobacia aérea digna del evento estelar."
+      }
+    },
+    {
+      "lvl": 12,
+      "free": {
+        "k": "t",
+        "id": "oro",
+        "r": 3,
+        "name": "Oro macizo",
+        "desc": "GRAN FINAL GRATIS. Brilla como campeón indiscutible con armadura de oro puro."
+      },
+      "gold": {
+        "k": "t",
+        "id": "panteon",
+        "r": 3,
+        "excl": 1,
+        "name": "Panteón Real",
+        "desc": "EXCLUSIVO DE LEYENDA. La máxima gloria de la Temporada 1: obsidiana, oro sagrado y magenta del inframundo."
+      }
+    }
+  ],
+  "quests": [
+    {
+      "id": "d_play",
+      "grp": "daily",
+      "name": "Función del día",
+      "desc": "Juega 1 lucha en cualquier modo.",
+      "goal": 1,
+      "xp": 150,
+      "ico": "<path d=\"M8 5v14l11-7z\"/>"
+    },
+    {
+      "id": "d_visit",
+      "grp": "daily",
+      "name": "Vuelta por el Pase",
+      "desc": "Explora la pista de recompensas hoy.",
+      "goal": 1,
+      "xp": 100,
+      "ico": "<path d=\"M12 2 15 9l7 .7-5.3 4.8L18.3 22 12 18.2 5.7 22l1.6-7.5L2 9.7 9 9z\"/>"
+    },
+    {
+      "id": "d_equip",
+      "grp": "daily",
+      "name": "Cambio de look",
+      "desc": "Equipa un traje, festejo o título.",
+      "goal": 1,
+      "xp": 120,
+      "ico": "<path d=\"M12 9.6V8.2c0-.7.5-1.1 1-1.5a2.6 2.6 0 1 0-4-2.2M12 9.6 2.8 16.4c-1.2.9-.6 2.8.9 2.8h16.6c1.5 0 2.1-1.9.9-2.8z\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.4\"/>"
+    },
+    {
+      "id": "q_match",
+      "grp": "season",
+      "name": "Estrella del cartel",
+      "desc": "Termina 3 luchas completas.",
+      "goal": 3,
+      "xp": 300,
+      "ico": "<path d=\"M6 3h12v2h4v3c0 3-2 4.7-4.6 5-1 1.6-2.5 2.6-4.1 2.9V18H17v3H7v-3h3.7v-2.1c-1.6-.3-3.1-1.3-4.1-2.9C4 12.7 2 11 2 8V5h4z\"/>"
+    },
+    {
+      "id": "q_claim",
+      "grp": "season",
+      "name": "Cazador de tesoros",
+      "desc": "Reclama 2 recompensas del Pase.",
+      "goal": 2,
+      "xp": 240,
+      "ico": "<path d=\"M20 7h-2.2A3 3 0 0 0 12 5a3 3 0 0 0-5.8 2H4v5h1v9h14v-9h1V7zM11 19H7v-7h4v7zm6 0h-4v-7h4v7z\"/>"
+    },
+    {
+      "id": "q_equip",
+      "grp": "season",
+      "name": "Estilo propio",
+      "desc": "Personaliza a tus luchadores 2 veces.",
+      "goal": 2,
+      "xp": 200,
+      "ico": "<circle cx=\"12\" cy=\"8\" r=\"4\"/><path d=\"M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7\"/>"
+    },
+    {
+      "id": "q_win",
+      "grp": "season",
+      "name": "Rey de la lona",
+      "desc": "Consigue 1 victoria en cualquier modo.",
+      "goal": 1,
+      "xp": 280,
+      "ico": "<path d=\"M2.5 7.2c0-1 1.1-1.5 1.9-.9L8 9.2l3-5.1a1.15 1.15 0 0 1 2 0l3 5.1 3.6-2.9c.8-.6 1.9-.1 1.9.9L20 17.8a1.5 1.5 0 0 1-1.5 1.2h-13A1.5 1.5 0 0 1 4 17.8z\"/>"
+    },
+    {
+      "id": "q_panteon",
+      "grp": "season",
+      "name": "Noche de Panteón",
+      "desc": "Lucha en el mapa Panteón.",
+      "goal": 1,
+      "xp": 320,
+      "ico": "<path d=\"M12 2a7 7 0 0 0-7 7c0 2.5 1.3 4.7 3.2 5.9V18a1 1 0 0 0 1 1h5.6a1 1 0 0 0 1-1v-3.1A7 7 0 0 0 12 2zm-2.5 9.5a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm5 0a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3z\"/>"
+    }
+  ]
+}

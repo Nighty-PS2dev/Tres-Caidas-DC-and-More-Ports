@@ -1,0 +1,332 @@
+<!doctype html>
+<html lang="es-MX">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<title>Tres Caídas — lucha para tres</title>
+<meta name="theme-color" content="#ffc213">
+<!-- V3: resources, data, styles and bounded runtime systems are modular. -->
+<link rel="stylesheet" href="./src/styles/fonts.css">
+<link rel="stylesheet" href="./src/styles/base.css">
+<link rel="stylesheet" href="./src/styles/hud.css">
+<link rel="stylesheet" href="./src/styles/lobby.css">
+<link rel="stylesheet" href="./src/styles/vestidor-tienda.css">
+<link rel="stylesheet" href="./src/styles/modes.css">
+<link rel="stylesheet" href="./src/styles/overlays.css">
+<link rel="stylesheet" href="./src/styles/battle-pass.css">
+<link rel="stylesheet" href="./src/styles/responsive.css">
+</head>
+<body data-s="load">
+<canvas id="c" aria-label="Ring del juego"></canvas>
+
+<header id="tools">
+  <button id="bPause" aria-label="Pausa"><svg viewBox="0 0 24 24"><path d="M7 5v14M17 5v14"/></svg></button>
+  <button id="bSnd" aria-label="Sonido" aria-pressed="true"><svg viewBox="0 0 24 24"><path d="M4 9.5v5h3.5L12 19V5L7.5 9.5z" fill="currentColor"/><path class="on" d="M15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11"/><path class="off" d="m16 9.5 5 5m0-5-5 5"/></svg></button>
+  <button id="bFull" aria-label="Pantalla completa"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+</header>
+
+<section id="hud" aria-label="Marcador"></section>
+<div id="banner" role="status" aria-live="polite"><b></b><span></span></div>
+<div id="fps" title="Cuadros por segundo"></div>
+
+<div id="load"><div class="logo"><span data-t="Tres">Tres</span><span data-t="Caídas">Caídas</span></div><p>Cargando…</p></div>
+
+<header id="bar">
+  <h1>Lobby</h1>
+  <nav aria-label="Secciones"><kbd class="lb">LB</kbd><div id="tabs"></div><kbd class="lb">RB</kbd></nav>
+  <div id="purse"><span title="Coronas ganadas"><i data-ic="corona"></i><b id="nCrowns">0</b></span><span title="Fichas"><i data-ic="ficha"></i><b id="nCoins">0</b></span></div>
+</header>
+
+<main id="menu">
+  <section id="lobby" class="pane">
+    <div class="side">
+      <div class="logo" aria-hidden="true"><span data-t="Tres">Tres</span><span data-t="Caídas">Caídas</span></div>
+      <div id="lvl" role="img"><b>1</b><div><i></i><em></em></div></div>
+      <button id="bp-mini" aria-label="Abrir Pase de Batalla Temporada 1"><b><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 7.5A2.5 2.5 0 0 1 4.5 5h15A2.5 2.5 0 0 1 22 7.5V10a2 2 0 0 0 0 4v2.5a2.5 2.5 0 0 1-2.5 2.5h-15A2.5 2.5 0 0 1 2 16.5V14a2 2 0 0 0 0-4V7.5zm10 .9 1.6 3.3 3.6.5-2.6 2.5.6 3.6L12 16.6l-3.2 1.7.6-3.6-2.6-2.5 3.6-.5L12 8.4z"/></svg>T1</b><span class="bp-mb"><i></i><em>Nv. 1</em></span><span class="bp-mc"></span></button>
+      <span id="lobby-title-tag"></span>
+    </div>
+    <div id="star" aria-hidden="true"><small></small><b></b><span></span></div>
+    <div id="slots"></div>
+    <div id="roster" role="group" aria-label="Elige luchador"></div>
+    <div id="go"><p id="ready" role="status"></p><button id="bStart"><kbd>Espacio</kbd><span>¡Jugar!</span></button></div>
+  </section>
+  <section id="ropero" class="pane" hidden>
+    <div id="who" class="pills" role="group" aria-label="Jugador que se viste"></div>
+    <div class="fig spin" id="doll"></div>
+    <div id="placa" class="placa" role="status"><b></b><span></span></div>
+    <div id="cats"></div>
+    <div id="shelf" class="hoja" hidden><header><button id="rBack" aria-label="Volver"><svg viewBox="0 0 24 24"><path d="M15 4 7 12l8 8"/></svg></button><div id="secc" role="group" aria-label="Sección del vestidor"></div><span id="tengo"></span></header><div id="grid" class="scroll"></div></div>
+  </section>
+  <section id="tienda" class="pane" hidden>
+    <div id="shelves" class="pills" role="group" aria-label="Sección de la tienda"></div>
+    <div id="goods" class="scroll"></div>
+    <footer><p>Cada lucha da de 40 a 160 fichas.</p><button id="pBack" class="flat">Volver</button></footer>
+  </section>
+  <section id="ver" class="pane" hidden>
+    <div class="fig spin" id="vdoll"></div>
+    <div class="placa"><b></b><span>Arrástralo para girarlo</span></div>
+    <div id="vbox" class="hoja">
+      <header><span class="rar"></span><h2></h2></header>
+      <div id="vparts" class="pills" role="group" aria-label="Qué parte del paquete ver"></div>
+      <div id="vcast" role="group" aria-label="Verlo en otro luchador"></div>
+      <p id="vtxt" role="status"></p>
+      <div class="row"></div>
+    </div>
+  </section>
+
+  <section id="pase" class="pane" hidden aria-label="Pase de batalla">
+    <!-- Atmospheric full-bleed lucha poster backdrop -->
+    <div class="bp-atmo" aria-hidden="true">
+      <div class="bp-atmo-rays"></div>
+      <div class="bp-atmo-glow"></div>
+      <div class="bp-atmo-dots"></div>
+      <div class="bp-petals">
+        <i style="left:6%;--d:15s;--dl:-2s;--drift:65px"></i>
+        <i style="left:19%;--d:18s;--dl:-8s;--drift:-45px"></i>
+        <i style="left:36%;--d:14s;--dl:-5s;--drift:80px"></i>
+        <i style="left:58%;--d:19s;--dl:-11s;--drift:-55px"></i>
+        <i style="left:78%;--d:16s;--dl:-3s;--drift:50px"></i>
+        <i style="left:92%;--d:17s;--dl:-9s;--drift:-65px"></i>
+      </div>
+    </div>
+
+    <div class="bp-picado" aria-hidden="true"></div>
+
+    <header class="bp-head">
+      <div class="bp-brand">
+        <div class="bp-sbadge"><span>T1</span></div>
+        <div class="bp-title-grp">
+          <small class="bp-eyebrow">Temporada 1 <b id="bp-timer">28d 14h</b></small>
+          <strong>Noche de Panteón</strong>
+        </div>
+      </div>
+
+      <div class="bp-subnav-wrap">
+        <div id="bp-subtabs" class="pills" role="tablist" aria-label="Vistas del pase">
+          <button data-v="track" role="tab" aria-selected="true" class="on">Recompensas</button>
+          <button data-v="quests" role="tab" aria-selected="false">Misiones<span class="bp-qt" id="bp-qt-cnt"></span></button>
+        </div>
+      </div>
+
+      <div class="bp-hctrl">
+        <div class="bp-prog" id="bp-prog" role="progressbar" aria-label="Nivel del Pase de Batalla">
+          <b><span id="bp-lvl-lbl">Nv. 1</span></b>
+          <div class="bp-pbar"><i id="bp-xp-fill"></i><em id="bp-xp-txt">0/300 XP</em></div>
+        </div>
+        <button id="bp-claim-all" class="bp-btn-claimall" hidden>¡Reclamar!</button>
+        <button id="bp-gold-btn" class="bp-btn-gold"></button>
+      </div>
+    </header>
+
+    <div class="bp-body">
+      <!-- Vista 1: Recompensas (Pop-out Hero Stage + Editorial Card + Cinta de 12 Niveles) -->
+      <div id="bp-view-track" class="bp-view">
+        <div class="bp-hero">
+          <div class="bp-spot-wrap">
+            <div id="bp-spot" class="bp-spot">
+              <div class="bp-spot-plate">
+                <canvas id="bp-spot-bg" class="bg"></canvas>
+                <div class="bp-stage-floor"></div>
+              </div>
+              <img id="bp-spot-img" class="bp-mu" alt="" decoding="async" draggable="false" hidden><canvas id="bp-spot-mu" class="bp-mu" hidden></canvas>
+              <div id="bp-spot-emb" class="bp-spot-emblem" hidden></div>
+              <div class="bp-spot-top">
+                <span id="bp-spot-lane" class="bp-lane-pill free">Gratis</span>
+                <span id="bp-spot-excl" class="bp-excl-pill" hidden>★ Exclusivo T1</span>
+              </div>
+              <div class="bp-spot-foot">
+                <span id="bp-spot-lvl" class="bp-lvl-stamp"><span>Nivel 1</span></span>
+                <span id="bp-spot-st" class="bp-state-stamp"></span>
+              </div>
+            </div>
+          </div>
+
+          <div id="bp-info" class="bp-info">
+            <div class="bp-info-eyebrow">
+              <span id="bp-info-rar" class="bp-info-rar"></span>
+              <span id="bp-info-meta" class="bp-info-meta">Nivel 1</span>
+            </div>
+            <h2 id="bp-info-name"></h2>
+            <p id="bp-info-desc" class="bp-desc"></p>
+            <hr class="bp-rule">
+            <div class="bp-info-side">
+              <div id="bp-cast" class="bp-cast-wrap" hidden>
+                <div class="bp-cast-head">Probar en <b id="bp-cast-name">Ajolote</b></div>
+                <div id="bp-cast-row" class="bp-cast-row"></div>
+              </div>
+              <div id="bp-actions" class="bp-actions"></div>
+            </div>
+            <div class="bp-tip">
+              <span id="bp-tip-txt" class="bp-tip-txt">Gana XP jugando luchas o completando misiones.</span>
+              <button id="bp-buy-lvl" class="bp-buy-lvl" title="Subir 1 nivel del pase"></button>
+            </div>
+          </div>
+        </div>
+
+        <div class="bp-track-shell">
+          <div class="bp-track-bar">
+            <div class="bp-track-legend">
+              <span><i style="background:#17a34f"></i>Reclamado</span>
+              <span><i style="background:var(--pink)"></i>¡Disponible!</span>
+              <span><i style="background:var(--yel)"></i>Nivel actual</span>
+              <span><i style="background:#5a455f"></i>Bloqueado</span>
+            </div>
+            <div class="bp-track-nav">
+              <button id="bp-jump" class="bp-jump-btn">Mi nivel</button>
+              <button id="bp-prev" class="bp-nav-btn" aria-label="Desplazar izquierda"><svg viewBox="0 0 24 24"><path d="M15 5 8 12l7 7"/></svg></button>
+              <button id="bp-next" class="bp-nav-btn" aria-label="Desplazar derecha"><svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></button>
+            </div>
+          </div>
+          <div class="bp-ribbon-outer">
+            <div class="bp-lane-labels">
+              <div class="bp-ll free">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 15 9l7 .7-5.3 4.8L18.3 22 12 18.2 5.7 22l1.6-7.5L2 9.7 9 9z"/></svg>
+                <b>Gratis</b>
+                <small id="bp-free-cnt">0/12</small>
+              </div>
+              <div class="bp-ll-mid">NV.</div>
+              <div class="bp-ll gold" id="bp-gold-lane-lbl">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 7.2c0-1 1.1-1.5 1.9-.9L8 9.2l3-5.1a1.15 1.15 0 0 1 2 0l3 5.1 3.6-2.9c.8-.6 1.9-.1 1.9.9L20 17.8a1.5 1.5 0 0 1-1.5 1.2h-13A1.5 1.5 0 0 1 4 17.8z"/></svg>
+                <b>Oro</b>
+                <small id="bp-gold-cnt">Bloq.</small>
+              </div>
+            </div>
+            <div id="bp-scroll" class="bp-scroll">
+              <div id="bp-grid" class="bp-grid">
+                <div class="bp-rail"><i id="bp-rail-fill"></i></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Vista 2: Misiones — Cartelera de Retos -->
+      <div id="bp-view-quests" class="bp-view" hidden>
+        <div class="bp-quests-scroll scroll">
+          <div class="bp-qsummary">
+            <div class="bp-qs-stats">
+              <div class="bp-qs-stat ok"><small>Completados</small><b id="bp-qs-done">0/8</b></div>
+              <div class="bp-qs-stat pink"><small>Por reclamar</small><b id="bp-qs-ready">0</b></div>
+              <div class="bp-qs-stat"><small>XP disponible</small><b id="bp-qs-xp">+0 XP</b></div>
+            </div>
+            <button id="bp-sim-xp" class="big" style="font-size:15px;padding:.45em .9em;border-width:3px">+150 XP rápido</button>
+          </div>
+          <div class="bp-quests-cols">
+            <div class="bp-qcol">
+              <div class="bp-qhead">
+                <h3><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="5"/><path d="M12 1v3M12 20v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M1 12h3M20 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>Retos del Día</h3>
+                <span>Reinicio en 11h 42m</span>
+              </div>
+              <div id="bp-q-daily" class="bp-qcol"></div>
+            </div>
+            <div class="bp-qcol">
+              <div class="bp-qhead season">
+                <h3><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 14.9 8.5 22 9.2l-5.3 4.8 1.6 7L12 17.3 5.7 21l1.6-7L2 9.2l7.1-.7z"/></svg>Desafíos de Panteón</h3>
+                <span>Temporada 1</span>
+              </div>
+              <div id="bp-q-season" class="bp-qcol"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div id="bp-fx" aria-hidden="true"></div>
+      <div id="bp-toast" role="status" aria-live="polite"></div>
+    </div>
+
+    <dialog id="bp-modal" aria-label="Desbloquear Pase Oro">
+      <div class="bp-mtop">
+        <div>
+          <h2>¡Pase Oro · Panteón!</h2>
+          <p>Desbloquea los 12 niveles dorados de la Temporada 1</p>
+        </div>
+        <button id="bp-mclose" class="bp-mclose" aria-label="Cerrar"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+      </div>
+      <div class="bp-mpicado" aria-hidden="true"></div>
+      <div class="bp-mbody">
+        <div id="bp-mshow" class="bp-mshow"></div>
+        <div class="bp-mperks">
+          <div><svg viewBox="0 0 24 24"><path d="M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4z"/></svg>2 trajes EXCLUSIVOS de Temporada 1</div>
+          <div><svg viewBox="0 0 24 24"><path d="M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4z"/></svg>5 trajes adicionales de lujo</div>
+          <div><svg viewBox="0 0 24 24"><path d="M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4z"/></svg>3 festejos animados para el ring</div>
+          <div><svg viewBox="0 0 24 24"><path d="M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4z"/></svg>+370 fichas de retorno directo</div>
+        </div>
+        <p id="bp-mstatus" style="font:600 13.5px/1.3 var(--txt);color:#d8c8dc"></p>
+        <div class="bp-mfoot">
+          <button id="bp-mclose2" class="flat">Ahora no</button>
+          <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+            <button id="bp-mtry" class="flat" hidden>Activar prueba gratis</button>
+            <button id="bp-mbuy" class="big"></button>
+          </div>
+        </div>
+      </div>
+    </dialog>
+  </section>
+  <section id="ajustes" class="pane" hidden>
+    <div class="scroll">
+      <div id="opts"><button id="oSnd" class="opt" aria-pressed="true"><b>Sonido</b><span></span></button><button id="oFull" class="opt" aria-pressed="false"><b>Pantalla completa</b><span></span></button><button id="bHow" class="opt"><b>Cómo se juega</b><span>Ver</span></button><button id="bKeys" class="opt"><b>Teclas originales</b><span>Restablecer</span></button></div>
+      <div id="keysbox"><h2>Controles</h2><p>Haz clic en una tecla para cambiarla. Presionen las suyas al mismo tiempo: las que su teclado sí registra se ponen amarillas.</p><div id="cards"></div></div>
+    </div>
+    <footer><p id="oFps"></p><button id="aBack" class="flat">Volver</button></footer>
+  </section>
+</main>
+
+<section id="modes">
+  <div id="mlist" role="radiogroup" aria-label="Modo de juego"></div>
+  <div id="fal"></div>
+  <footer id="pie"><button id="mBack" class="flat">Volver</button><p id="mTxt" role="status"></p><div id="mKeys" aria-hidden="true"><span><kbd></kbd> modo</span><span id="mOp"><kbd></kbd> duración</span></div><button id="mGo"><kbd>Espacio</kbd><span>¡Sortear mapa!</span></button></footer>
+</section>
+
+<section id="draw" hidden>
+  <div class="bg"><svg viewBox="-840 -840 1680 1680" aria-hidden="true"></svg></div>
+  <h2>El siguiente mapa es…</h2>
+  <div class="tira" aria-hidden="true"></div>
+  <div class="marco" aria-hidden="true"></div>
+  <div class="info" role="status"><h3></h3><p></p><p class="sub"></p></div>
+  <button id="dBack">Cambiar modo <kbd>Esc</kbd></button>
+</section>
+
+<dialog id="how">
+  <h2>Cómo se juega</h2>
+  <p class="lead">De dos a tres personas en la misma pantalla. Primero elijan luchador: el primero es del Jugador 1, el segundo del 2 y el tercero del 3. Todos pelean igual. Luego elijan el modo, y un sorteo decide el mapa.</p>
+  <div class="cols">
+    <dl>
+      <dt>Salto</dt><dd>Brinca hoyos y esquiva topes.</dd>
+      <dt>Plancha</dt><dd>Salto otra vez en el aire. Empuja a todos y agrieta la lona; la segunda la rompe.</dd>
+      <dt>Tope</dt><dd>Embestida que saca volando. En el aire sirve para regresar al ring.</dd>
+      <dt>Cuerdas</dt><dd>Rebotan y te lanzan más rápido, hasta que se caen. La Luna y la Azotea no tienen.</dd>
+    </dl>
+    <dl>
+      <dt>Chile</dt><dd>Corres más y das topes seguidos.</dd>
+      <dt>Tamal</dt><dd>Te vuelves gigante y casi nadie te mueve.</dd>
+      <dt>Silla</dt><dd>Tu siguiente tope es un sillazo.</dd>
+      <dt>Piñata</dt><dd>Explota y suelta premios. Aviéntala con un tope.</dd>
+    </dl>
+  </div>
+  <p class="note">¿Te caíste? En Rondas, o si se te acaban las vidas, pasas al público: mueve la mira y avienta jitomates con cualquiera de tus dos botones. En los demás modos regresas al ring en dos segundos.</p>
+  <p class="note">Cada lucha da fichas para comprar trajes y festejos en la Tienda. Son de adorno: nadie pega más fuerte.</p>
+  <p class="note">Tres personas en un teclado: algunos no registran muchas teclas a la vez. Pruébenlas en Ajustes; ahí también se cambian. O conecten un mando.</p>
+  <form method="dialog"><button class="big">Entendido</button></form>
+</dialog>
+
+<div id="pause" hidden>
+  <h2>Pausa</h2>
+  <button id="pGo" class="big">Seguir luchando</button>
+  <button id="pEnd" class="flat" hidden>Terminar lucha</button>
+  <button id="pHow" class="flat">Cómo se juega</button>
+  <button id="pOut" class="flat">Salir al menú</button>
+</div>
+
+<div id="champ" hidden>
+  <p></p>
+  <h2></h2>
+  <table><thead><tr><th></th><th></th><th>Tumbados</th><th>Topes</th><th>Planchas</th></tr></thead><tbody></tbody></table>
+  <p class="prize"></p>
+  <div class="row"><button id="cGo" class="big">Revancha <kbd>Espacio</kbd></button><button id="cMode" class="flat">Cambiar modo</button><button id="cOut" class="flat">Cambiar luchadores</button></div>
+</div>
+
+<div id="touch" hidden></div>
+<div id="fail" hidden><h2>No se pudo abrir el 3D</h2><p>Este navegador tiene desactivado WebGL 2. Activa la aceleración por hardware o abre el archivo en Chrome, Edge o Firefox actualizado.</p></div>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>

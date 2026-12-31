@@ -1,0 +1,350 @@
+{
+  "suits": [
+    {
+      "id": "original",
+      "name": "Original",
+      "price": 0,
+      "r": 0
+    },
+    {
+      "id": "rayo",
+      "name": "Rayo",
+      "price": 0,
+      "r": 0,
+      "c": [
+        "#1fc26a",
+        "#e4ffd4",
+        "#43163c"
+      ],
+      "full": 1,
+      "m": 1,
+      "who": 1
+    },
+    {
+      "id": "dona",
+      "name": "Dona",
+      "price": 150,
+      "r": 1,
+      "c": [
+        "#74303a",
+        "#ffe6c9",
+        "#3d1420"
+      ],
+      "full": 1,
+      "m": 1,
+      "who": 0
+    },
+    {
+      "id": "sarape",
+      "name": "Sarape",
+      "price": 200,
+      "r": 1,
+      "c": [
+        "#d8202f",
+        "#fff3df",
+        "#0c5f6c"
+      ],
+      "m": 2,
+      "who": 4
+    },
+    {
+      "id": "talavera",
+      "name": "Talavera",
+      "price": 250,
+      "r": 1,
+      "c": [
+        "#f3f6ff",
+        "#dbe6ff",
+        "#1c3fb4"
+      ],
+      "full": 1,
+      "m": 1,
+      "who": 5
+    },
+    {
+      "id": "medianoche",
+      "name": "Medianoche",
+      "price": 300,
+      "r": 2,
+      "c": [
+        "#2b2670",
+        "#ffe79a",
+        "#120e3a"
+      ],
+      "full": 1,
+      "m": 1,
+      "who": 2
+    },
+    {
+      "id": "flamas",
+      "name": "Flamas",
+      "price": 400,
+      "r": 2,
+      "c": [
+        "#33202e",
+        "#ffd9a0",
+        "#c4231f"
+      ],
+      "full": 1,
+      "m": 2,
+      "who": 4
+    },
+    {
+      "id": "alebrije",
+      "name": "Alebrije",
+      "price": 500,
+      "r": 2,
+      "c": [
+        "#e3177d",
+        "#ffe98a",
+        "#0a8f97"
+      ],
+      "full": 1,
+      "m": 1,
+      "who": 3
+    },
+    {
+      "id": "oro",
+      "name": "Oro macizo",
+      "price": 900,
+      "r": 3,
+      "c": [
+        "#ffc21f",
+        "#fff7cf",
+        "#a35c06"
+      ],
+      "full": 1,
+      "m": 1,
+      "who": 0
+    },
+    {
+      "id": "cempasuchil",
+      "name": "Cempasúchil",
+      "price": 0,
+      "r": 2,
+      "bpOnly": 1,
+      "bpTier": 7,
+      "c": [
+        "#5b1a7a",
+        "#ffd21f",
+        "#0c7f8c"
+      ],
+      "full": 1,
+      "m": 1,
+      "who": 3
+    },
+    {
+      "id": "panteon",
+      "name": "Panteón Real",
+      "price": 0,
+      "r": 3,
+      "bpOnly": 1,
+      "bpTier": 12,
+      "c": [
+        "#1d0b1f",
+        "#ffd21f",
+        "#f5248c"
+      ],
+      "full": 1,
+      "m": 1,
+      "who": 0
+    }
+  ],
+  "celebrations": [
+    {
+      "id": "brazos",
+      "name": "Brazos arriba",
+      "price": 0,
+      "r": 0,
+      "who": 1,
+      "at": 0.45
+    },
+    {
+      "id": "cumbia",
+      "name": "Cumbia",
+      "price": 0,
+      "r": 0,
+      "who": 3,
+      "at": 0.3
+    },
+    {
+      "id": "forzudo",
+      "name": "Forzudo",
+      "price": 120,
+      "r": 1,
+      "who": 4,
+      "at": 0.5
+    },
+    {
+      "id": "trompo",
+      "name": "Trompo",
+      "price": 200,
+      "r": 1,
+      "who": 0,
+      "at": 0.08
+    },
+    {
+      "id": "lagartijas",
+      "name": "Lagartijas",
+      "price": 280,
+      "r": 2,
+      "who": 2,
+      "at": 0.2
+    },
+    {
+      "id": "maroma",
+      "name": "Maroma",
+      "price": 400,
+      "r": 3,
+      "who": 5,
+      "at": 0.62
+    }
+  ],
+  "rarityNames": [
+    "Común",
+    "Raro",
+    "Épico",
+    "Leyenda"
+  ],
+  "rarityColors": [
+    [
+      "#f6ead0",
+      "#ead9b2",
+      "#f6ead0"
+    ],
+    [
+      "#46aefc",
+      "#1878dc",
+      "#0c3f8c"
+    ],
+    [
+      "#bb58ff",
+      "#8a2be2",
+      "#430f80"
+    ],
+    [
+      "#ffd83d",
+      "#ffae00",
+      "#8a4300"
+    ]
+  ],
+  "package": {
+    "id": "feria",
+    "name": "Paquete Feria",
+    "t": [
+      "alebrije",
+      "sarape"
+    ],
+    "f": [
+      "trompo"
+    ],
+    "off": 0.78,
+    "cast": [
+      {
+        "c": 3,
+        "t": "alebrije",
+        "p": [
+          "fest",
+          "cumbia",
+          0.3
+        ],
+        "yaw": 0.1,
+        "d": 9.4,
+        "y": 1.3
+      },
+      {
+        "c": 4,
+        "t": "sarape",
+        "p": [
+          "fest",
+          "forzudo",
+          0.5
+        ],
+        "x": -1.25,
+        "z": -0.9,
+        "yaw": 0.3
+      },
+      {
+        "c": 0,
+        "t": "alebrije",
+        "p": [
+          "gesto",
+          0,
+          0.5
+        ],
+        "x": 1.25,
+        "z": -0.9,
+        "yaw": -0.35
+      }
+    ]
+  },
+  "fighters": [
+    {
+      "name": "AJOLOTE",
+      "main": "#ff4b97",
+      "soft": "#ffd3e2",
+      "deep": "#a90f4f",
+      "skin": "#c98658",
+      "tc": "#1d0b1f",
+      "bg": "#ffd3e2",
+      "apodo": "El remolino de Xochimilco",
+      "grito": "¡YUJU!"
+    },
+    {
+      "name": "NOPALÓN",
+      "main": "#17a34f",
+      "soft": "#d6f07a",
+      "deep": "#0a5a33",
+      "skin": "#a9693f",
+      "tc": "#1d0b1f",
+      "bg": "#ffc213",
+      "apodo": "La espina que no se dobla",
+      "grito": "¡AJÚA!"
+    },
+    {
+      "name": "TECOLOTE",
+      "main": "#2a4be0",
+      "soft": "#f6ead0",
+      "deep": "#14237a",
+      "skin": "#dba274",
+      "tc": "#f6ead0",
+      "bg": "#ffc213",
+      "apodo": "El ojo de la medianoche",
+      "grito": "¡UUU!"
+    },
+    {
+      "name": "CATRINA",
+      "main": "#8b35d9",
+      "soft": "#fff3df",
+      "deep": "#3f1273",
+      "skin": "#e2ab82",
+      "tc": "#f6ead0",
+      "bg": "#ff8fbd",
+      "f": true,
+      "apodo": "La elegancia eterna",
+      "grito": "¡OLÉ!"
+    },
+    {
+      "name": "JAGUAR",
+      "main": "#f79a14",
+      "soft": "#fff0cf",
+      "deep": "#7a3606",
+      "skin": "#b9763f",
+      "tc": "#1d0b1f",
+      "bg": "#7fd3d6",
+      "apodo": "La garra de la selva",
+      "grito": "¡GRRRR!"
+    },
+    {
+      "name": "TLACUACHE",
+      "main": "#14bdb4",
+      "soft": "#fff6ea",
+      "deep": "#0a5662",
+      "skin": "#a79fae",
+      "tc": "#1d0b1f",
+      "bg": "#ffb27a",
+      "apodo": "El muertito mentiroso",
+      "grito": "¡TARÁN!"
+    }
+  ]
+}

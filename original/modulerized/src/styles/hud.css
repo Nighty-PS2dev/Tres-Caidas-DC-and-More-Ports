@@ -1,0 +1,56 @@
+/* ---- marcador ---- */
+#hud{position:fixed;top:max(12px,env(safe-area-inset-top));left:0;right:0;display:none;justify-content:center;gap:var(--gap);pointer-events:none;padding:0 170px;z-index:10}
+body[data-s=play] #hud{display:flex}
+.pl{flex:0 1 250px;min-width:0;height:62px;display:grid;grid-template-columns:62px 1fr;background:var(--paper);border-radius:6px;overflow:hidden;position:relative;transition:transform .35s cubic-bezier(.2,.8,.2,1)}
+.pl img{width:62px;height:62px;display:block}
+.pl div{padding:3px 10px 0 11px;min-width:0}
+.pl small,#champ small{font:inherit;opacity:.62;margin-right:.35em}
+.pl b{display:block;font:400 calc(25px*var(--fit,1))/1.2 var(--disp);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pl em{font:600 13px/1.1 var(--txt);color:color-mix(in srgb,var(--ink) 72%,var(--paper));white-space:nowrap;display:none}
+.pips{display:flex;gap:5px;margin-top:4px;max-width:168px}
+.pips i{flex:0 1 26px;width:26px;height:12px;border-radius:3px;background:color-mix(in srgb,var(--ink) 17%,var(--paper));transition:background .3s,transform .5s cubic-bezier(.2,1.2,.3,1)}
+.pips i.w{background:var(--c)}.pips i.new{transform:scale(1.35,1.6)}
+/* puntos, segundos y reloj de los otros modos */
+.pl strong{position:absolute;right:12px;top:0;bottom:0;display:grid;place-items:center;font:400 44px/1 var(--disp);font-variant-numeric:tabular-nums;background:linear-gradient(90deg,transparent,var(--paper) 10px);padding-left:12px}.pl strong[hidden]{display:none}
+.pl strong.up{animation:up2 .4s cubic-bezier(.2,.8,.2,1)}@keyframes up2{0%{transform:scale(1.7);color:var(--red)}}
+.pips.bar{margin-right:44px}.pips.bar i{flex:1;background:linear-gradient(var(--c),var(--c)) 0 0/calc(var(--p,0)*100%) 100% no-repeat color-mix(in srgb,var(--ink) 17%,var(--paper))}
+.pl.has{box-shadow:0 0 0 5px var(--yel)}.pl.has strong{color:var(--red)}
+.clock{flex:0 0 auto;align-self:start;min-width:104px;height:62px;padding:0 14px;display:grid;place-items:center;background:var(--ink);color:var(--paper);border-radius:6px;font:400 44px/1 var(--disp);font-variant-numeric:tabular-nums;letter-spacing:.02em}
+.clock.hot{background:var(--red)}
+.pl.out img{filter:grayscale(1) contrast(.8)}
+.pl.out em,.pl.pu em{display:block;margin-top:2px}.pl.out .pips,.pl.pu .pips{display:none}
+.pl u{position:absolute;left:62px;right:0;bottom:0;height:5px;background:var(--c);transform-origin:0 50%;transform:scaleX(0)}
+
+/* ---- letreros ---- */
+#banner{position:fixed;inset:0;display:grid;place-content:center;justify-items:center;text-align:center;pointer-events:none;z-index:12;padding-bottom:9vh}
+#banner b{font:400 min(19vw,31vh)/.84 var(--disp);text-transform:uppercase;color:var(--paper);-webkit-text-stroke:.09em var(--ink);paint-order:stroke fill;white-space:nowrap;letter-spacing:.005em}
+#banner span{font:600 clamp(16px,1.7vw,22px)/1.2 var(--txt);background:var(--ink);color:var(--paper);padding:7px 14px 8px;border-radius:5px;margin-top:.8em;max-width:90vw}
+#banner span:empty{display:none}
+#banner.top{align-content:start;padding:calc(max(12px,env(safe-area-inset-top)) + 78px) 0 0}
+#banner.top b{font-size:min(9vw,13vh)!important}#banner.win b{font-size:min(15vw,24vh)!important}#banner.win span{font-size:clamp(16px,1.7vw,22px)!important}#banner.top span{margin-top:.5em;font-size:clamp(15px,1.3vw,18px)}
+#banner>*{opacity:0}
+#banner.in b{animation:stamp var(--d,1.5s) both}#banner.in span{animation:sub var(--d,1.5s) both}
+@keyframes stamp{0%{opacity:0;transform:scale(1.7)}9%{opacity:1;transform:scale(.96)}14%{transform:none}88%{opacity:1;transform:none}100%{opacity:0;transform:scale(.97)}}
+@keyframes sub{0%,12%{opacity:0;transform:translateY(8px)}22%,88%{opacity:1;transform:none}100%{opacity:0}}
+
+/* ---- logo y carga ---- */
+.logo{--f:clamp(30px,min(5.6vw,10.6vh),84px);font:400 var(--f)/.86 var(--slab);text-transform:uppercase;transform:rotate(-5deg);transform-origin:0 50%;display:inline-grid;justify-items:start}
+.logo span{position:relative;z-index:1;color:#25b6f2;-webkit-text-stroke:.13em #fff;paint-order:stroke fill;white-space:nowrap}
+.logo span+span{color:var(--pink);margin-left:.18em;font-size:1.04em;margin-top:.13em}
+.logo span::before{content:attr(data-t);position:absolute;left:.05em;top:.07em;z-index:-1;color:var(--ink);-webkit-text-stroke:.26em var(--ink)}
+#load{position:fixed;inset:0;z-index:40;display:none;place-content:center;justify-items:center;gap:7vh;background:radial-gradient(circle,#ffd644,#ff9d12)}body[data-s=load] #load{display:grid}
+#load .logo{--f:min(17vw,23vh)}#load p{font:400 24px/1 var(--slab)}
+
+/* ---- barra ---- */
+#bar{position:fixed;inset:0 0 auto;height:var(--bar);z-index:20;display:none;grid-template-columns:1fr auto 1fr;align-items:center;gap:12px;padding:0 var(--pad);background:var(--ink);color:#fff}
+body:is([data-s=menu],[data-s=mode]) #bar{display:grid}
+#bar h1{font:400 clamp(20px,3.7vh,29px)/1 var(--slab);text-transform:uppercase;white-space:nowrap}
+#bar nav{display:flex;align-items:center;gap:12px}#bar .lb{display:none;background:#4a3a4d;color:#fff}#bar.pad .lb{display:block}
+#tabs{display:flex;gap:9px}
+#tabs button{width:clamp(46px,8.2vh,66px);height:calc(var(--bar) - 14px);border:3px solid #fff;border-radius:9px;background:var(--sky);transform:skewX(-9deg);display:grid;place-items:center;transition:background .15s,transform .18s cubic-bezier(.2,.8,.2,1)}
+#tabs svg{height:58%;aspect-ratio:1;fill:currentColor;transform:skewX(9deg)}
+#tabs button:hover{background:color-mix(in srgb,var(--sky) 70%,#fff)}#tabs .on,#tabs .on:hover{background:var(--pink);transform:skewX(-9deg) translateY(3px) scale(1.06)}
+#bar :focus-visible,.nav #bar :focus{outline-color:var(--yel);outline-offset:1px}
+#purse{justify-self:end;display:flex;gap:10px}#purse span{display:flex;align-items:center;gap:7px;min-width:88px;height:calc(var(--bar) - 22px);padding:0 14px 0 9px;border:2px solid #fff;border-radius:9px;background:#3a2740}#purse b{flex:1;text-align:right;font:400 18px/1 var(--slab);font-variant-numeric:tabular-nums}
+#purse i{display:grid}#purse svg,.coin svg{width:24px;height:24px;fill:var(--yel)}#purse span+span svg,.coin svg{fill:#b06bff}#purse .f,.coin .f{fill:#fff}
+.coin{display:inline-flex;align-items:center;gap:6px;vertical-align:middle}.coin svg{stroke:#fff;stroke-width:1.500;paint-order:stroke}.coin b{font:inherit}
