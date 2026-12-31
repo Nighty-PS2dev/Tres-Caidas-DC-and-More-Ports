@@ -28,7 +28,7 @@ void main(float3 pos:ATTR0,
     N=N/sqrt(max(dot(N,N),.000001));
     w.xyz+=N*style.x;
     clip=float4(dot(w,vp[0]),dot(w,vp[1]),dot(w,vp[2]),dot(w,vp[3]));
-    color=float4(rgb,1);
+    color=float4(mix3(rgb,float3(29,11,31)/255.0,style.w),1);
     normal=float4(N,w.y);
     view=float4(eye.xyz-w.xyz,1);
     tint=bounce;

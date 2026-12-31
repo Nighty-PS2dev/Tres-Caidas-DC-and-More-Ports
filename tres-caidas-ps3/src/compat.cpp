@@ -1,4 +1,5 @@
 #include "roster.h"
+#include "timing.h"
 #include <algorithm>
 namespace roster {
 Model models[6];
@@ -11,6 +12,8 @@ namespace {
 struct ScreenCache {
     Mat4 clip[19];
     bool valid[19];
+    bool shellReady;
+    V3 shell[32768];
     Projected screen[32768],ink[32768];
 };
 alignas(128) static ScreenCache caches[6];
@@ -23,7 +26,9 @@ static V3 localDir(const Mat4 &m,V3 d){
 alignas(128) uint32_t safePaper[912*684];
 void (*lobbyLayer)(uint32_t *);
 unsigned lobbyRevision;
+static bool solidPaper;
 void preparePaper(int star){
+    solidPaper=star==-5 && !lobbyLayer;
     static int cached=-2;
     static unsigned revision=~0u;
     if(cached==star && revision==lobbyRevision)return;
@@ -65,11 +70,20 @@ int compat_draw(const Fighter &f,float ghost,float rim,V3 eye){
     unsigned count=far?m.lowCount:m.source->indices;
     unsigned shade=unsigned(ghost*150);
     ScreenCache &cache=caches[f.idx];
+    auto &timer=timing::meter();
+    unsigned prep=timer.now();
+    if(!cache.shellReady){
+        for(unsigned i=0;i<m.source->vertices;i++)
+            cache.shell[i]=v3_add(m.vertices[i].p,v3_scale(v3_norm(m.vertices[i].n),.028f));
+        cache.shellReady=true;
+    }
     Projected *screen=cache.screen;
     static BoneRanges ranges[6][2];
     BoneRanges &range=ranges[f.idx][far];
     if(!range.first[19] && !range.split(m,index,count))return 0;
+    timer.end(timing::Skin,prep);
     for(int j=0;j<19;j++){
+        unsigned skinStart=timer.now();
         if(range.first[j]==range.first[j+1])continue;
         const Mat4 &world=f.nodes[boneNode[j]].world;
         Mat4 clip;
@@ -81,7 +95,7 @@ int compat_draw(const Fighter &f,float ghost,float rim,V3 eye){
             for(unsigned i=m.first[j];i<m.first[j+1];i++){
                 const V3 &v=m.vertices[i].p;
                 // geometry.wi: expand in model space before bone transforms.
-                V3 shell=v3_add(v,v3_scale(v3_norm(m.vertices[i].n),.028f));
+                const V3 &shell=cache.shell[i];
                 float cw=a[12]*shell.x+a[13]*shell.y+a[14]*shell.z+a[15];
                 Projected &ink=cache.ink[i];
                 if(cw<.12f || cw>60)ink.z=0;
@@ -100,6 +114,8 @@ int compat_draw(const Fighter &f,float ghost,float rim,V3 eye){
                 p.z=64*inv;
             }
         }
+        timer.end(timing::Skin,skinStart);
+        unsigned rasterStart=timer.now();
         // Flat rasterization reads only the leading vertex. Delay all normal
         // and color work until a front face covers a possible pixel center.
         V3 light=localDir(world,v3(5,19,11.5f));
@@ -117,10 +133,28 @@ int compat_draw(const Fighter &f,float ghost,float rim,V3 eye){
             }
             return c;
         };
+        // Bounded working set; preserve triangle order including clipped faces.
+        unsigned visible[256],used=0;
+        Pixel colors[256];
+        auto flush=[&](){
+            if(!used)return;
+            timer.end(timing::Raster,rasterStart);
+            unsigned begin=timer.now();
+            for(unsigned k=0;k<used;k++)colors[k]=color(index[visible[k]]);
+            timer.end(timing::Light,begin);
+            rasterStart=timer.now();
+            for(unsigned k=0;k<used;k++){
+                const uint16_t *ix=index+visible[k];
+                const Projected &p=screen[ix[0]],&q=screen[ix[1]],&r=screen[ix[2]];
+                r_rast_tri(p.x,p.y,p.z,colors[k],q.x,q.y,q.z,0,r.x,r.y,r.z,0,0);
+            }
+            used=0;
+        };
         for(unsigned i=range.first[j];i<range.first[j+1];i+=3){
             const uint16_t *ix=index+i;
             const Projected &p=screen[ix[0]],&q=screen[ix[1]],&r=screen[ix[2]];
             if(!p.z || !q.z || !r.z){
+                flush();
                 float v[3][4];
                 for(int k=0;k<3;k++){
                     V3 u=m.vertices[ix[k]].p;
@@ -135,18 +169,25 @@ int compat_draw(const Fighter &f,float ghost,float rim,V3 eye){
                 return edge==ceilf(b-.5f) && edge==ceilf(c-.5f);
             };
             if(empty(p.y,q.y,r.y)||empty(p.x,q.x,r.x))continue;
-            r_rast_tri(p.x,p.y,p.z,color(ix[0]),q.x,q.y,q.z,0,r.x,r.y,r.z,0,0);
+            visible[used++]=i;
+            if(used==256)flush();
         }
+        flush();
+        timer.end(timing::Raster,rasterStart);
     }
+    unsigned inkStart=timer.now();
     // Draw back faces only, after all bones, against the body depth.
     if(ghost<.5f){
         for(unsigned i=0;i<count;i+=3){
             const Projected &a=cache.ink[index[i]],&b=cache.ink[index[i+1]],&c=cache.ink[index[i+2]];
             if(!a.z || !b.z || !c.z)continue;
             if((b.x-a.x)*(c.y-a.y)<=(c.x-a.x)*(b.y-a.y))continue;
+            float row=ceilf(a.y-.5f);
+            if(row==ceilf(b.y-.5f) && row==ceilf(c.y-.5f))continue;
             r_rast_tri(a.x,a.y,a.z,0xff1d0b1f,b.x,b.y,b.z,0,c.x,c.y,c.z,0,3);
         }
     }
+    timer.end(timing::Ink,inkStart);
     return count/3;
 }
 
@@ -164,7 +205,7 @@ void compat_safe(Pixel *out,bool lobby){
     for(int y=0;y<684;y++){
         int sy=(2*y+1)*480/1368;
         // In gameplay 204 scanlines repeat. Lobby paper has its own sampling grid.
-        if(!lobby && y && sy==(2*y-1)*480/1368){
+        if((!lobby || solidPaper) && y && sy==(2*y-1)*480/1368){
             memcpy(out,out-912,912*sizeof(Pixel));
             out+=912;
             continue;

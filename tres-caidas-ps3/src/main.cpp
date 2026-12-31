@@ -17,6 +17,7 @@
 #include <unistd.h>
 #include <string.h>
 #include <sys/time.h>
+#include "timing.h"
 #include <io/pad.h>
 #include <rsx/rsx.h>
 #include <sysutil/video.h>
@@ -1291,6 +1292,8 @@ int main(int argc, char **argv) {
         fx_update(frame_dt);
 
 
+        auto &meter=timing::meter();
+        meter.active=diagnostics;
         unsigned beginRender=diagnostics?micros():0;
         r_budget_begin(90000);
         const bool lobby=mode==M_LOBBY || mode==M_MODESEL;
@@ -1348,6 +1351,7 @@ int main(int argc, char **argv) {
                       curBuf,(u32*)(staging+offset),sourceOffset+offset);
         }
 #endif
+        meter.end(timing::Room,beginRender);
         caras=0;
         if(mode==M_GAME){
             for(int p=0;p<nply;p++) if(!plys[p].elim&&!plys[p].sim.out&&!(winner<0&&round_over_t<=0&&plys[p].sim.safe>0&&sinf(plys[p].sim.safe*34)>.35f))
@@ -1360,8 +1364,8 @@ int main(int argc, char **argv) {
         } else if(mode==M_CHARSEL && pv_ch>=0) caras=drawModel(pv,0,.6f,cam.eye);
 
 
+        unsigned uiStart=meter.now();
 #ifndef RSX_COMPAT
-
         // A flip slot keeps its own transparent UI. Invalidate on overlays,
         // profile changes, selection changes and every exit from the room.
         static Account cachedVest[2]={};
@@ -1477,11 +1481,16 @@ int main(int argc, char **argv) {
 #endif
             snprintf(line,sizeof(line),"%s  %d FPS  %u.%u ms  %d tri  %u DC",route,fps_show,
                      frameAvg/1000,(frameAvg/100)%10,caras,draws);
-            ui_quad(6,4,634,54,0xe01d0b1f);
+            ui_quad(6,4,634,101,0xe01d0b1f);
             ui_text(12,5,0xff2ee66b,line);
             snprintf(line,sizeof(line),"PPU %u.%u ms   flip %u.%u ms",
                      renderAvg/1000,(renderAvg/100)%10,waitAvg/1000,(waitAvg/100)%10);
             ui_text(12,28,0xff2ee66b,line);
+            const unsigned *t=meter.avg;
+            snprintf(line,sizeof(line),"us SALA %u SKIN %u LUZ %u RAST %u",t[0],t[1],t[2],t[3]);
+            ui_text(12,51,0xff2ee66b,line);
+            snprintf(line,sizeof(line),"BORDE %u UI %u ESC %u DMA %u",t[4],t[5],t[6],t[7]);
+            ui_text(12,74,0xff2ee66b,line);
         }
         ui_flush();
 #ifndef RSX_COMPAT
@@ -1489,13 +1498,19 @@ int main(int argc, char **argv) {
             r_set_framebuffer(nullptr);
             needsClear[curBuf]=uiDirty;
             if(uiDirty)gpu_ui(staging+offset+SceneBytes+SkinBytes,sourceOffset+offset+SceneBytes+SkinBytes);
+            meter.end(timing::UI,uiStart);
         } else
 #endif
         {
+            meter.end(timing::UI,uiStart);
+            unsigned scaleStart=meter.now();
             compat_safe((u32*)(staging+offset),lobby);
+            meter.end(timing::Scale,scaleStart);
+            unsigned dmaStart=meter.now();
             __asm__ volatile("sync" ::: "memory");
             rsxSetTransferData(context,GCM_TRANSFER_MAIN_TO_LOCAL,
                                colorOffset[curBuf]+(18*1280+184)*4,width*4,sourceOffset+offset,912*4,912*4,684);
+            meter.end(timing::Dma,dmaStart);
         }
         unsigned beforeWait=diagnostics?micros():0;
         /* flip */
@@ -1519,6 +1534,7 @@ int main(int argc, char **argv) {
             frameAvg=unsigned(now-fps_t0)*1000u/fps_frames;
             fps_show = (int)(fps_frames * 1000 / (now - fps_t0));
             if(samples){
+                meter.finish(samples);
                 renderAvg=renderUs/samples;
                 waitAvg=waitUs/samples;
                 renderUs=waitUs=samples=0;

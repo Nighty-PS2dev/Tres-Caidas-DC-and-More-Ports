@@ -1,4 +1,5 @@
 #include "gpu.h"
+#include "timing.h"
 #include "vestdata.h"
 #include "roster.h"
 using namespace roster;
@@ -187,7 +188,9 @@ void gpu_begin(u32 target,bool lobby,int star,int slot,u32 *pixels,u32 address){
     }
     currentStar[slot]=lobby?star:-2;
     __asm__ volatile("sync" ::: "memory");
+    unsigned dmaStart=timing::meter().now();
     if(lobby && !room)rsxSetTransferData(ctx,GCM_TRANSFER_MAIN_TO_LOCAL,target+(Y*1280+X)*4,1280*4,address,W*4,W*4,H);
+    if(lobby && !room)timing::meter().end(timing::Dma,dmaStart);
     gcmSurface s={};
     s.colorFormat=GCM_SURFACE_X8R8G8B8;s.colorTarget=GCM_SURFACE_TARGET_0;
     s.colorOffset[0]=target;s.colorPitch[0]=1280*4;
@@ -275,7 +278,11 @@ void gpu_effects(){
 int gpu_fighter(const Fighter &f,float ghost,float rim,V3 eye){
     if(unsigned(f.idx)>=6 || unsigned(f.skin)>=11)return 0;
     GpuMesh &g=meshes[f.idx];
+    auto &timer=timing::meter();
+    unsigned start=timer.now();
     cacheColors(f.idx,f.skin);
+    timer.end(timing::Light,start);
+    start=timer.now();
     if(cpuSkin){
         const Model &m=models[f.idx];
         if(player>=3)return 0;
@@ -291,6 +298,8 @@ int gpu_fighter(const Fighter &f,float ghost,float rim,V3 eye){
         bind(0,g.vb,24,3);
         bind(2,g.vb+12,24,3);
     }
+    timer.end(timing::Skin,start);
+    start=timer.now();
     bind(3,g.color[g.ready[f.skin]?f.skin:0],12,3);
     const V3 root=f.nodes[N_ROOT].pos;
     float distance=v3_len(v3_sub(eye,root));
@@ -309,14 +318,21 @@ int gpu_fighter(const Fighter &f,float ghost,float rim,V3 eye){
         gpu_draws++;
     };
     draw(far);
+    timer.end(timing::Raster,start);
     // Skip the shell for dimmed silhouettes.
     if(ghost<.5f){
+        start=timer.now();
+        // Ink is constant. Reuse the colour-only FP, retaining VP and bones.
+        rsxLoadFragmentProgramLocation(ctx,&flat.fp,flat.frag,GCM_LOCATION_RSX);
         float ink[]={ .028f,0,0,1};
         rsxLoadVertexProgramParameterBlock(ctx,cpuSkin?5:8,1,ink);
         rsxSetDepthWriteEnable(ctx,0);
         rsxSetCullFace(ctx,GCM_CULL_FRONT);
         draw(far);
         rsxSetDepthWriteEnable(ctx,1);
+        const Program &body=cpuSkin?world:model;
+        rsxLoadFragmentProgramLocation(ctx,&body.fp,body.frag,GCM_LOCATION_RSX);
+        timer.end(timing::Ink,start);
         count*=2;
     }
     return count/3;

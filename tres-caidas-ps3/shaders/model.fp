@@ -20,5 +20,5 @@ float4 main(float4 rgb:COLOR0,float4 pos:WPOS,float4 n:TEXCOORD0,
     c=lerp(lerp(light,ghost,mode.y),c,bc.w);
     c=max(c,0.0);
     float3 srgb=lerp(12.92*c,1.055*pow(c,1.0/2.4)-.055,step(.0031308,c));
-    return float4(lerp(srgb,float3(29,11,31)/255.0,mode.w),1);
+    return float4(srgb,1);
 }
