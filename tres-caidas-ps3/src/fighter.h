@@ -90,5 +90,34 @@ extern const char *FEST_NAMES[6];
    camYaw: yaw de camara para que el luchador mire al frente. */
 void fighter_menu(Fighter *f, float dt, int celebrate, float camYaw,int focus=0);
 
+/* State for the base idle used by the shop's detail scene.  This is the
+   animation.fa/lE path, not the lobby's fighter_menu idle. */
+struct DetailAnim {
+    /* The reference uses a 19-bone cur/tgt array.  Keep that layout here;
+       Fighter's ten-joint array is only a destination for the rig. */
+    float cur[57], tgt[57];
+    float time, hy, y, x, sp, lx, rx, wing, tail;
+    float sn, headY, headZ, gx, gy, px, py;
+    float eyeL, eyeR, brow, jaw;
+    float cL, cR, cx, cy, cb, cj;
+    float blink, blinkTimer, look;
+    float ez, ex, vz, vx, lz, ly, lxFace;
+    float air, lie;
+    /* JavaScript accumulates these clocks in double precision.  In particular,
+       branch thresholds at .5/.8 and clip durations must not move a tick. */
+    double clipT, clipPreviousT, clipDuration, wait;
+    int gestureCount, gestureSlot;
+    int snap;
+    bool fly, initialized;
+    bool clipActive, clipGesture;
+    /* z3() in the reference: false means use the fighter's look value. */
+    bool hasGaze;
+    float gazeX, gazeY;
+    DetailAnim();
+};
+/* Devuelve air: el loop del detalle lo suma a la altura del grupo, como
+   hace el llamada a animation.fa en la referencia. */
+float fighter_detail(Fighter *f, DetailAnim &anim, double dt, float yaw, bool still=false, bool free=true);
+
 extern const int boneNode[19];
 #endif

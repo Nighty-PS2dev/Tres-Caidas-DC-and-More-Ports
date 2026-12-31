@@ -1,10 +1,12 @@
 #include "account.h"
 #include "canvas.h"
+#include "shop.h"
 #include <cassert>
 #include <cstdio>
 #include <string>
 
 const char *FIGHTER_NAMES[6]={"J1"}, *SKIN_NAMES[11], *FEST_NAMES[6];
+extern const uint32_t FIGHTER_MAIN[6]={0xff4b97,0x17a34f,0x2a4be0,0x8b35d9,0xf79a14,0x14bdb4};
 static std::string labels;
 void ui_text(float,float,uint32_t,const char *s){labels+=s;}
 void ui_panel(float,float,float,float,uint32_t,uint32_t){}
@@ -14,10 +16,15 @@ void ui_bar(float,float,float,float,float,uint32_t,uint32_t){}
 namespace art {
 void label(int,int,int,const char *s,unsigned,Face,bool){labels+=s;}
 void image(int,int,int,int,int,bool,int,int){}
+void labelScaled(int,int,int,const char*,unsigned,Face,bool,float){}
 void paragraph(int,int,int,const char*){}
 void card(int,int,int,int,unsigned,bool){}
 void celebrate(){}
 void confetti(){}
+}
+namespace shop {
+bool load(){return true;}
+void image(int,int,int,int,int,bool,unsigned,int,int){}
 }
 int main(int argc,char **){
     if(argc>1){
@@ -39,6 +46,37 @@ int main(int argc,char **){
         }
         return 0;
     }
+    Account store{};
+    store.data.reset();
+    store.open(1);
+    const int shelves[3][7]={{17,8,16,6,5},{2,3,4,5,6,7,8},{13,14,15,16}};
+    for(int k=0;k<3;k++){
+        for(int item:shelves[k]){
+            if(!item)break;
+            assert(store.selectedItem()==item);
+            store.navigate(1,0);
+        }
+        assert(store.selectedItem()==shelves[k][0]);
+        store.cycleShelf(1);
+    }
+    store.openDetail();
+    int ch=store.detailChar;
+    for(int i=0;i<6;i++)store.navigate(1,0);
+    assert(ch==store.detailChar && store.selectedItem()==7);
+    store.data.coins=0;
+    assert(!store.accept());
+    store.data.coins=5000;
+    int balance=5000-store.data.price(17);
+    assert(store.accept() && store.data.owned(17));
+    for(int item:{7,3,14}){
+        assert(store.selectedItem()==item);
+        store.accept();
+        assert((item<11?store.data.skin[ch]:11+store.data.fest[ch])==item);
+        assert(!store.accept() && store.data.coins==balance);
+        store.navigate(0,1);
+    }
+    store.closeDetail();
+    assert(store.selectedItem()==17);
     Account tasks{};
     tasks.data.reset();
     tasks.open(4);

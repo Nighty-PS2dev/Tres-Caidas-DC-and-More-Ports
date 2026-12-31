@@ -214,7 +214,7 @@ with TemporaryDirectory(dir="build") as temp:
     cpp = folder / "session.cpp"
     cpp.write_text(source, encoding="utf8")
     exe = folder / "session.exe"
-    libs = "account profile sim world cemetery math3d mesh arena rig tiles render compat crowd fx fighter ui canvas scenery"
+    libs = "account profile sim world cemetery math3d mesh arena rig tiles render compat crowd fx fighter ui canvas shop scenery"
     subprocess.run(["g++", "-std=gnu++11", "-Isrc", "-O2", "-DTEST_SIMD", str(cpp),
                     *["src/"+lib+".cpp" for lib in libs.split()], "-o", str(exe)], check=True)
     # Fixture loading is relative to the working directory. Isolate save slots.

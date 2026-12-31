@@ -8,7 +8,10 @@ import sys
 
 ROOT = Path(__file__).resolve().parent
 CONTENT = b"UP0001-TCPS30001_00-TRESCAIDASPS3001"
-RESOURCES = {"scenery.bin", "atlas.bin", "lobby.argb", "roster.bin", "lod.bin", "stars.argb", "patterns.argb", "dress.bin"}
+RESOURCES = {"scenery.bin", "atlas.bin", "lobby.argb", "roster.bin", "lod.bin", "stars.argb", "patterns.argb", "dress.bin", "shop.bin", "shop-lobby.argb", "shop-detail.argb"}
+# Overlay the corrected 01.06 (7ac7d1d).
+PATCH_RESOURCES = {"shop.bin", "shop-lobby.argb", "shop-detail.argb"}
+PATCH_FILES = {"USRDIR/EBOOT.BIN", "PARAM.SFO", "ICON0.PNG"} | {"USRDIR/"+name for name in PATCH_RESOURCES}
 
 
 def metadata(data):
@@ -42,7 +45,7 @@ def classify(stage):
     if sfo["CATEGORY"] == "HG" and sfo["BOOTABLE"] == 1 and files == required:
         return "FULL"
     if (stage == ROOT/"build/patch" and sfo["CATEGORY"] == "HG" and sfo["BOOTABLE"] == 1
-            and files == {"USRDIR/scenery.bin", "USRDIR/atlas.bin", "USRDIR/lobby.argb", "USRDIR/EBOOT.BIN", "PARAM.SFO", "ICON0.PNG"}):
+            and files == PATCH_FILES):
         base = ROOT/"build/pkg"
         if classify(base) == "FULL" and all((base/f).read_bytes() == (stage/f).read_bytes() for f in files):
             return "PATCH"
@@ -62,7 +65,7 @@ def publish(pkg, stage):
     desktop = ctypes.create_unicode_buffer(32768)
     if ctypes.windll.shell32.SHGetFolderPathW(None, 0x10, None, 0, desktop):
         raise OSError("Escritorio de Windows")
-    folders = {"FULL": Path(desktop.value)/"pkgs", "PATCH": Path(desktop.value)/"patches"}
+    folders = {"FULL": Path(desktop.value)/"Landy_Proyectos"/"ps3"/"pkgs", "PATCH": Path(desktop.value)/"Landy_Proyectos"/"ps3"/"patches"}
     for folder in folders.values():
         folder.mkdir(exist_ok=True)
     digest = hashlib.sha256(data).hexdigest()

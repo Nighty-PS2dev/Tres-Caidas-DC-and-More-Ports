@@ -63,6 +63,9 @@ ifdef ORIGINAL
 	node tests/presentation.cjs "$(ORIGINAL)"
 	node tests/interface.cjs "$(ORIGINAL)"
 endif
+	$(HOST_CXX) -O2 -std=gnu++11 -Isrc tests/detail.cpp src/fighter.cpp src/math3d.cpp src/rig.cpp -o build/detail.exe
+	./build/detail.exe
+	python tests/shop_assets_test.py
 	python tests/assets.py
 	python tests/fixtures.py
 	$(HOST_CXX) -O2 -std=gnu++11 -Isrc -DTEST_SIMD tests/geometry.cpp src/compat.cpp $(HOST_SRCS) -o build/geometry_test.exe
@@ -80,7 +83,7 @@ build/pkg/USRDIR/EBOOT.BIN: $(TARGET).elf
 pkg: build/pkg/USRDIR/EBOOT.BIN assets/ICON0.PNG
 	cp assets/*.argb assets/*.bin build/pkg/USRDIR/
 	cp assets/ICON0.PNG build/pkg/
-	sed 's/01[.]00/01.06/g' $(PS3DEV)/bin/sfo.xml > build/pkg.xml
+	sed 's/01[.]00/01.07/g' $(PS3DEV)/bin/sfo.xml > build/pkg.xml
 	$(PS3DEV)/bin/sfo --title "$(TITLE)" --appid "$(APPID)" -f build/pkg.xml build/pkg/PARAM.SFO
 	$(PS3DEV)/bin/pkg --contentid $(CONTENTID) build/pkg/ $(TARGET).pkg
 	$(PS3DEV)/bin/package_finalize $(TARGET).pkg

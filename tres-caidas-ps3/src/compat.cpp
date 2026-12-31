@@ -1,7 +1,7 @@
 #include "roster.h"
 namespace roster {
 Model models[6];
-Pixel *stage,*names,*patterns;
+Pixel *stage,*shopStage,*shopDetailStage,*names,*patterns;
 Pixel paper[960*720];
 int lastStar=-2;
 }
@@ -26,10 +26,20 @@ void preparePaper(int star){
     static int cached=-2;
     static unsigned revision=~0u;
     if(cached==star && revision==lobbyRevision)return;
-    composeStage(lobbyLayer?-1:star);
-    for(int y=0;y<684;y++){
-        const Pixel *row=paper+960*((2*y+1)*720/1368);
-        for(int x=0;x<912;x++)safePaper[y*912+x]=row[(2*x+1)*960/1824];
+    if(star==-4){
+        // The detail plate is already native 640x480. Sample it directly
+        // onto the safe-output grid instead of expanding it to 960x720 and
+        // resampling it a second time.
+        for(int y=0;y<684;y++){
+            const Pixel *row=shopDetailStage+640*((2*y+1)*480/1368);
+            for(int x=0;x<912;x++)safePaper[y*912+x]=row[(2*x+1)*640/1824];
+        }
+    }else{
+        composeStage(star==-3?-3:(lobbyLayer?-1:star));
+        for(int y=0;y<684;y++){
+            const Pixel *row=paper+960*((2*y+1)*720/1368);
+            for(int x=0;x<912;x++)safePaper[y*912+x]=row[(2*x+1)*960/1824];
+        }
     }
     if(lobbyLayer)lobbyLayer(safePaper);
     cached=star;
