@@ -1,4 +1,5 @@
 #include "roster.h"
+#include <algorithm>
 namespace roster {
 Model models[6];
 Pixel *stage,*shopStage,*shopDetailStage,*names,*patterns;
@@ -26,7 +27,9 @@ void preparePaper(int star){
     static int cached=-2;
     static unsigned revision=~0u;
     if(cached==star && revision==lobbyRevision)return;
-    if(star==-4){
+    if(star==-5){
+        std::fill_n(safePaper,912*684,0xff166a71u);
+    }else if(star==-4){
         // The detail plate is already native 640x480. Sample it directly
         // onto the safe-output grid instead of expanding it to 960x720 and
         // resampling it a second time.

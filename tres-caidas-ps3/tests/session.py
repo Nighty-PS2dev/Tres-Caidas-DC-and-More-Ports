@@ -199,7 +199,7 @@ replace("        ui_flush();", "    audio_shutdown();", """
         assert(r_fb()[240*640+320]!=0);
     }
     auto capture0108=[&](const char *path){
-        int stage=account.page==6?-4:-3;
+        int stage=account.page==6?-5:-3;
         screens::prepare(false,0,false,0,0,true);
         if(lobbyLayer && account.page!=6){preparePaper(stage);lobbyLayer(safePaper);}
         compat_begin(stage);
@@ -217,7 +217,7 @@ replace("        ui_flush();", "    audio_shutdown();", """
                 rig_update(vestPhoto.nodes,F_NODE_COUNT);
             }
             if(account.dressCat>=0){
-                vestPhoto.nodes[N_ROOT].scl=v3(.84f,.84f,.84f);
+                vestPhoto.nodes[N_ROOT].scl=v3(1,1,1);
                 rig_update(vestPhoto.nodes,F_NODE_COUNT);
             }
             Camera captureCam;
@@ -225,15 +225,16 @@ replace("        ui_flush();", "    audio_shutdown();", """
             float width=account.dressCat<0?256.f:185.59375f;
             float top=74.796875f,height=280.40625f,bottom=top+height;
             float b=tanf(30.f*(float)M_PI/360.f),aspect=640.f/480.f;
-            float R=fmaxf(40.f,fminf(height,256.f*1.5f));
+            float R=fmaxf(40.f,fminf(height,width*1.5f));
             float A=2.62f*480.f/(2.f*b*R);
             float C=(left+width*.5f)/640.f*2.f-1.f;
             float L=1.f-2.f*bottom/480.f;
             float sb=sinf(.075f),cb=cosf(.075f);
-            captureCam.eye=v3(-C*b*aspect*A,sb*A-L*b*A*cb,A+L*b*A*sb);
+            captureCam.eye=v3(-C*b*aspect*A,sb*A-L*b*A*cb,cb*A+L*b*A*sb);
             captureCam.center=v3(captureCam.eye.x,captureCam.eye.y-sb*A,captureCam.eye.z-cb*A);
             captureCam.fovy=30.f*(float)M_PI/180.f;
             r_set_camera(&captureCam);
+            r_dressing(ch);
             compat_draw(vestPhoto,0,.7f,captureCam.eye);
         }
         account.draw(3);
@@ -244,13 +245,21 @@ replace("        ui_flush();", "    audio_shutdown();", """
         fclose(f);
     };
     account.data.reset();
-    account.open(6,3);
+    account.open(6,0);
     capture0108("../shot-vestidor.bgra");
     account.dressCat=1;
-    account.row=2;
+    account.row=4;
     capture0108("../shot-vestidor-trajes.bgra");
     account.data.reset();
     account.open(2);
+    account.data.tier=3;
+    account.data.claimed[0]=1;
+    account.available=account.data.collect(false);
+    account.row=2;
+    capture0108("../shot-free.bgra");
+    account.page=3;
+    capture0108("../shot-locked.bgra");
+    account.page=2;
     account.data.tier=12;
     account.data.gold=1;
     account.row=3;
@@ -260,7 +269,10 @@ replace("        ui_flush();", "    audio_shutdown();", """
     capture0108("../shot-pase-recompensa.bgra");
     account.data.reset();
     account.open(4);
+    account.row=1;
     capture0108("../shot-misiones.bgra");
+    account.row=7;
+    capture0108("../shot-last.bgra");
     account.open(5);
     account.modal=true;
     capture0108("../shot-gold.bgra");

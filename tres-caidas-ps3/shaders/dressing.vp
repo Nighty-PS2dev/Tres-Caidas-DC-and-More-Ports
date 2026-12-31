@@ -1,0 +1,10 @@
+__internal float dot(float4 a,float4 b);
+// The same row-major view-projection convention as model.vp.
+void main(float4 p:ATTR0,float4 rgb:ATTR3,uniform float4 vp[4],uniform float4 sun,
+          out float4 clip:POSITION,out float4 color:COLOR0,
+          out float4 world:TEXCOORD0,out float2 halo:TEXCOORD1){
+    clip=float4(dot(p,vp[0]),dot(p,vp[1]),dot(p,vp[2]),dot(p,vp[3]));
+    color=rgb;
+    world=p;
+    halo=(p.xy-sun.xy)*sun.z;
+}

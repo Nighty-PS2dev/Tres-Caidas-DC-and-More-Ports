@@ -1149,7 +1149,7 @@ int main(int argc, char **argv) {
         bool shop=mode==M_LOBBY && account.page==1;
         bool vestidor=mode==M_LOBBY && account.page==6;
         const bool shopDetail=shop && account.detail;
-        const int lobbyStage=mode==M_LOBBY?(vestidor?-4:shop?(shopDetail?-4:-3):display[featured]):-1;
+        const int lobbyStage=mode==M_LOBBY?(vestidor?-5:shop?(shopDetail?-4:-3):display[featured]):-1;
         if(shop){
             const float photoCamYaw=account.detail?-.06f:0.f;
             int item=account.selectedItem(),ch=account.detail?account.detailChar:
@@ -1226,16 +1226,12 @@ int main(int argc, char **argv) {
                 vestDetail.time=animationClock;
                 const float detailAir=fighter_detail(&vestPhoto,vestDetail,frame_dt,.14f);
                 vestPhoto.nodes[N_ROOT].pos.y+=detailAir;
-                rig_update(vestPhoto.nodes,F_NODE_COUNT);
             }else if(!reduced){
                 vestPhoto.nodes[N_ROOT].rot.y=.14f+.18f*sinf((now%8000)*.000785398f);
-                rig_update(vestPhoto.nodes,F_NODE_COUNT);
             }
             {
-                // The shelf leaves a narrower native doll rectangle.  Scale
-                // around the feet rather than cropping the fighter's arms.
-                // Set every frame so returning to the categories restores 1.0.
-                const float dollScale=account.dressCat>=0?.84f:1.f;
+                // Yv.fit uses the measured width, with no extra shelf scaling.
+                const float dollScale=1.f;
                 vestPhoto.nodes[N_ROOT].scl=v3(dollScale,dollScale,dollScale);
                 rig_update(vestPhoto.nodes,F_NODE_COUNT);
             }
@@ -1269,7 +1265,7 @@ int main(int argc, char **argv) {
             const float bottom=top+height;
             const float b=tanf(30.f*(float)M_PI/360.f);
             const float aspect=640.f/480.f;
-            const float fitWidth=vestidor?256.f:width;
+            const float fitWidth=width;
             const float R=fmaxf(40.f,fminf(height,fitWidth*1.5f));
             const float A=2.62f*480.f/(2.f*b*R);
             const float C=(left+width*.5f)/640.f*2.f-1.f;
@@ -1304,6 +1300,7 @@ int main(int argc, char **argv) {
 #ifndef RSX_COMPAT
         if(accelerated)gpu_scene(staging+offset,hybrid);
 #endif
+        if(vestidor) r_dressing(account.dressChar,reduced?0.f:float(animationClock));
         if(!lobby) r_draw_sky(mode==M_GAME?stageIndex:0);
         if (mode == M_GAME) {
             r_draw_parts(arena.nodes, arena.parts, tiles.ropes?arena.nparts:arena.nparts-A_ROPES*A_SEGS);
@@ -1375,7 +1372,7 @@ int main(int argc, char **argv) {
         font_begin();
         if(choosing){
             art::card(72,100,496,280,art::ink);
-            art::label(90,116,460,"TRES CAÍDAS   01.07   /   VÍDEO",art::yellow,art::Display);
+            art::label(90,116,460,"TRES CAÍDAS   01.08   /   VÍDEO",art::yellow,art::Display);
             const char *routes[]={"X    PPU + RSX","TRIÁNGULO    RSX + SKINNING GPU","CÍRCULO    PPU + DMA"};
             for(int i=0;i<3;i++){
                 art::card(100,170+51*i,440,40,i?UI_RO:art::pink);

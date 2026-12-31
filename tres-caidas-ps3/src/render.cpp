@@ -475,5 +475,6 @@ void r_draw_belt(float x, float y, float z, float yaw, float sc) {
 void r_fb_present(void) {
     /* no-op here; main handles flip */
 }
+#include "dressing.inc"
 const Mat4 &r_projection_view(){return s_vp;}
 void r_clear_depth(){std::fill_n(zbuf,W*H,0.f);}

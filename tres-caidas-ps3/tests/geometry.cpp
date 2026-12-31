@@ -21,6 +21,27 @@ int main(){
     r_fb_clear();
     r_clip_triangle(c,c,c,0xff001122);
     assert(r_fb()[240*640+320]==0xff1d0b1f);
+    // Exercise the exact world-space stream sent to RSX, including both
+    // camera offsets, all six palettes and moving paper flags.
+    std::vector<FlatVertex> room(32768);
+    unsigned maxRoom=0;
+    for(int ch=0;ch<6;ch++)for(float x:{1.32f,1.9f}){
+        Camera camera={v3(x,1.7f,8.3f),v3(x,1.07f,0),.52359878f};
+        r_set_camera(&camera);
+        SceneBatch mesh={room.data(),0,unsigned(room.size()),0};
+        r_set_batch(&mesh);
+        float sun[4];r_dressing_sun(sun);
+        assert(sun[0]<0 && sun[1]>0 && sun[2]>0 && sun[2]<1);
+        r_dressing(ch,float(ch));
+        r_set_batch(nullptr);
+        assert(mesh.count>3000 && mesh.count%3==0 && mesh.dropped==0);
+        for(unsigned i=0;i<mesh.count;i++){
+            const FlatVertex &v=room[i];
+            assert(std::isfinite(v.x+v.y+v.z+v.w) && v.a==1 && v.w==1);
+        }
+        if(maxRoom<mesh.count)maxRoom=mesh.count;
+    }
+    printf("Vestidor RSX: %u vertices, %u bytes, no overflow\n",maxRoom,unsigned(maxRoom*sizeof(FlatVertex)));
     Arena arena;arena_build(&arena);
     Tiles ring;tiles_build(&ring);
     std::vector<FlatVertex> vertices(8*1024*1024/sizeof(FlatVertex));

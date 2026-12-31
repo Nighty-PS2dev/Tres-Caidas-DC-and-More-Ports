@@ -7,19 +7,39 @@ static const char *passShortName(int index) {
     };
     return index >= 0 && index < 24 ? names[index] : "";
 }
+static void passCheck(int x,int y,unsigned color){
+    for(int j=0;j<9;j++){
+        int yy=y+2-std::abs(j-3);
+        ui_quad(x-4+j,yy,x-2+j,yy+2,color);
+    }
+}
 static void passTrackCard(const Account &a, int lane, int level, int x, int y) {
     int index = lane * 12 + level;
     bool selected = a.page == lane + 2 && a.row == level;
     bool claimed = (a.data.claimed[lane] & (1u << level)) != 0;
     bool locked = level >= a.data.tier || (lane && !a.data.gold);
-    unsigned fill = locked ? 0xff2a2034u : claimed ? 0xff315b62u : passRarityBase(passRarity(lane, level));
-    storeRoundBox(x, y, 94, 58, fill, selected ? art::yellow : art::white, 7);
-    if (locked) ui_quad(x + 3, y + 3, x + 91, y + 55, 0x66120416u);
-    art::image(art::prizeArt[index], x + 5, y + 4, 84, 32, true);
-    passText(x + 4, y + 38, 86, passShortName(index), locked ? 0xffb9a8bd : art::white,
-             art::Slab, 10, true);
-    ui_quad(x + 4, y + 52, x + 90, y + 55,
-            locked ? 0xff6b5a70u : claimed ? 0xff17a34fu : art::pink);
+    const int w=level==11?120:94;
+    unsigned base=passRarityBase(passRarity(lane,level));
+    storeRoundBox(x,y,w,56,claimed?passCream:base,selected?art::yellow:passInk,6);
+    art::image(art::prizeArt[index],x+3,y+2,w-6,34,true);
+    if(locked) ui_quad(x+2,y+2,x+w-2,y+54,0x77231431u);
+    if(!locked && !claimed){
+        ui_quad(x+2,y+35,x+w-2,y+54,art::pink);
+        passText(x+3,y+36,w-6,"¡RECLAMAR!",art::white,art::Slab,12,true);
+    }else passText(x+3,y+36,w-6,passShortName(index),claimed?passInk:art::white,art::Slab,11,true);
+    if(claimed){
+        storeCircle(x+w-13,y+13,9,art::white);
+        storeCircle(x+w-13,y+13,8,0xff17a34fu);
+        passCheck(x+w-13,y+13,art::white);
+    }else if(locked){
+        unsigned ink=lane && !a.data.gold && level<a.data.tier?art::yellow:art::white;
+        storeCircle(x+w-13,y+13,9,passInk);
+        storeCircle(x+w-13,y+11,4,ink);
+        storeCircle(x+w-13,y+11,2,passInk);
+        ui_quad(x+w-18,y+12,x+w-8,y+18,ink);
+    }
+    if(selected) ui_quad(x+8,y,x+w-8,y+4,art::yellow);
+
 }
 static void passFooter(const Account &a, const char *text) {
     ui_quad(0, 466, 640, 480, passInk);
@@ -41,40 +61,47 @@ static void passTrack(const Account &a) {
     passButton(492, 313, 62, 20, "MI NIVEL", 0xff2a0d38u, art::yellow, false);
     passButton(560, 313, 28, 20, "<", passMuted, art::white, false);
     passButton(594, 313, 28, 20, ">", passMuted, art::white, false);
-    ui_quad(0, 339, 640, 466, 0xff120416u);
-    ui_quad(0, 339, 54, 466, passPanel);
+    ui_quad(0, 339, 640, 480, 0xff120416u);
+    ui_quad(0, 339, 54, 480, passPanel);
     passText(4, 346, 46, "GRATIS", art::yellow, art::Slab, 10, true);
-    char count[32]; snprintf(count, sizeof(count), "%d/12", a.data.tier);
+    int claimedCount=0;
+    for(int i=0;i<12;i++)claimedCount+=(a.data.claimed[0]>>i)&1;
+    char count[32]; snprintf(count, sizeof(count), "%d/12",claimedCount);
     passText(4, 361, 46, count, art::white, art::Body, 9, true);
     passText(4, 387, 46, "NV.", art::white, art::Body, 10, true);
     passText(4, 414, 46, "ORO", a.data.gold ? art::yellow : 0xffb9a8bd,
              art::Slab, 10, true);
     passText(4, 429, 46, a.data.gold ? "ACTIVO" : "BLOQ.", art::white,
              art::Body, 8, true);
-    int first = std::max(0, std::min(6, a.row - 2));
+    int first = std::max(0, std::min(7, a.row - 2));
     for (int lane = 0; lane < 2; ++lane) {
-        int y = lane ? 405 : 342;
+        int y = lane ? 420 : 342;
         for (int column = 0; column < 6; ++column) {
             int level = first + column;
             if (level < 12) passTrackCard(a, lane, level, 64 + column * 102, y);
         }
     }
-    ui_quad(64, 400, 640, 403, 0xff6b5a70u);
+    ui_quad(64, 408, 640, 413, 0xff6b5a70u);
     for (int column = 0; column < 6; ++column) {
         int level = first + column;
         if (level >= 12) continue;
         int x = 64 + column * 102 + 47;
-        storeCircle(x, 401, 7, level + 1 == a.data.tier ? art::pink : passMuted);
-        char n[8]; snprintf(n, sizeof(n), "%d", level + 1);
-        passText(x - 7, 397, 14, n, art::white, art::Body, 8, true);
+        if(level==11)x+=13;
+        bool current=level+1==a.data.tier;
+        if(level<a.data.tier)ui_quad(column?x-90:x-47,408,x,413,art::yellow);
+        int half=level==11?26:current?18:14;
+        storeRoundBox(x-half,400,half*2,20,level==11?art::yellow:current?art::pink:
+                      level<a.data.tier?0xff17a34fu:passMuted,current?art::yellow:art::white,7);
+        char n[16]; snprintf(n, sizeof(n), "%d", level + 1);
+        passText(x - 9, 403, 18, n, level==11?passInk:art::white, art::Slab, 11, true);
     }
-    passFooter(a, "L1/R1 PISTA   X ACCIÓN   TRIÁNGULO LUCHADOR   O VOLVER");
+
 }
 
 static const char *const questNames[8] = {
-    "FUNCIÓN DEL DÍA", "VUELTA POR EL PASE", "CAMBIO DE LOOK",
-    "ESTRELLA DEL CARTEL", "CAZADOR DE TESOROS", "ESTILO PROPIO",
-    "REY DE LA LONA", "NOCHE DE PANTEÓN"
+    "Función del día", "Vuelta por el pase", "Cambio de look",
+    "Estrella del cartel", "Cazador de tesoros", "Estilo propio",
+    "Rey de la lona", "Noche de panteón"
 };
 static const char *const questDescriptions[8] = {
     "Juega 1 lucha en cualquier modo.", "Explora la pista de recompensas hoy.",
@@ -86,25 +113,24 @@ static void questCard(const Account &a, int q, int x, int y) {
     bool done = (a.data.done & (1u << q)) != 0;
     bool ready = !done && a.data.progress[q] >= goals[q];
     bool selected = a.row == q;
-    int h = 88;
-    storeRoundBox(x, y, 300, h, passCream, selected ? art::yellow : art::white, 9);
-    ui_quad(x + 2, y + 2, x + 8, y + h - 2, q < 3 ? art::pink : passBlue);
-    storeRoundBox(x + 12, y + 24, 40, 40, passInk, art::white, 7);
-    shop::image(shop::SH_QUEST_0 + q, x + 18, y + 30, 28, 28, false);
-    passText(x + 60, y + 9, 132, questNames[q], passInk, art::Slab, 12, false);
-    passParagraph(x + 60, y + 27, 132, questDescriptions[q], 0xff5a4058u,
-                  art::Body, 9, 2);
-    char xp[32]; snprintf(xp, sizeof(xp), "+%d XP", prizes[q]);
-    passButton(x + 198, y + 9, 92, 20, xp, passInk, art::yellow, false);
-    const char *action = done ? "HECHO" : ready ? "RECLAMAR" : "+1 PROGRESO";
-    passButton(x + 198, y + 39, 92, 27, action,
-               done ? passMuted : ready ? art::pink : passBlue, art::white, false);
-    ui_quad(x + 60, y + 68, x + 190, y + 73, 0xffd8c8dc);
+    const int h = 106;
+    storeRoundBox(x,y,300,h,passCream,selected ? art::yellow : art::white,10);
+    ui_quad(x+2,y+5,x+9,y+h-5,ready?art::pink:0xff0b91deu);
+    storeRoundBox(x+18,y+32,40,40,ready?art::pink:passInk,art::white,7);
+    shop::image(shop::SH_QUEST_0+q,x+24,y+38,28,28,false,ready?art::white:art::yellow);
+    passParagraph(x+70,y+8,102,questNames[q],passInk,art::Slab,14,2);
+    passParagraph(x+70,y+41,112,questDescriptions[q],0xff5a4058u,art::Body,11,3);
+    char xp[32]; snprintf(xp,sizeof(xp),"+%d XP",prizes[q]);
+    passButton(x+226,y+22,60,22,xp,passInk,art::yellow,false);
+    const char *action=done?"Hecho":ready?"¡Reclamar!":"+1 Progreso";
+    passButton(x+185,y+51,101,30,action,done?passMuted:ready?art::pink:0xff098eda,art::white,true);
+    storeRound(x+70,y+85,67,10,passInk,5);
+    storeRound(x+72,y+87,63,6,0xffd8c8dc,3);
     float fraction = float(a.data.progress[q]) / goals[q];
-    ui_quad(x + 60, y + 68, x + 60 + int(130 * fraction), y + 73,
-            done ? 0xff17a34fu : ready ? art::pink : 0xff17a34fu);
+    ui_quad(x + 72, y + 87, x + 72 + int(63 * fraction), y + 93,
+            0xff17a34fu);
     char progress[32]; snprintf(progress, sizeof(progress), "%d/%d", a.data.progress[q], goals[q]);
-    passText(x + 60, y + 75, 130, progress, passInk, art::Body, 9, false);
+    passText(x + 155, y + 82, 38, progress, passInk, art::Body, 12, false);
 }
 static void passQuests(const Account &a) {
     int done = 0, ready = 0, xp = 0;
@@ -116,38 +142,47 @@ static void passQuests(const Account &a) {
         }
     }
     storeRoundBox(13, 108, 614, 58, passPanel, art::white, 10);
-    passText(25, 116, 100, "COMPLETADOS", art::white, art::Body, 9, false);
+    passText(25, 116, 100, "COMPLETADOS", art::white, art::Body, 12, false);
     char value[32]; snprintf(value, sizeof(value), "%d/8", done);
     passText(25, 132, 100, value, 0xff2ee66bu, art::Slab, 18, false);
-    passText(137, 116, 100, "POR RECLAMAR", art::white, art::Body, 9, false);
+    passText(118, 116, 100, "POR RECLAMAR", art::white, art::Body, 12, false);
     snprintf(value, sizeof(value), "%d", ready);
-    passText(137, 132, 100, value, art::pink, art::Slab, 18, false);
-    passText(249, 116, 150, "XP DISPONIBLE", art::white, art::Body, 9, false);
-    snprintf(value, sizeof(value), "+%d XP", xp);
-    passText(249, 132, 150, value, art::yellow, art::Slab, 18, false);
+    passText(118, 132, 100, value, art::pink, art::Slab, 18, false);
+    passText(211, 116, 150, "XP DISPONIBLE", art::white, art::Body, 12, false);
+    if(xp>=1000)snprintf(value,sizeof(value),"+%d,%03d XP",xp/1000,xp%1000);
+    else snprintf(value,sizeof(value),"+%d XP",xp);
+    passText(211, 132, 150, value, art::yellow, art::Slab, 18, false);
     passButton(454, 117, 157, 36, "+150 XP RÁPIDO", art::pink, art::white, true);
 
     const int xs[2] = {13, 327};
     for (int column = 0; column < 2; ++column) {
-        storeRoundBox(xs[column], 180, 300, 54, passPanel, art::white, 9);
-        passText(xs[column] + 12, 190, 210, column ? "DESAFÍOS DE PANTEÓN" : "RETOS DEL DÍA",
-                 art::white, art::Slab, 16, false);
-        passButton(xs[column] + 218, 190, 70, 22, column ? "TEMPORADA 1" : "REINICIO EN 11H",
-                   column ? art::pink : passMuted, art::white, false);
+        storeRoundBoxW(xs[column], 180, 300, 56, 0xff210b20, art::white, 13,3);
+        int x=xs[column];
+        unsigned accent=column?art::pink:art::yellow;
+        ui_quad(x+2,185,x+9,229,accent);
+        if(column)shop::image(shop::SH_QUEST_0+1,x+19,198,18,18,false,accent);
+        else {
+            storeCircle(x+28,207,5,art::yellow);
+            for(int i=0;i<8;i++){
+                int dx=int(9*cosf(i*.78539816f)),dy=int(9*sinf(i*.78539816f));
+                ui_quad(x+27+dx,206+dy,x+29+dx,208+dy,art::white);
+            }
+        }
+        passText(x+46,188,155,column?"DESAFÍOS DE":"RETOS DEL",art::white,art::Slab,16);
+        passText(x+46,206,155,column?"PANTEÓN":"DÍA",art::white,art::Slab,16);
+        storeRound(x+208,192,82,32,column?art::pink:passMuted,6);
+        passParagraph(x+215,194,68,column?"TEMPORADA 1":"REINICIO EN 11H",
+                      column?art::white:accent,art::Body,11,2);
     }
-    // Each column keeps its own native scroll position.  The selected quest
-    // remains visible without turning the D-pad into a different page action.
-    // Two full cards fit above the footer (241..466).  The selected card in
-    // each column is kept in the lower visible slot; partially covered cards
-    // are never drawn, so no quest is cut by the footer.
+    // Two visible slots per column, with three daily and five season quests.
     for (int q = 0; q < 8; ++q) {
         int column = q < 3 ? 0 : 1;
         int local = column ? q - 3 : q;
         int selectedLocal = a.row >= 3 ? a.row - 3 : a.row;
         bool selectedColumn = (a.row >= 3) == (column == 1);
-        int scroll = selectedColumn ? std::max(0, std::min(1, selectedLocal - 1)) : 0;
-        int y = 241 + (local - scroll) * 95;
-        if (y < 241 || y + 88 > 466) continue;
+        int scroll = selectedColumn ? std::max(0, std::min(column ? 3 : 1, selectedLocal - 1)) : 0;
+        int y = 241 + (local - scroll) * 112;
+        if (y < 241 || y + 106 > 466) continue;
         questCard(a, q, xs[column], y);
     }
     passFooter(a, "CRUCETA MISIÓN   X AVANZAR / RECLAMAR   O VOLVER");
@@ -183,10 +218,10 @@ static void passGoldModal(const Account &a) {
              art::white, art::Body, 11, false);
     storeCircle(590, 46, 15, art::pink);
     passText(580, 36, 20, "X", art::white, art::Slab, 18, true);
-    for (int x = 34; x < 606; x += 250)
-        art::image(art::iconBase + 2, x, 86, 250, 12, false);
-    const int ids[3] = {18, 22, 23};
-    const char *badges[3] = {"NV. 12 · EXCLUSIVO", "NV. 11 · LEYENDA", "NV. 12 · LEYENDA"};
+    for (int x = 34; x < 606; x += 143)
+        art::image(art::iconBase + 2, x, 86, 143, 12, false);
+    const int ids[3] = {23, 18, 22};
+    const char *badges[3] = {"NV. 12 · EXCLUSIVO", "NV. 7 · EXCLUSIVO", "NV. 11 · LEYENDA"};
     for (int i = 0; i < 3; ++i) {
         int x = 45 + i * 190;
         storeRoundBox(x, 108, 170, 190, passCream, art::yellow, 10);
@@ -201,7 +236,7 @@ static void passGoldModal(const Account &a) {
     for (int i = 0; i < 4; ++i) {
         int x = 45 + (i % 2) * 280, y = 315 + (i / 2) * 30;
         storeRoundBox(x, y, 260, 24, 0x33120416u, 0x33ffffffu, 7);
-        passText(x + 8, y + 4, 18, "✓", art::yellow, art::Body, 13, false);
+        passCheck(x+14,y+12,art::yellow);
         passText(x + 28, y + 4, 224, perks[i], art::white, art::Body, 10, false);
     }
     bool demo = a.data.coins < 500;

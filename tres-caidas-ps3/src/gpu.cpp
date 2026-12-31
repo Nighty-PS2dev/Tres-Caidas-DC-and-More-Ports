@@ -14,6 +14,8 @@ ASSET(model_vp,"model.vpo");
 ASSET(model_fp,"model.fpo");
 ASSET(canvas_vp,"canvas.vpo");
 ASSET(canvas_fp,"canvas.fpo");
+ASSET(dressing_vp,"dressing.vpo");
+ASSET(dressing_fp,"dressing.fpo");
 ASSET(layer_fp,"layer.fpo");
 
 extern const Mat4 &r_projection_view();
@@ -58,7 +60,7 @@ struct Program {
         rsxLoadFragmentProgramLocation(ctx,&fp,frag,GCM_LOCATION_RSX);
     }
 };
-static Program model,world,flat,layer;
+static Program model,world,flat,layer,dressingProgram;
 static SceneBatch scene;
 static bool cpuSkin;
 // Fixed player slots keep unchanged joint ranges valid across flips.
@@ -142,6 +144,7 @@ bool gpu_init(gcmContextData *context){
     static_assert(150000*sizeof(FlatVertex)<=SceneBytes,"scene budget");
     world.init(world_vp,model_fp);
     flat.init(flat_vp,layer_fp);
+    dressingProgram.init(dressing_vp,dressing_fp);
     model.init(model_vp,model_fp);
     layer.init(canvas_vp,canvas_fp);
     depth=upload(nullptr,1280*720*4);
@@ -174,14 +177,15 @@ void gpu_begin(u32 target,bool lobby,int star,int slot,u32 *pixels,u32 address){
     frameAddress=address;
     flipSlot=slot;
     r_set_batch(nullptr);
-    if(lobby && (currentStar[slot]!=star || revision[slot]!=lobbyRevision)){
+    const bool room=lobby && star==-5;
+    if(lobby && !room && (currentStar[slot]!=star || revision[slot]!=lobbyRevision)){
         preparePaper(star);
         memcpy(pixels,safePaper,sizeof(safePaper));
         revision[slot]=lobbyRevision;
     }
     currentStar[slot]=lobby?star:-2;
     __asm__ volatile("sync" ::: "memory");
-    if(lobby)rsxSetTransferData(ctx,GCM_TRANSFER_MAIN_TO_LOCAL,target+(Y*1280+X)*4,1280*4,address,W*4,W*4,H);
+    if(lobby && !room)rsxSetTransferData(ctx,GCM_TRANSFER_MAIN_TO_LOCAL,target+(Y*1280+X)*4,1280*4,address,W*4,W*4,H);
     gcmSurface s={};
     s.colorFormat=GCM_SURFACE_X8R8G8B8;s.colorTarget=GCM_SURFACE_TARGET_0;
     s.colorOffset[0]=target;s.colorPitch[0]=1280*4;
@@ -196,17 +200,23 @@ void gpu_begin(u32 target,bool lobby,int star,int slot,u32 *pixels,u32 address){
 
     rsxSetClearDepthStencil(ctx,0xffffff00);
     rsxSetClearColor(ctx,0xff000000);
-    rsxClearSurface(ctx,lobby?GCM_CLEAR_Z:GCM_CLEAR_M);
+    rsxClearSurface(ctx,lobby && !room?GCM_CLEAR_Z:GCM_CLEAR_M);
     float scale[]={W*.5f,-H*.5f,.5f,0},bias[]={640,360,.5f,0};
     rsxSetViewport(ctx,X,Y,W,H,0,1,scale,bias);
     rsxSetScissor(ctx,X,Y,W,H);
     rsxSetBlendEnable(ctx,0);
     rsxSetDepthTestEnable(ctx,1);
     rsxInvalidateVertexCache(ctx);
-    if(!lobby && opaqueEnd){
+    if((!lobby || room) && opaqueEnd){
         rsxSetDepthFunc(ctx,GCM_LEQUAL);
         rsxSetCullFaceEnable(ctx,0);
-        flat.use();
+        (room?dressingProgram:flat).use();
+        if(room){
+            alignas(16) float sun[4];
+            r_dressing_sun(sun);
+            rsxLoadVertexProgramParameterBlock(ctx,0,4,r_projection_view().m);
+            rsxLoadVertexProgramParameterBlock(ctx,4,1,sun);
+        }
         bind(0,address,32,4,GCM_LOCATION_CELL);
         bind(3,address+16,32,4,GCM_LOCATION_CELL);
         rsxDrawVertexArray(ctx,GCM_TYPE_TRIANGLES,0,opaqueEnd);

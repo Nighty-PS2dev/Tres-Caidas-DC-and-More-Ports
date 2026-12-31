@@ -31,7 +31,12 @@ build/%.o: src/%.cpp Makefile | build
 	$(PPU_CXX) $(CXXFLAGS) -c $< -o $@
 
 build/gpu.o build/render.o: CXXFLAGS += -maltivec
-build/gpu.o: $(wildcard assets/*po)
+RSX_CGC ?= rsx-cgc
+assets/dressing.vpo: shaders/dressing.vp
+	$(RSX_CGC) -nostdlib -profile rsx_vp -bin -o $@ $<
+assets/dressing.fpo: shaders/dressing.fp
+	$(RSX_CGC) -profile rsx_fp -bin -o $@ $<
+build/gpu.o: assets/dressing.vpo assets/dressing.fpo $(wildcard assets/*po)
 build/font_data.o: assets/font.ttf
 build/props.o: assets/season.bin
 build/music_data.o: assets/music.adpcm
@@ -86,7 +91,7 @@ build/pkg/USRDIR/EBOOT.BIN: $(TARGET).elf
 pkg: build/pkg/USRDIR/EBOOT.BIN assets/ICON0.PNG
 	cp assets/*.argb assets/*.bin build/pkg/USRDIR/
 	cp assets/ICON0.PNG build/pkg/
-	sed 's/01[.]00/01.07/g' $(PS3DEV)/bin/sfo.xml > build/pkg.xml
+	sed 's/01[.]00/01.08/g' $(PS3DEV)/bin/sfo.xml > build/pkg.xml
 	$(PS3DEV)/bin/sfo --title "$(TITLE)" --appid "$(APPID)" -f build/pkg.xml build/pkg/PARAM.SFO
 	$(PS3DEV)/bin/pkg --contentid $(CONTENTID) build/pkg/ $(TARGET).pkg
 	$(PS3DEV)/bin/package_finalize $(TARGET).pkg

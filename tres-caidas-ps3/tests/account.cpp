@@ -195,6 +195,10 @@ int main(int argc,char **){
     assert(!dress.accept() && dress.dressCat==0 && dress.row==0);
     dress.navigate(1,0);
     assert(dress.row==1 && dress.dressChar==3);
+    dress.navigate(0,1);
+    assert(dress.row==4 && dress.dressChar==3);
+    dress.navigate(0,-1);
+    assert(dress.row==1);
     assert(!dress.accept() && dress.dressChar==1);
     dress.cycleDressChar(1);
     assert(dress.dressChar==2 && dress.row==2);

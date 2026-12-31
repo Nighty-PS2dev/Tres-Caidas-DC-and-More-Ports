@@ -17,7 +17,6 @@ static const int shelfRows[3][7] = {
 };
 static const int shelfCounts[] = {5, 7, 4};
 static const int packageParts[] = {7, 3, 14};
-static int shelfForRow(int row){return row==0?0:row<=7?1:2;}
 static int whoForItem(int item){
     static const int suitsWho[11]={0,1,0,4,5,2,4,3,0,3,0};
     static const int partyWho[6]={1,3,4,0,2,5};
@@ -124,7 +123,7 @@ void Account::navigate(int dx,int dy){
             return;
         }
         int count=dressCat==0?6:dressCat==1?11:6;
-        int cols=dressCat==0?2:3;
+        const int cols=3; // responsive.css #grid at 640 x 480
         if(dx)row=vestGridMove(row,dx,0,count,cols);
         if(dy)row=vestGridMove(row,0,dy,count,cols);
         return;

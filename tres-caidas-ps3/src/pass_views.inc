@@ -15,7 +15,7 @@ static int passRarity(int lane, int level) {
     return lane ? goldR[level] : freeR[level];
 }
 static unsigned passRarityBase(int rarity) {
-    static const unsigned colors[4] = {0xff2586c9u,0xff0c5fa8u,0xff6b2b91u,0xff8a4300u};
+    static const unsigned colors[4] = {0xffead9b2u,0xff1878dcu,0xff8a2be2u,0xff8a4300u};
     return colors[rarity >= 0 && rarity < 4 ? rarity : 0];
 }
 static unsigned passRarityInk(int rarity) {
@@ -79,23 +79,20 @@ static void passCircleClip(int cx, int cy, int radius, int x, int y, int w, int 
 static void passRays(int x, int y, int w, int h, int rarity) {
     storeRound(x, y, w, h, passRarityBase(rarity), 12);
     int cx = x + w / 2, cy = y + h / 2;
-    passCircleClip(cx, cy, int(std::min(w, h) * .62f), x + 3, y + 3, w - 6, h - 6,
-                   0x33ffffffu);
-    passCircleClip(cx, cy, int(std::min(w, h) * .43f), x + 3, y + 3, w - 6, h - 6,
-                   0x22ffffffu);
-    for (int k = 0; k < 20; ++k) {
-        float a = k * 6.2831853f / 20.f;
-        int x0 = cx + int(cosf(a) * 18), y0 = cy + int(sinf(a) * 18);
-        int x1 = cx + int(cosf(a) * std::min(w, h) * .62f);
-        int y1 = cy + int(sinf(a) * std::min(w, h) * .62f);
-        int steps = std::max(std::abs(x1 - x0), std::abs(y1 - y0));
-        for (int j = 0; j <= steps; j += 3) {
-            int xx = x0 + (x1 - x0) * j / std::max(1, steps);
-            int yy = y0 + (y1 - y0) * j / std::max(1, steps);
-            if (xx >= x + 3 && xx < x + w - 3 && yy >= y + 3 && yy < y + h - 3)
-                ui_quad(xx, yy, xx + 3, yy + 3, 0x18ffffffu);
+    // Radial sectors clipped to the rounded canvas, with a solid central spot.
+    unsigned light=passRarityInk(rarity);
+    for(int k=0;k<16;k++){
+        float a=k*6.2831853f/16;
+        for(int j=-7;j<=7;j++){
+            float t=a+j*.012f,dx=cosf(t),dy=sinf(t);
+            for(int r=85;r<142;r+=2){
+                int px=cx+int(dx*r),py=cy+int(dy*r);
+                if(px>x+3 && px<x+w-5 && py>y+3 && py<y+h-5)
+                    ui_quad(px,py,px+2,py+2,light);
+            }
         }
     }
+    passCircleClip(cx,cy,72,x,y,w,h,0x55ffffffu);
 }
 static void passButton(int x, int y, int w, int h, const char *text,
                        unsigned fill, unsigned ink = art::white, bool active = true) {
@@ -105,7 +102,7 @@ static void passButton(int x, int y, int w, int h, const char *text,
 }
 static void passPicado() {
     for (int x = 0; x < 640; x += 250)
-        art::image(art::iconBase + 2, x, 46, 250, 18, false);
+        art::image(art::iconBase + 2, x, 46, 250, 9, false);
 }
 static void passHeader(const Account &a) {
     ui_quad(0, 46, 640, 480, 0xff2a0d38u);
@@ -127,7 +124,7 @@ static void passHeader(const Account &a) {
     if (readyQuests) {
         storeCircle(326, 62, 8, passInk);
         storeCircle(326, 62, 6, art::yellow);
-        char n[8]; snprintf(n, sizeof(n), "%d", readyQuests);
+        char n[16]; snprintf(n, sizeof(n), "%d", readyQuests);
         passText(320, 57, 12, n, passInk, art::Body, 10, true);
     }
     char level[32]; snprintf(level, sizeof(level), "Nv. %d", a.data.tier);
@@ -139,7 +136,8 @@ static void passHeader(const Account &a) {
     char xp[32]; snprintf(xp, sizeof(xp), "%d/300 XP", a.data.passXP);
     passText(403, 65, 71, xp, art::white, art::Body, 9, true);
     if (a.available > 0) {
-        passButton(480, 59, 72, 23, "RECLAMAR", art::pink, art::white, true);
+        char claim[40]; snprintf(claim,sizeof(claim),"Reclamar (%d)",a.available);
+        passButton(480, 59, 72, 23, claim, art::pink, art::white, true);
     } else {
         passButton(480, 59, 72, 23, "RECOMPENSAS", passMuted, art::white, false);
     }
@@ -160,7 +158,7 @@ static void passCast(const Account &a, int x, int y) {
 static const char *passAction(const Account &a, int index) {
     int lane = index / 12, level = index % 12;
     if (level >= a.data.tier || (lane && !a.data.gold)) return "BLOQUEADO";
-    if (!(a.data.claimed[lane] & (1u << level))) return "RECLAMAR";
+    if (!(a.data.claimed[lane] & (1u << level))) return "¡Reclamar recompensa!";
     int item = rewardItemId(index);
     if (item >= 0) {
         bool worn = item < 11 ? a.data.skin[a.passCast] == item
@@ -178,25 +176,29 @@ static void passHero(const Account &a) {
     bool locked = level >= a.data.tier || (lane && !a.data.gold);
     storeRound(14, 101, 210, 196, art::white, 12);
     passRays(16, 103, 206, 192, rarity);
-    art::image(art::prizeArt[index], 28, 125, 182, 126, true);
+    art::image(art::prizeArt[index], 30, 125, 178, 146, true);
     passButton(20, 106, 62, 20, lane ? "ORO" : "GRATIS",
                lane ? 0xff8a4300u : passCream, passInk, false);
     char levelText[32]; snprintf(levelText, sizeof(levelText), "NIVEL %d", level + 1);
-    passButton(20, 267, 72, 21, levelText, passInk, art::white, false);
-    passButton(133, 267, 84, 21, locked ? "BLOQUEADO" : claimed ? "RECLAMADO" : "DISPONIBLE",
+    passButton(30, 273, 51, 18, levelText, passInk, art::white, false);
+    passButton(151, 273, 69, 18, locked ? "BLOQUEADO" : claimed ? "RECLAMADO" : "DISPONIBLE",
                claimed ? passMuted : art::pink, art::white, false);
 
     storeRoundBox(236, 101, 390, 196, passPanel, art::white, 12);
     static const char *const rarityNames[4] = {"COMÚN", "RARO", "ÉPICO", "LEYENDA"};
-    passButton(246, 108, 122, 20, rarityNames[rarity], passRarityInk(rarity), passInk, false);
+    ui_quad(238,111,243,287,passRarityInk(rarity));
+    const char *type=rewardTitleId(index)?"TÍTULO":rewardFrameId(index)?"MARCO":
+                     rewardItemId(index)<0?"FICHAS":rewardItemId(index)<11?"TRAJE":"FESTEJO";
+    char badge[64];snprintf(badge,sizeof(badge),"%s · %s",type,rarityNames[rarity]);
+    passButton(253,155,115,20,badge,passMuted,passRarityInk(rarity),false);
     char meta[40]; snprintf(meta, sizeof(meta), "NIVEL %d DE 12", level + 1);
-    passText(500, 112, 112, meta, art::white, art::Body, 10, false);
-    passText(246, 136, 220, art::prizeName[index], art::white, art::Slab, 18, false);
-    passParagraph(246, 158, 220, art::description[index], art::white, art::Body, 11, 3);
-    passButton(477, 174, 139, 28, passAction(a, index),
+    passText(404, 154, 112, meta, art::white, art::Body, 10, false);
+    passText(253, 175, 220, art::prizeName[index], art::white, art::Slab, 18, false);
+    passParagraph(253, 193, 220, art::description[index], art::white, art::Body, 11, 3);
+    passButton(477, 172, 139, 28, passAction(a, index),
                locked ? passMuted : claimed ? passBlue : art::pink, art::white, false);
-    passButton(477, 218, 139, 28, "+1 NIVEL · 120", 0xff2a0d38u, art::yellow, false);
-    if (rewardItemId(index) >= 0) passCast(a, 390, 260);
-    else passParagraph(246, 230, 210, "Gana XP jugando luchas o completando misiones.",
-                       art::white, art::Body, 11, 2);
+    passButton(477, 217, 139, 28, "+1 NIVEL · 120", 0xff2a0d38u, art::yellow, false);
+    if (rewardItemId(index) >= 0) passCast(a, 390, 262);
+    else passParagraph(253, 231, 218, "Gana XP jugando luchas o completando misiones.",
+                       art::white, art::Body, 10, 2);
 }

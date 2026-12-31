@@ -1,3 +1,5 @@
 /build/
+/assets/dressing.fpo
+/assets/dressing.vpo
 __pycache__/
 *.pkg
