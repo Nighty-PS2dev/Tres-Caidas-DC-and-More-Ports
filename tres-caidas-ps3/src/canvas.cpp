@@ -21,6 +21,42 @@ bool load(){
     fclose(f);
     return ok;
 }
+void component(unsigned *target,int key){
+    const Dom &d=dom[key];
+    const Sprite &s=sprites[d.id];
+    for(int y=0;y<s.h;y++){
+        unsigned *dst=target+(y+d.y)*912+d.x;
+        const unsigned *src=pixels+s.offset+y*s.w;
+        for(int x=0;x<s.w;x++)dst[x]=blend_pixel(dst[x],src[x],src[x]>>24);
+    }
+}
+// lobby.css #star.in: entra / sello, transform-origin 100% 50%.
+static float ease(float t){
+    float lo=0,hi=1;
+    for(int i=0;i<14;i++){
+        float u=(lo+hi)*.5f,v=1-u;
+        if(3*v*v*u*.16f+3*v*u*u*.3f+u*u*u<t)lo=u;else hi=u;
+    }
+    return 3*(1-lo)*(1-lo)*lo*1.2f+3*(1-lo)*lo*lo+lo*lo*lo;
+}
+void starLayer(unsigned *target,int star,unsigned age){
+    const unsigned delays[]={0,80,200};
+    for(int i=0;i<3;i++){
+        const int key=domStar0+3*star+i;
+        if(age<=delays[i])continue;
+        if(age>=delays[i]+500){component(target,key);continue;}
+        const Dom &d=dom[key];
+        const Sprite &s=sprites[d.id];
+        float t=ease((age-delays[i])*.002f),scale=i==1?1+.9f*(1-t):1;
+        int w=int(s.w*scale+.5f),h=int(s.h*scale+.5f);
+        int x0=d.x+(i==1?s.w-w:int(60*(1-t))),y0=d.y+(s.h-h)/2;
+        for(int y=0;y<h;y++)for(int x=0;x<w && x0+x<912;x++){
+            unsigned c=pixels[s.offset+(y*s.h/h)*s.w+x*s.w/w];
+            unsigned &dst=target[(y0+y)*912+x0+x];
+            dst=blend_pixel(dst,c,unsigned((c>>24)*std::min(1.f,t)));
+        }
+    }
+}
 void frame(unsigned ms,bool reduced){clockMs=ms;calm=reduced;}
 static unsigned mix(unsigned a,unsigned b,unsigned t){
     const unsigned mask=0xff00ff;
@@ -46,6 +82,7 @@ static void blit(int id,int x,int y,int w,int h,unsigned tint,int left,int right
     const Sprite &s=sprites[id];
     int x0=std::max(x,left),x1=std::min(x+w,right);
     if(x1<=x0 || h<=0)return;
+    uiDirty=true;
     unsigned dx=(s.w<<16)/w,dy=(s.h<<16)/h;
     for(int j=std::max(0,y);j<std::min(480,y+h);j++){
         const unsigned *row=pixels+s.offset+((dy*(j-y)+dy/2)>>16)*s.w;

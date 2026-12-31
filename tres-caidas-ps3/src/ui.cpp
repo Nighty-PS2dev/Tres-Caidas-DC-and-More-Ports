@@ -4,6 +4,7 @@
 #include "render.h"
 #include <string.h>
 
+bool uiDirty;
 static int ui_quad_on = 1, ui_text_on = 1;
 void ui_init(void) { }
 void ui_set_quad_enabled(int e) { ui_quad_on = e; }
@@ -17,6 +18,7 @@ static void fill_rect(float x0, float y0, float x1, float y1, uint32_t argb) {
     if (iy0 < 0) iy0 = 0;
     if (ix1 > 640) ix1 = 640;
     if (iy1 > 480) iy1 = 480;
+    uiDirty=true;
     uint32_t *fb = r_fb();
     if(ix0>=ix1 || iy0>=iy1)return;
     if((argb>>24)==255){
@@ -69,6 +71,7 @@ void ui_bar(float x, float y, float w, float h, float frac, uint32_t fg, uint32_
 
 void ui_text(float x, float y, uint32_t argb, const char *s) {
     if (!ui_text_on) return;
+    uiDirty=true;
     font_text(x + 1, y + 1, 0x80000000, s);
     font_text(x, y, argb, s);
 }
@@ -83,6 +86,7 @@ void ui_arrow(float x, float y, float size, uint32_t argb) {
         for (int xx = ix; xx <= xr && xx < 640; xx++) {
             if (xx < 0) continue;
             int i = (iy + row) * 640 + xx;
+            uiDirty=true;
             r_fb()[i] = argb;
         }
     }

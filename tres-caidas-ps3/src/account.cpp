@@ -96,43 +96,29 @@ void Account::draw(int ch) const {
     using namespace art;
     char buf[120];
     if(!page){
+        // Unchanged CSS layers live in the safe-area cache. Dynamic labels
+        // remain in the foreground and use the current profile.
         int crowns=0;
         for(int n:data.crowns)crowns+=n;
-        label(12,10,88,"LOBBY",white,Slab);
-        const char *keys[]={"START","X","L1","[]","TR","R1"};
-        for(int i=0;i<6;i++){
-            int x=118+i*57;
-            card(x,4,53,32,i==0?pink:i==4?UI_TI:sky);
-            image(navBase+i,x+4,11,18,18);
-            label(x+24,9,24,keys[i]);
+        if(crowns || data.coins!=200){
+            snprintf(buf,sizeof(buf),"%d",crowns);
+            label(535,10,22,buf,white,Slab);
+            snprintf(buf,sizeof(buf),"%d",data.coins);
+            label(593,10,28,buf,white,Slab);
         }
-        int pending=badge();
-        if(pending){
-            snprintf(buf,sizeof(buf),"%d",pending);
-            card(379,0,27,24,ink,true);
-            label(380,1,25,buf,yellow);
+        if(data.xp || data.level!=1){
+            snprintf(buf,sizeof(buf),"%d/%d",data.xp,100+data.level*50);
+            label(69,130,46,buf);
+            if(data.level!=1){
+                ui_quad(19,133,62,150,pink);
+                snprintf(buf,sizeof(buf),"Nivel %d",data.level);
+                label(20,130,41,buf,white,Slab);
+            }
         }
-        for(int i=0;i<2;i++){
-            int x=468+80*i;
-            image(navBase+6+i,x,10,21,21);
-            if(i)label(x,9,21,"F",white,Slab);
-            snprintf(buf,sizeof(buf),"%d",i?data.coins:crowns);
-            label(x+24,10,49,buf);
-        }
-        int need=100+data.level*50;
-        card(13,130,144,31,ink);
-        ui_bar(68,137,82,17,float(data.xp)/need,pink,ink);
-        snprintf(buf,sizeof(buf),"Nv. %d",data.level);
-        label(19,135,45,buf,yellow,Slab);
-        snprintf(buf,sizeof(buf),"%d / %d",data.xp,need);
-        label(70,134,78,buf);
-        card(13,168,144,30,UI_RO);
-        snprintf(buf,sizeof(buf),"T1   Nv. %d   %d/300",data.tier,data.passXP);
-        label(19,172,132,buf);
-        if(pending){
-            snprintf(buf,sizeof(buf),"%d",pending);
-            card(139,160,29,26,ink,true);
-            label(140,161,27,buf,yellow);
+        if(data.tier!=3 || data.passXP!=180){
+            ui_bar(51,168,55,11,data.passXP/300.f,pink,ink);
+            snprintf(buf,sizeof(buf),"Nv. %d · %d/300",data.tier,data.passXP);
+            label(52,162,52,buf);
         }
         if(data.title || data.frame){
             card(13,208,144,36,data.frame==4?pink:data.frame==8?UI_TI:ink);

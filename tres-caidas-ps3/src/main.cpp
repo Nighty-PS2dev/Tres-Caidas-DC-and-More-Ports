@@ -1220,6 +1220,7 @@ int main(int argc, char **argv) {
         unsigned beginRender=diagnostics?micros():0;
         r_budget_begin(90000);
         const bool lobby=(mode==M_LOBBY && !shop) || mode==M_MODESEL;
+        screens::prepare(mode==M_LOBBY && !account.page && !choosing,featured,swapButtons,display[featured],now,reduced);
         if(lobby && !accelerated)compat_begin(mode==M_LOBBY?display[featured]:-1);
         u32 offset=curBuf*layerSize;
 #ifndef RSX_COMPAT
@@ -1284,10 +1285,12 @@ int main(int argc, char **argv) {
 
 #ifndef RSX_COMPAT
 
+        static bool needsClear[2]={true,true};
         if(accelerated)gpu_effects();
         if(accelerated){
             r_set_framebuffer((u32*)(staging+offset+SceneBytes+SkinBytes));
-            memset(r_fb(),0,640*480*4);
+            uiDirty=false;
+            if(needsClear[curBuf])memset(r_fb(),0,640*480*4);
         }
 #endif
         font_begin();
@@ -1392,7 +1395,8 @@ int main(int argc, char **argv) {
 #ifndef RSX_COMPAT
         if(accelerated){
             r_set_framebuffer(nullptr);
-            gpu_ui(staging+offset+SceneBytes+SkinBytes,sourceOffset+offset+SceneBytes+SkinBytes);
+            needsClear[curBuf]=uiDirty;
+            if(uiDirty)gpu_ui(staging+offset+SceneBytes+SkinBytes,sourceOffset+offset+SceneBytes+SkinBytes);
         } else
 #endif
         {

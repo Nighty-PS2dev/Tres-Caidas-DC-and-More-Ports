@@ -7,6 +7,8 @@ struct Sprite { unsigned offset; int w,h,advance; };
 enum Face { Body, Slab, Display, Light };
 constexpr unsigned ink=0xff1d0b1f,pink=0xfff5248c,yellow=0xffffd21f,sky=0xff1490d8,white=0xffffffff;
 bool load();
+void starLayer(unsigned *target,int star,unsigned age);
+void component(unsigned *target,int key);
 void frame(unsigned ms,bool reduced);
 void card(int x,int y,int w,int h,unsigned color,bool active=false);
 void image(int id,int x,int y,int w,int h,bool fit=true,int left=0,int right=640);

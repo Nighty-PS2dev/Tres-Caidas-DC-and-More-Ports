@@ -113,7 +113,7 @@ void gpu_reset_stage(){
         for(auto &pose:slot)pose.model=nullptr;
 
 }
-static unsigned short sourceX[W];
+static unsigned revision[2];
 static void cacheColors(int idx,int skin){
     GpuMesh &g=meshes[idx];
     if(g.ready[skin])return;
@@ -137,9 +137,6 @@ static void cacheColors(int idx,int skin){
 
 bool gpu_init(gcmContextData *context){
     ctx=context;
-    for(int x=0;x<W;x++){
-        sourceX[x]=(2*x+1)*960/(2*W);
-    }
     static_assert(sizeof(Packed)==24 && sizeof(V3)==12,"RSX attribute layout");
     static_assert(3*32768*sizeof(WorldVertex)<=SkinBytes,"three player streams");
     static_assert(150000*sizeof(FlatVertex)<=SceneBytes,"scene budget");
@@ -177,12 +174,10 @@ void gpu_begin(u32 target,bool lobby,int star,int slot,u32 *pixels,u32 address){
     frameAddress=address;
     flipSlot=slot;
     r_set_batch(nullptr);
-    if(lobby && currentStar[slot]!=star){
-        composeStage(star);
-        for(int y=0;y<H;y++){
-            const u32 *row=paper+((2*y+1)*720/(2*H))*960;
-            for(int x=0;x<W;x++)pixels[y*W+x]=row[sourceX[x]];
-        }
+    if(lobby && (currentStar[slot]!=star || revision[slot]!=lobbyRevision)){
+        preparePaper(star);
+        memcpy(pixels,safePaper,sizeof(safePaper));
+        revision[slot]=lobbyRevision;
     }
     currentStar[slot]=lobby?star:-2;
     __asm__ volatile("sync" ::: "memory");

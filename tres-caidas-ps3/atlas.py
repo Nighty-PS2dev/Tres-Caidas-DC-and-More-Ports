@@ -41,6 +41,32 @@ assert stage.size==(960,720)
 Path('assets/lobby.argb').write_bytes(argb(stage))
 for path in sorted(cards.glob('prize*.png')):
     add(path.stem,Image.open(path),(132,90))
+# DOM layers in the native safe area, one sprite per independently changing element.
+dom={}
+def layer(name,source,box):
+    im=Image.open('build/'+source+'.png').convert('RGBA')
+    assert im.size==(912,684)
+    dom[name]=(len(regions),*box[:2])
+    add('dom'+name,im.crop(box),im.size)
+for name,box in [('Bar',(0,0,912,59)),('Level',(16,178,177,226)),('Pass',(16,228,177,269)),
+                 ('Go',(699,557,906,668)),('Keys',(220,610,699,674))]:
+    layer(name,'pad',box)
+    layer(name+'Alt','active' if name=='Go' else 'blank',box)
+for i,(x,r) in enumerate([(222,380),(380,539),(539,699)]):
+    for j,srcname in enumerate(['pad','active','blank']):
+        layer('Slot'+str(i*3+j),srcname,(x,540,r,610))
+for i,(x,y) in enumerate([(19,537),(84,537),(148,537),(19,602),(84,602),(148,602)]):
+    layer('Face'+str(i),'pad',(x,y,x+64,y+65))
+for i,box in enumerate(json.loads(Path('build/stars.json').read_text())):
+    layer('Star'+str(i),'star'+str(i),tuple(box))
+counts=Image.open('build/counts.png').convert('RGBA')
+for j in range(2):
+    for i in range(32):
+        x,y=i%16*40,300+j*64+i//16*32
+        key='Badge'+str(j*32+i)
+        dom[key]=(len(regions),*( (149,236) if j else (566,4) ))
+        im=counts.crop((x,y,x+38,y+30))
+        add('dom'+key,im,im.size)
 glyphs=[]
 for face,size in [('Barlow-Semi-Condensed-600',17),('Titan-One',16),('League-Gothic',34),('Barlow-Semi-Condensed-500',16)]:
     font=TTFont(next(src.rglob(face+'*.woff2')))
@@ -61,6 +87,9 @@ out.append('};')
 def array(name,values):
     out.append('constexpr int '+name+'[]={'+','.join(map(str,values))+'};')
 array('fonts',glyphs)
+out.append('struct Dom {int id,x,y;};')
+out.append('constexpr Dom dom[]={'+','.join('{%d,%d,%d}'%v for v in dom.values())+'};')
+for i,k in enumerate(dom):out.append(f'constexpr int dom{k}={i};')
 for name in ('map','nav','icon'):
     out.append(f'constexpr int {name}Base={keys.index(name+"0")};')
 suits=[s['id'] for s in catalog['suits']]

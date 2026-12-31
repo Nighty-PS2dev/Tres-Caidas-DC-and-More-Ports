@@ -3,32 +3,68 @@
 #include "canvas.h"
 namespace screens {
 using namespace art;
-static void lobby(const int *display,int focus){
-    const Profile &p=account.data;
-    char text[56];
-    for(int i=0;i<6;i++){
-        int x=12+45*(i%3),y=376+44*(i/3);
-        card(x,y,41,40,0xff000000|FIGHTER_MAIN[i],i==display[focus]);
-        image(portrait(i,p.skin[i]),x+3,y+3,35,34);
+static int layers[16],count,star=-1;
+static unsigned since,age;
+static void paint(unsigned *dst){
+    for(int i=0;i<count;i++)component(dst,layers[i]);
+    starLayer(dst,star,age);
+}
+static void prepare(bool enabled,int focus,bool swap,int ch,unsigned now,bool reduced){
+    if(!enabled)star=-1;
+    if(enabled && ch!=star){star=ch;since=now;++lobbyRevision;}
+    unsigned elapsed=now-since;
+    unsigned phase=reduced || elapsed>=700?700:elapsed;
+    if(enabled && age!=phase){age=phase;++lobbyRevision;}
+    int next[16]={},n=0;
+    if(enabled){
+        const Profile &p=account.data;
+        int crowns=0;
+        for(int c:p.crowns)crowns+=c;
+        next[n++]=crowns || p.coins!=200?domBarAlt:domBar;
+        next[n++]=p.level!=1 || p.xp?domLevelAlt:domLevel;
+        next[n++]=p.tier!=3 || p.passXP!=180?domPassAlt:domPass;
+        int badge=account.badge();
+        if(badge>0 && badge<=32){
+            next[n++]=domBadge0+badge-1;
+            next[n++]=domBadge32+badge-1;
+        }
+        next[n++]=swap?domKeysAlt:domKeys;
+        bool ready=false;
+        for(int i=0;i<3;i++){
+            bool taken=slots[i].claimed>=0;
+            ready|=taken;
+            next[n++]=domSlot0+3*i+(taken?2:focus==i);
+        }
+        next[n++]=ready?domGoAlt:domGo;
+        for(int i=0;i<6;i++)next[n++]=domFace0+i;
     }
-    bool ready=false;
+    if(count!=n || memcmp(next,layers,sizeof(next))){
+        memcpy(layers,next,sizeof(next));
+        count=n;
+        lobbyLayer=n?paint:nullptr;
+        ++lobbyRevision;
+    }
+}
+static void lobby(const int *display,int focus){
+    char text[48];
+    const int order[]={0,3,1,4,5,2};
+    for(int i=0;i<6;i++){
+        int ch=order[i],skin=account.data.skin[ch];
+        if(skin)image(portrait(ch,skin),17+45*(i%3),380+45*(i/3),35,35);
+    }
     for(int i=0;i<3;i++){
-        int ch=display[i],x=152+111*i,c=slots[i].claimed;
-        ready|=c>=0;
-        card(x,369,104,61,c<0?ink:UI_RO,i==focus);
-        snprintf(text,sizeof(text),c<0?"Jugador %d":"Mando %d",1+(c<0?i:c));
-        label(x+5,376,94,text,i==focus?yellow:white);
-        label(x+5,398,94,c<0?"Entra con X":FIGHTER_NAMES[ch],white,Slab);
-        for(int j=0;j<3;j++)if(ctrls[j].connected && ctrls[j].cur==i){
+        int x=160+111*i,c=slots[i].claimed;
+        if(c>=0){
+            snprintf(text,sizeof(text),"Jugador %d",c+1);
+            label(x,381,99,text,i==focus?pink:white,Slab);
+            label(x,399,99,FIGHTER_NAMES[display[i]]);
+        }
+        for(int j=0;j<3;j++)if(ctrls[j].connected && ctrls[j].cur==i &&
+            (ctrls[1].connected || ctrls[2].connected)){
             snprintf(text,sizeof(text),"J%d",j+1);
-            card(x+34*j,338,31,28,pink);
-            label(x+34*j,342,31,text);
+            label(x+33*j,357,32,text,white,Slab);
         }
     }
-    card(493,377,134,70,ready?pink:ink,ready);
-    label(498,382,124,ready?"START":"Elige luchador");
-    label(498,401,124,"¡JUGAR!",ready?white:UI_DIM,Display);
-    label(149,441,334,"X  Vestidor     O  Salir     []  Tienda     TR  Pase");
 }
 static void editor(int s){
     const Slot &v=slots[s];

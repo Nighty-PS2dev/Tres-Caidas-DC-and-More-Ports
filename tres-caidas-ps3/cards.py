@@ -32,6 +32,83 @@ with sync_playwright() as pw:
     page.on('pageerror',lambda e:print(e))
     page.goto('https://game.invalid/index.html')
     page.wait_for_function('window.cards?.length===7',timeout=120000)
+    if '--dom' in sys.argv:
+        page.set_viewport_size(dict(width=912,height=684))
+        page.wait_for_selector("body[data-s=menu]")
+        page.wait_for_timeout(3000)
+        page.evaluate("document.fonts.ready.then(()=>true)")
+        page.screenshot(path='build/web.png')
+        page.add_style_tag(content="""html,body{background:transparent!important}
+        body>*:not(#bar,#menu),#star,.logo,canvas:not(#roster canvas){visibility:hidden!important}
+        *{animation:none!important;transition:none!important}""")
+        def snap(name):
+            page.screenshot(path='build/'+name+'.png',omit_background=True)
+        snap('uiWeb')
+        page.evaluate('''()=>{
+            for(const q of ['.bp-pip','.bp-mc']){
+                const badge=document.querySelector(q)
+                for(let i=1;i<=32;i++){
+                    const n=badge.cloneNode()
+                    n.textContent=i
+                    const c=getComputedStyle(badge)
+                    for(const prop of c)n.style.setProperty(prop,c.getPropertyValue(prop))
+                    Object.assign(n.style,{position:'fixed',left:(40*((i-1)%16))+'px',
+                        top:(300+32*Math.floor((i-1)/16)+(q=='.bp-pip'?0:64))+'px',
+                        width:'auto',right:'auto',margin:'0',transform:'none'})
+                    n.className='count'
+                    document.querySelector('#menu').append(n)
+                }
+            }
+        }''')
+        snap('counts')
+        page.evaluate('''()=>{
+            document.querySelectorAll('.count').forEach(e=>e.remove())
+            document.querySelectorAll('.bp-pip,.bp-mc').forEach(e=>e.style.visibility='hidden')
+        }''')
+        page.evaluate("""()=>{
+          document.querySelectorAll('.slot').forEach(s=>s.classList.remove('next'))
+          document.querySelectorAll('.ks kbd').forEach((k,i)=>k.textContent=['L','X','O'][i%3])
+          document.querySelectorAll('.nm b').forEach(b=>b.textContent='Entra con X')
+          document.querySelector('#bStart kbd').textContent='START'
+        }""")
+        snap('pad')
+        page.evaluate("""()=>{
+          document.querySelectorAll('.slot').forEach(s=>s.classList.add('next'))
+          document.querySelector('#bStart').setAttribute('aria-disabled','false')
+          document.querySelector('#ready').style.visibility='hidden'
+        }""")
+        snap('active')
+        page.evaluate('''()=>{
+          document.querySelectorAll('.ks kbd').forEach((k,i)=>k.textContent=['L','O','X'][i%3])
+          document.querySelectorAll('#purse b,#tabs i,#tabs sup,#lvl em,#bp-mini em,.nm').forEach(e=>e.style.visibility='hidden')
+          document.querySelectorAll('.slot').forEach(e=>e.classList.remove('next'))
+
+        }''')
+        snap('blank')
+        import json
+        stars=[]
+        for i,c in enumerate(json.loads(Path('build/palette.json').read_text())[:6]):
+            for j,tag in enumerate(['small','b','span']):
+                box=page.evaluate("""([c,tag])=>{
+                    const el=document.querySelector('#star'),b=el.querySelector('b')
+                    el.style.setProperty('--c',c.main)
+                    b.dataset.t=b.textContent=c.name[0]+c.name.slice(1).toLowerCase()
+                    el.querySelector('span').textContent=c.apodo
+                    for(const child of el.children)child.style.visibility=child.matches(tag)?'visible':'hidden'
+                    const {x,y,width,height}=el.querySelector(tag).getBoundingClientRect()
+                    return [Math.floor(x)-8,Math.floor(y)-8,Math.ceil(x+width)+10,Math.ceil(y+height)+9]
+                }""",[c,tag])
+                stars.append(box)
+                snap('star'+str(i*3+j))
+        Path('build/stars.json').write_text(json.dumps(stars))
+        page.reload()
+        page.wait_for_selector('body[data-s=menu]')
+        for section in ('tienda','pase','ropero'):
+            page.locator('#tabs [data-t='+section+']').click(timeout=15000)
+            page.wait_for_timeout(1700)
+            page.screenshot(path='build/web-'+section+'.png')
+        browser.close()
+        sys.exit(0)
     print(page.evaluate('maps.map(m=>m.card)'))
     print(page.evaluate('Object.entries(scenery).map(([k,v])=>[k,v.index?.count,v.attributes.position.count,Object.keys(v.attributes)])'))
     if '--scenery' in sys.argv:

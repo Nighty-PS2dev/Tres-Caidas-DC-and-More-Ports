@@ -14,6 +14,7 @@ def replace(start, end, body):
 
 replace("#include <io/pad.h>", '#include "render.h"', """
 #include <cassert>
+#include <chrono>
 #include <cstdint>
 using u32=uint32_t;
 #define RSX_COMPAT
@@ -65,7 +66,7 @@ replace("    while (!finished)", "        /* --- input", """
             stageIndex=(tick-length-47)/20;
             start_game(1,tiles);
         }
-        unsigned now=17+100*tick;
+        unsigned now=17+100*tick+(tick>=3?700:0);
         float frame_dt=.1f;
         if(tick==31){winner=round_winner;banner_t=1;round_over_t=0;}
         if(tick==30){
@@ -119,6 +120,13 @@ replace("        ui_flush();", "    audio_shutdown();", """
            (tick>=length+47 && (tick-length-47)%20==19)){
             static unsigned screen[912*684];
             compat_safe(screen,lobby);
+            if(tick==3){
+                auto t0=std::chrono::steady_clock::now();
+                for(int j=0;j<120;j++)compat_safe(screen,true);
+                auto dt=std::chrono::steady_clock::now()-t0;
+                printf("compat_safe lobby 120 frames %.3f ms total\\n",
+                       std::chrono::duration<double,std::milli>(dt).count());
+            }
             char file[48];
             snprintf(file,sizeof(file),"../shot%02d.bgra",tick);
             FILE *out=fopen(file,"wb");
