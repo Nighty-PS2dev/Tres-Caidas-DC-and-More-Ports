@@ -16,7 +16,7 @@ void ui_bar(float,float,float,float,float,uint32_t,uint32_t){}
 namespace art {
 void label(int,int,int,const char *s,unsigned,Face,bool){labels+=s;}
 void image(int,int,int,int,int,bool,int,int){}
-void labelScaled(int,int,int,const char*,unsigned,Face,bool,float){}
+void labelScaled(int,int,int,const char *s,unsigned,Face,bool,float){labels+=s;}
 void paragraph(int,int,int,const char*){}
 void card(int,int,int,int,unsigned,bool){}
 void celebrate(){}
@@ -120,4 +120,136 @@ int main(int argc,char **){
         assert(a.available==5 && a.collect() && a.collected==5 && !a.failed);
         assert(!a.collect() && a.data.serial==2);
     }
+
+    // 01.08: claiming and equipping are distinct reward actions.
+    const int rewardItems[24]={-1,-1,-1,14,-1,-1,-1,-1,-1,7,-1,8,
+                               2,13,3,-1,4,15,9,5,6,-1,16,10};
+    for(int i=0;i<24;i++)assert(rewardItemId(i)==rewardItems[i]);
+    for(int i=0;i<24;i++){
+        assert(rewardTitleId(i)==(i==1 || i==6));
+        assert(rewardFrameId(i)==(i==4 || i==8));
+    }
+    Account rewards{};
+    rewards.data.reset();
+    rewards.data.tier=12;
+    rewards.data.gold=1;
+    rewards.open(2);
+    rewards.row=3; // free level 4: Trompo
+    assert(rewards.passCast==3);
+    assert(rewards.accept());
+    assert(rewards.data.owned(14) && rewards.data.fest[3]==0);
+    assert(rewards.accept());
+    assert(rewards.data.fest[3]==3 && rewards.data.progress[5]==1);
+
+    Account suitReward{};
+    suitReward.data.reset();
+    suitReward.data.tier=12;
+    suitReward.data.gold=1;
+    suitReward.open(3);
+    suitReward.row=0; // gold level 1: Dona
+    suitReward.passCast=4;
+    assert(suitReward.accept() && suitReward.data.owned(2));
+    assert(suitReward.accept() && suitReward.data.skin[4]==2);
+    assert(suitReward.data.skin[3]==0);
+
+    Account titles{};
+    titles.data.reset();
+    titles.data.tier=12;
+    titles.open(2);
+    titles.row=1; // free level 2: title
+    assert(titles.accept() && titles.data.title==1);
+    assert(titles.accept() && titles.data.title==0 && titles.data.progress[2]==1);
+
+    Account dress{};
+    dress.data.reset();
+    dress.open(6,3);
+    assert(dress.page==6 && dress.dressChar==3 && dress.dressCat==-1);
+    // The category list is vertical: horizontal navigation is not a fighter
+    // change, and the legacy move path follows the same rule.
+    dress.navigate(1,0);
+    assert(dress.row==0 && dress.dressChar==3);
+    dress.navigate(-1,0);
+    assert(dress.row==0 && dress.dressChar==3);
+    dress.move(0,1);
+    assert(dress.row==1 && dress.dressChar==3);
+    dress.move(0,-1);
+    assert(dress.row==0 && dress.dressChar==3);
+    dress.navigate(0,1);
+    assert(dress.row==1 && !dress.accept() && dress.dressCat==1);
+    dress.row=2;
+    dress.data.suits|=1u<<2;
+    assert(dress.accept() && dress.data.skin[3]==2 && dress.data.progress[5]==1);
+    // Cm is an owned-item action, even when the same item is equipped again.
+    int equippedProgress=dress.data.progress[5];
+    assert(dress.accept() && dress.data.skin[3]==2);
+    assert(dress.data.progress[5]==equippedProgress+1);
+
+    // Círculo goes from a catalog to categories, not straight to the lobby.
+    dress.back();
+    assert(dress.page==6 && dress.dressCat==-1 && dress.row==0);
+    dress.back();
+    assert(dress.page==0);
+
+    // The D-pad moves the card focus; Triangle alone changes dressChar.
+    dress.open(6,3);
+    assert(!dress.accept() && dress.dressCat==0 && dress.row==0);
+    dress.navigate(1,0);
+    assert(dress.row==1 && dress.dressChar==3);
+    assert(!dress.accept() && dress.dressChar==1);
+    dress.cycleDressChar(1);
+    assert(dress.dressChar==2 && dress.row==2);
+    dress.back();
+    assert(dress.page==6 && dress.dressCat==-1);
+
+    // Trajes has 11 cards in three columns.  Moving down from the last
+    // column of the preceding row selects the last available card, never an
+    // invalid index or a different fighter.
+    Account grids{};
+    grids.data.reset();
+    grids.open(6,3);
+    grids.row=1;
+    assert(!grids.accept() && grids.dressCat==1 && grids.row==0);
+    grids.row=8;
+    grids.navigate(0,1);
+    assert(grids.row==10 && grids.dressChar==3);
+    grids.navigate(1,0);
+    assert(grids.row==10 && grids.dressChar==3);
+    grids.navigate(0,-1);
+    assert(grids.row==7 && grids.dressChar==3);
+    grids.cycleDressChar(1);
+    assert(grids.row==7 && grids.dressChar==4);
+
+    // bpKeyNav changes lvl/lane only; bpSel.cast survives navigation and
+    // reopening the pass until the explicit Triangle action changes it.
+    Account pass{};
+    pass.data.reset();
+    pass.data.tier=12;
+    pass.data.gold=1;
+    pass.open(2);
+    assert(pass.passCast==3);
+    pass.passCast=4;
+    pass.navigate(1,0);
+    assert(pass.row==1 && pass.passCast==4);
+    pass.navigate(0,1);
+    assert(pass.page==3 && pass.passCast==4);
+    pass.open(2);
+    assert(pass.passCast==4);
+    pass.back();
+    assert(pass.page==0 && pass.passCast==4);
+    pass.open(3);
+    assert(pass.page==3 && pass.passCast==4);
+    pass.open(2);
+    assert(pass.page==2 && pass.passCast==4);
+    pass.cyclePassCast(1);
+    assert(pass.passCast==5);
+    pass.navigate(-1,0);
+    assert(pass.passCast==5);
+
+    Profile matches;
+    matches.reset();
+    matches.finish(2,0,30,false);
+    assert(matches.progress[0]==1 && matches.progress[3]==1);
+    assert(matches.progress[6]==1 && matches.progress[7]==0);
+    matches.finish(-1,0,30,true);
+    assert(matches.progress[3]==2 && matches.progress[6]==1 && matches.progress[7]==1);
 }

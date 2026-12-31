@@ -34,6 +34,7 @@ static void system_event(u64 status, u64, void *) {
 #include "font.h"
 #include "world.h"
 #include "account.h"
+#include "pad_map.h"
 static Account account;
 void loadProps();
 void drawChair(const Node &);
@@ -44,19 +45,6 @@ void drawProps(const World&);
 #include "ui.h"
 #include "gpu.h"
 #include "compat.h"
-
-/* PS3 input mapping to KOS-style constants */
-#define CONT_DPAD_LEFT  0x01
-#define CONT_DPAD_DOWN  0x02
-#define CONT_DPAD_RIGHT 0x04
-#define CONT_DPAD_UP    0x08
-#define CONT_L1 0x200
-#define CONT_R1 0x400
-#define CONT_START      0x10
-#define CONT_SQUARE          0x20
-#define CONT_CROSS          0x40
-#define CONT_CIRCLE          0x80
-#define CONT_TRIANGLE          0x100
 
 typedef struct { int joyx, joyy; } cont_state_t;
 
@@ -310,8 +298,7 @@ static int leader_by_pts(void) {   /* Qp(): maximo unico de pts, o -1 si hay emp
 }
 
 static void match_end(int w) {   /* bd(): se acabo la partida */
-    if(stageIndex==6)account.data.bump(7);
-    account.gain=account.data.finish(w>=0?plys[w].ch:-1,knockouts,played);
+    account.gain=account.data.finish(w>=0?plys[w].ch:-1,knockouts,played,stageIndex==6);
     account.save();
     winner = w;
     banner_t = 0;
@@ -587,6 +574,9 @@ int main(int argc, char **argv) {
     Fighter photo={};
     DetailAnim photoDetail={};
     int catalogItem=-1;
+    Fighter vestPhoto={};
+    DetailAnim vestDetail={};
+    int vestCatalogItem=-1;
     int pv_ch = -1, pv_skin = -1;
 
     float cam_yaw = 0, cam_radius = 11.5f;
@@ -640,22 +630,10 @@ int main(int argc, char **argv) {
             if (pinfo.status[c]) {
                 padData sample{};
                 if (ioPadGetData(c, &sample) == 0 && sample.len > 0) pdata[c] = sample;
-                if (pdata[c].BTN_SELECT) btn |= 0x800;
+                btn = pad_button_mask(pdata[c]);
                 myst[c].joyx = (int)pdata[c].ANA_L_H - 128;
                 myst[c].joyy = (int)pdata[c].ANA_L_V - 128;
                 st = &myst[c];
-                /* build btn mask from padData bitfields */
-                if (pdata[c].BTN_LEFT) btn |= CONT_DPAD_LEFT;
-                if (pdata[c].BTN_DOWN) btn |= CONT_DPAD_DOWN;
-                if (pdata[c].BTN_RIGHT) btn |= CONT_DPAD_RIGHT;
-                if (pdata[c].BTN_UP) btn |= CONT_DPAD_UP;
-                if (pdata[c].BTN_START) btn |= CONT_START;
-                if (pdata[c].BTN_SQUARE) btn |= CONT_SQUARE;
-                if (pdata[c].BTN_CROSS) btn |= CONT_CROSS;
-                if (pdata[c].BTN_CIRCLE) btn |= CONT_CIRCLE;
-                if (pdata[c].BTN_TRIANGLE) btn |= CONT_TRIANGLE;
-                if (pdata[c].BTN_L1) btn |= CONT_L1;
-                if (pdata[c].BTN_R1) btn |= CONT_R1;
                 connected = 1;
             }
             ctrls[c].connected = connected;
@@ -669,6 +647,13 @@ int main(int argc, char **argv) {
                 continue;
             }
 #endif
+            // L2 is a dedicated Vestidor entry; SELECT and the 01.07
+            // shoulder-button shortcuts keep their original behavior.
+            if(mode==M_LOBBY && !account.page && (press&CONT_L2)){
+                account.open(6,display[featured]);
+                prev_btn[c]=btn;
+                continue;
+            }
             if (press & 0x800) {
 #ifndef RSX_COMPAT
                 if(mode==M_LOBBY && (btn&CONT_L1) && (btn&CONT_R1)){
@@ -718,9 +703,14 @@ int main(int argc, char **argv) {
                     prev_btn[c]=btn;continue;
                 }
                 if(press&CONT_CIRCLE){
-                    if(account.modal)account.modal=false;
-                    else if(account.page==1 && account.detail)account.closeDetail();
-                    else {account.page=0;mannequin=-1;}
+                    int previousPage=account.page;
+                    account.back();
+                    if(account.page!=previousPage)mannequin=-1;
+                }
+                else if(press&CONT_TRIANGLE && (account.page==2 || account.page==3 || account.page==6)){
+                    if(account.page==6)account.cycleDressChar(1);
+                    else account.cyclePassCast(1);
+                    audio_sfx(A_TICK,0,0);
                 }
                 else if(press&CONT_SQUARE)audio_sfx(account.collect()?A_FANFARE:A_TICK,0,0);
                 else if(press&CONT_CROSS){
@@ -1157,8 +1147,9 @@ int main(int argc, char **argv) {
 
         art::frame(now,reduced);
         bool shop=mode==M_LOBBY && account.page==1;
+        bool vestidor=mode==M_LOBBY && account.page==6;
         const bool shopDetail=shop && account.detail;
-        const int lobbyStage=mode==M_LOBBY?(shop?(shopDetail?-4:-3):display[featured]):-1;
+        const int lobbyStage=mode==M_LOBBY?(vestidor?-4:shop?(shopDetail?-4:-3):display[featured]):-1;
         if(shop){
             const float photoCamYaw=account.detail?-.06f:0.f;
             int item=account.selectedItem(),ch=account.detail?account.detailChar:
@@ -1208,6 +1199,47 @@ int main(int argc, char **argv) {
                 rig_update(photo.nodes,F_NODE_COUNT);
             }
         }else catalogItem=-1;
+        if(vestidor){
+            int ch=account.dressChar;
+            int item=account.dressCat==1?account.row:account.dressCat==2?11+account.row:account.data.skin[ch];
+            int skin=item<11?item:account.data.skin[ch];
+            int party=item>=11?item-11:account.data.fest[ch];
+            if(vestCatalogItem!=item || vestPhoto.idx!=ch || vestPhoto.skin!=skin){
+                fighter_build_ext(&vestPhoto,ch,skin);
+                vestDetail=DetailAnim{};
+                if(item<11){
+                    // Settle the same menu pose used by photos._poseForPhoto,
+                    // then let the native rig animate it in the Vestidor.
+                    vestPhoto.blinkT=99;
+                    for(int k=0;k<26;k++){
+                        vestPhoto.t=.34f;
+                        fighter_menu(&vestPhoto,.06f,0,0,0);
+                    }
+                    vestPhoto.nodes[N_ROOT].rot.y=.14f;
+                    rig_update(vestPhoto.nodes,F_NODE_COUNT);
+                    vestPhoto.blinkT=1.0f+(float)rand()/RAND_MAX*3.0f;
+                }
+                vestCatalogItem=item;
+            }
+            if(item>=11)fighter_party(&vestPhoto,frame_dt,party,0);
+            else if(account.dressCat==1){
+                vestDetail.time=animationClock;
+                const float detailAir=fighter_detail(&vestPhoto,vestDetail,frame_dt,.14f);
+                vestPhoto.nodes[N_ROOT].pos.y+=detailAir;
+                rig_update(vestPhoto.nodes,F_NODE_COUNT);
+            }else if(!reduced){
+                vestPhoto.nodes[N_ROOT].rot.y=.14f+.18f*sinf((now%8000)*.000785398f);
+                rig_update(vestPhoto.nodes,F_NODE_COUNT);
+            }
+            {
+                // The shelf leaves a narrower native doll rectangle.  Scale
+                // around the feet rather than cropping the fighter's arms.
+                // Set every frame so returning to the categories restores 1.0.
+                const float dollScale=account.dressCat>=0?.84f:1.f;
+                vestPhoto.nodes[N_ROOT].scl=v3(dollScale,dollScale,dollScale);
+                rig_update(vestPhoto.nodes,F_NODE_COUNT);
+            }
+        }else vestCatalogItem=-1;
         /* --- camara --- */
         Camera cam;
         if (mode == M_GAME) {
@@ -1227,15 +1259,18 @@ int main(int argc, char **argv) {
             tracked.center=v3_add(tracked.center,v3_scale(v3_sub(goal.center,tracked.center),k));
             cam=tracked;
             cam_yaw=atan2f(cam.eye.x-cam.center.x,cam.eye.z-cam.center.z);
-        } else if(shopDetail){
+        } else if(shopDetail || vestidor){
             // presentation.js Yv.fit(), measured at the native 640x480
-            // #vdoll rectangle.  B/X are sin/cos(.075), in that order.
-            const float left=12.796875f,top=74.796875f;
-            const float width=243.1875f,height=280.40625f;
+            // #vdoll/#doll rectangles.  B/X are sin/cos(.075), in that order.
+            const float left=vestidor?(account.dressCat<0?51.1875f:25.59375f):12.796875f;
+            const float top=74.796875f;
+            const float width=vestidor?(account.dressCat<0?256.f:185.59375f):243.1875f;
+            const float height=280.40625f;
             const float bottom=top+height;
             const float b=tanf(30.f*(float)M_PI/360.f);
             const float aspect=640.f/480.f;
-            const float R=fmaxf(40.f,fminf(height,width*1.5f));
+            const float fitWidth=vestidor?256.f:width;
+            const float R=fmaxf(40.f,fminf(height,fitWidth*1.5f));
             const float A=2.62f*480.f/(2.f*b*R);
             const float C=(left+width*.5f)/640.f*2.f-1.f;
             const float L=1.f-2.f*bottom/480.f;
@@ -1320,6 +1355,7 @@ int main(int argc, char **argv) {
             for(int p=0;p<nply;p++) if(!plys[p].elim&&!plys[p].sim.out&&!(winner<0&&round_over_t<=0&&plys[p].sim.safe>0&&sinf(plys[p].sim.safe*34)>.35f))
                 caras+=drawModel(*plys[p].f,0,0,cam.eye);
         } else if(shopDetail)caras=drawModel(photo,0,.7f,cam.eye);
+        else if(vestidor)caras=drawModel(vestPhoto,0,.7f,cam.eye);
         else if(lobby && !choosing && !draw.active && (!account.page || (shop && !account.detail))){
             for(int s=0;s<3;s++)
                 caras+=drawModel(fs[display[s]],s==featured?0:.74f,s==featured?.7f:.885f,cam.eye);
@@ -1402,7 +1438,7 @@ int main(int argc, char **argv) {
             ui_text(12,28,0xff2ee66b,line);
         }
         if(mode==M_LOBBY&&!choosing){
-            account.draw(shop?photo.idx:display[featured]);
+            account.draw(vestidor?vestPhoto.idx:shop?photo.idx:display[featured]);
             if(option>=0){
                 const char *labels[]={"Música","Efectos y público","Movimiento reducido","Intercambiar X y O","Luces del escenario","Ruta de vídeo"};
                 bool values[]={music,sound,reduced,swapButtons,prefs.beams};

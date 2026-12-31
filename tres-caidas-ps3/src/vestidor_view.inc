@@ -1,0 +1,160 @@
+// Modular Vestidor composition.  The left side is deliberately left
+// transparent: main.cpp draws the animated fighter there over shop-detail
+//.argb before this UI is composited.  Only the native panels and cards are
+// painted here, so the portrait cannot cover the 3D scene.
+
+static int vestBackground(int cat, int row) {
+    if (cat == 1) {
+        static const int ids[7] = {
+            shop::SH_TRAJES_DONA, shop::SH_TRAJES_SARAPE, shop::SH_TRAJES_TALAVERA,
+            shop::SH_TRAJES_MEDIANOCHE, shop::SH_TRAJES_FLAMAS,
+            shop::SH_TRAJES_ALEBRIJE, shop::SH_TRAJES_ORO
+        };
+        return row >= 2 && row <= 8 ? ids[row - 2] : -1;
+    }
+    if (cat == 2) {
+        static const int ids[4] = {
+            shop::SH_FESTEJOS_FORZUDO, shop::SH_FESTEJOS_TROMPO,
+            shop::SH_FESTEJOS_LAGARTIJAS, shop::SH_FESTEJOS_MAROMA
+        };
+        return row >= 2 && row <= 5 ? ids[row - 2] : -1;
+    }
+    return -1;
+}
+static int vestModel(int cat, int row) {
+    if (cat == 1) {
+        static const int ids[7] = {
+            shop::SH_MODEL_T_0, shop::SH_MODEL_T_1, shop::SH_MODEL_T_2,
+            shop::SH_MODEL_T_3, shop::SH_MODEL_T_4, shop::SH_MODEL_T_5,
+            shop::SH_MODEL_T_6
+        };
+        return row >= 2 && row <= 8 ? ids[row - 2] : -1;
+    }
+    if (cat == 2) {
+        static const int ids[4] = {
+            shop::SH_MODEL_F_0, shop::SH_MODEL_F_1,
+            shop::SH_MODEL_F_2, shop::SH_MODEL_F_3
+        };
+        return row >= 2 && row <= 5 ? ids[row - 2] : -1;
+    }
+    return -1;
+}
+static void vestArt(const Account &a, int cat, int row, int x, int y, int w, int h) {
+    int bg = vestBackground(cat, row), model = vestModel(cat, row);
+    if (bg >= 0) shop::image(bg, x, y, w, h, true);
+    else ui_quad(x, y, x + w, y + h, cat == 0 ? 0xff512b6au : passRarityBase(1));
+    if (model >= 0) {
+        shop::image(model, x, y, w, h, true);
+        return;
+    }
+    int id = -1;
+    if (cat == 0) id = art::portrait(row, a.data.skin[row]);
+    else if (cat == 1) {
+        id = row >= 0 && row < 18 ? art::featured[row] : -1;
+        if (id < 0) id = art::portrait(a.dressChar, row);
+    } else {
+        id = row >= 0 && row < 6 ? art::featured[11 + row] : -1;
+        if (id < 0) id = art::portrait(a.dressChar, a.data.skin[a.dressChar]);
+    }
+    if (id >= 0) art::image(id, x, y, w, h, true);
+}
+static void vestDiagonal(int x, int y, int w, int h, unsigned color, int diagonal = 26) {
+    for (int j = 0; j < h; ++j) {
+        int left = diagonal * (h - 1 - j) / std::max(1, h - 1);
+        ui_quad(x + left, y + j, x + w, y + j + 1, color);
+    }
+}
+static void vestPlate(const Account &a, int shelf) {
+    int x = shelf ? 55 : 87, w = shelf ? 159 : 184;
+    storePlate(x, 421, w, 51, art::ink);
+    storeTextPx(x + 12, 426, w - 24, FIGHTER_NAMES[a.dressChar], art::white,
+                art::Slab, 20, 16, true);
+    storeTextPx(x + 12, 449, w - 24, storeDisplayNicks[a.dressChar], art::white,
+                art::Body, 13, 17, true);
+}
+static void vestWho(const Account &a) {
+    for (int i = 0; i < 3; ++i) {
+        int y = 60 + i * 45;
+        storeRoundBox(14, y, 68, 36, i == 0 && a.dressChar == 0 ? art::pink : passMuted,
+                      art::white, 8);
+        storeTextPx(18, y + 9, 60, i ? i == 1 ? "J2 +" : "J3 +" : "J1",
+                    art::white, art::Slab, 17, 16, true);
+    }
+}
+static void vestCategories(const Account &a) {
+    vestWho(a);
+    vestPlate(a, false);
+    const char *titles[3] = {"Luchador", "Trajes", "Festejos"};
+    for (int cat = 0; cat < 3; ++cat) {
+        int x = 358, y = 74 + cat * 129, w = 294, h = 120;
+        bool selected = a.row == cat;
+        vestDiagonal(x, y, 145, h, selected ? art::pink : art::ink);
+        int current = cat == 0 ? a.dressChar : cat == 1 ? a.data.skin[a.dressChar] : a.data.fest[a.dressChar];
+        storeTextPx(x + 30, y + 10, 108, titles[cat], art::white, art::Slab, 22, 16, false);
+        const char *name = cat == 0 ? FIGHTER_NAMES[current] : cat == 1 ? SKIN_NAMES[current] : FEST_NAMES[current];
+        storeTextPx(x + 30, y + 42, 110, name, art::yellow, art::Body, 14, 17, false);
+        int total = cat == 0 ? 6 : cat == 1 ? 11 : 6;
+        int owned = cat == 0 ? 6 : vestOwnedCount(a.data, cat);
+        char count[32]; snprintf(count, sizeof(count), "%s · %d de %d",
+                                 cat == 0 ? "6 luchadores" : cat == 1 ? "Tienes" : "Tienes", owned, total);
+        storeTextPx(x + 30, y + 68, 112, count, 0xffcdbfd0u, art::Body, 13, 17, false);
+        vestArt(a, cat, current, 500, y, 140, h);
+        ui_quad(x + 145, y, x + 147, y + h, selected ? art::yellow : 0x66ffffffu);
+    }
+    storeTextPx(14, 465, 210, "TRIÁNGULO CAMBIA LUCHADOR", art::white, art::Body, 11, 17, false);
+}
+static void vestShelf(const Account &a) {
+    // The sheet starts at x=230 in the 640 px reference, leaving the animated
+    // doll and its plate visible on the left.
+    ui_quad(230, 46, 640, 480, art::ink);
+    storeCircle(270, 78, 20, 0xff3d2b42u);
+    storeTextPx(260, 66, 20, "<", art::white, art::Slab, 20, 16, true);
+    const char *titles[3] = {"Luchador", "Trajes", "Festejos"};
+    for (int cat = 0; cat < 3; ++cat) {
+        int x = 310 + cat * 79;
+        storeTextPx(x, 66, 72, titles[cat], cat == a.dressCat ? art::white : 0xffb7a5bbu,
+                    art::Slab, 15, 16, false);
+        if (cat == a.dressCat) ui_quad(x, 91, x + 72, 93, art::pink);
+    }
+    int count = a.dressCat == 0 ? 6 : a.dressCat == 1 ? 11 : 6;
+    int cardH = a.dressCat == 0 ? 179 : 132;
+    int rows = (count + 2) / 3;
+    int scroll = a.dressCat == 0 ? 0 : std::max(0, std::min(rows - 3, a.row / 3 - 1));
+    for (int i = 0; i < count; ++i) {
+        int col = i % 3, line = i / 3;
+        int x = 258 + col * 125, y = 101 + (line - scroll) * (cardH + 6);
+        if (y < 93 || y >= 480) continue;
+        bool selected = i == a.row;
+        bool equipped = a.dressCat == 0 ? i == a.dressChar
+                           : a.dressCat == 1 ? a.data.skin[a.dressChar] == i
+                           : a.data.fest[a.dressChar] == i;
+        bool owned = vestOwned(a.data, a.dressCat, i);
+        int rarity = a.dressCat == 0 ? 0 : a.dressCat == 1 ? (i >= 5 && i <= 7 ? 2 : i == 8 ? 3 : 1)
+                           : (i >= 4 ? 2 : i == 5 ? 3 : 1);
+        storeRound(x, y, 119, cardH, selected ? art::yellow : art::white, 9);
+        storeRound(x + 2, y + 2, 115, cardH - 4,
+                   owned ? passRarityBase(rarity) : 0xff3a2740u, 7);
+        int artH = a.dressCat == 0 ? 125 : 88;
+        vestArt(a, a.dressCat, i, x + 4, y + 4, 111, artH);
+        ui_quad(x + 2, y + artH + 4, x + 117, y + cardH - 2,
+                rarity == 0 ? passCream : passRarityBase(rarity));
+        const char *name = a.dressCat == 0 ? FIGHTER_NAMES[i]
+                             : a.dressCat == 1 ? SKIN_NAMES[i] : FEST_NAMES[i];
+        unsigned textInk = rarity == 0 || rarity == 3 ? passInk : art::white;
+        storeTextPx(x + 7, y + artH + 10, 105, name, textInk, art::Slab, 13, 16, false);
+        char status[48];
+        if (equipped) snprintf(status, sizeof(status), "PUESTO");
+        else if (owned) snprintf(status, sizeof(status), "ES TUYO");
+        else snprintf(status, sizeof(status), "%d FICHAS", a.data.price(a.dressCat == 1 ? i : 11 + i));
+        storeTextPx(x + 7, y + artH + 31, 105, status, textInk, art::Body, 12, 17, false);
+        if (equipped) ui_quad(x + 5, y + 5, x + 114, y + 7, art::yellow);
+    }
+    vestWho(a);
+    vestPlate(a, true);
+    storeTextPx(14, 465, 210, "X EQUIPAR   O VOLVER", art::white, art::Body, 11, 17, false);
+}
+static void drawVestidorModular(const Account &a) {
+    storeTop(a, false);
+    if (a.dressCat < 0) vestCategories(a);
+    else vestShelf(a);
+}

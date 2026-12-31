@@ -122,7 +122,18 @@ replace("        ui_flush();", "    audio_shutdown();", """
             compat_safe(screen,lobby);
             if(tick==3){
                 auto t0=std::chrono::steady_clock::now();
-                for(int j=0;j<120;j++)compat_safe(screen,true);
+                if(lobbyLayer){
+                    // The real UI callback writes on the safe-output grid;
+                    // restoring the backing paper before each run exercises
+                    // the callback without accumulating a previous frame.
+                    for(int j=0;j<120;j++){
+                        preparePaper(-3);
+                        lobbyLayer(safePaper);
+                        compat_safe(screen,true);
+                    }
+                }else{
+                    for(int j=0;j<120;j++)compat_safe(screen,true);
+                }
                 auto dt=std::chrono::steady_clock::now()-t0;
                 printf("compat_safe lobby 120 frames %.3f ms total\\n",
                        std::chrono::duration<double,std::milli>(dt).count());
@@ -187,6 +198,72 @@ replace("        ui_flush();", "    audio_shutdown();", """
         assert(draw.order[draw.turns%7]==stage);
         assert(r_fb()[240*640+320]!=0);
     }
+    auto capture0108=[&](const char *path){
+        int stage=account.page==6?-4:-3;
+        screens::prepare(false,0,false,0,0,true);
+        if(lobbyLayer && account.page!=6){preparePaper(stage);lobbyLayer(safePaper);}
+        compat_begin(stage);
+        if(account.page==6){
+            int ch=account.dressChar;
+            int item=account.dressCat==1?account.row:account.dressCat==2?11+account.row:account.data.skin[ch];
+            int skin=item<11?item:account.data.skin[ch];
+            fighter_build_ext(&vestPhoto,ch,skin);
+            vestDetail=DetailAnim{};
+            if(item>=11)fighter_party(&vestPhoto,.016f,item-11,0);
+            else{
+                vestPhoto.blinkT=99;
+                for(int k=0;k<26;k++){vestPhoto.t=.34f;fighter_menu(&vestPhoto,.06f,0,0,0);}
+                vestPhoto.nodes[N_ROOT].rot.y=.14f;
+                rig_update(vestPhoto.nodes,F_NODE_COUNT);
+            }
+            if(account.dressCat>=0){
+                vestPhoto.nodes[N_ROOT].scl=v3(.84f,.84f,.84f);
+                rig_update(vestPhoto.nodes,F_NODE_COUNT);
+            }
+            Camera captureCam;
+            float left=account.dressCat<0?51.1875f:25.59375f;
+            float width=account.dressCat<0?256.f:185.59375f;
+            float top=74.796875f,height=280.40625f,bottom=top+height;
+            float b=tanf(30.f*(float)M_PI/360.f),aspect=640.f/480.f;
+            float R=fmaxf(40.f,fminf(height,256.f*1.5f));
+            float A=2.62f*480.f/(2.f*b*R);
+            float C=(left+width*.5f)/640.f*2.f-1.f;
+            float L=1.f-2.f*bottom/480.f;
+            float sb=sinf(.075f),cb=cosf(.075f);
+            captureCam.eye=v3(-C*b*aspect*A,sb*A-L*b*A*cb,A+L*b*A*sb);
+            captureCam.center=v3(captureCam.eye.x,captureCam.eye.y-sb*A,captureCam.eye.z-cb*A);
+            captureCam.fovy=30.f*(float)M_PI/180.f;
+            r_set_camera(&captureCam);
+            compat_draw(vestPhoto,0,.7f,captureCam.eye);
+        }
+        account.draw(3);
+        static unsigned output[912*684];
+        compat_safe(output,true);
+        FILE *f=fopen(path,"wb");
+        assert(f && fwrite(output,sizeof(output),1,f)==1);
+        fclose(f);
+    };
+    account.data.reset();
+    account.open(6,3);
+    capture0108("../shot-vestidor.bgra");
+    account.dressCat=1;
+    account.row=2;
+    capture0108("../shot-vestidor-trajes.bgra");
+    account.data.reset();
+    account.open(2);
+    account.data.tier=12;
+    account.data.gold=1;
+    account.row=3;
+    account.passCast=3;
+    account.data.claimed[0]|=1u<<3;
+    account.data.parties|=1u<<3;
+    capture0108("../shot-pase-recompensa.bgra");
+    account.data.reset();
+    account.open(4);
+    capture0108("../shot-misiones.bgra");
+    account.open(5);
+    account.modal=true;
+    capture0108("../shot-gold.bgra");
     puts("OK settings, shop (12), quests, editor, draw, round, 35 map/mode starts, 66 portraits, 700 roulette frames, local pads and takeover");
 """)
 replace("    audio_shutdown();", "    return 0;", "")

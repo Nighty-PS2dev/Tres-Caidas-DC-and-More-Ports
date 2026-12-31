@@ -18,7 +18,10 @@ def compare(name,web,port):
             print(k, round(sum(ImageStat.Stat(diff.crop(box)).mean)/3,3))
 for name,key,tick in [('Lobby','',3),('Tienda','-tienda',4),('Pase','-pase',7),('Vestidor','-ropero',11)]:
     web=Image.open('build/web'+key+'.png').convert('RGB')
-    data=Path('build/shot%02d.bgra'%tick).read_bytes()
+    # shot11 remains the legacy character-editor regression capture. The
+    # explicit 01.08 Vestidor has its own deterministic native capture.
+    port='build/shot-vestidor.bgra' if name=='Vestidor' else 'build/shot%02d.bgra'%tick
+    data=Path(port).read_bytes()
     native=Image.frombytes('RGBA',size,data,'raw','BGRA').convert('RGB')
     compare(name,web,native)
     if not key and len(sys.argv)>2:

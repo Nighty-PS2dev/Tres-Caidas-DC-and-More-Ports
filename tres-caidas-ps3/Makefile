@@ -53,7 +53,10 @@ test: | build
 	$(HOST_CXX) -std=gnu++11 -Isrc tests/combat.cpp $(HOST_SRCS) -o build/combat_test.exe
 	./build/combat_test.exe
 	$(HOST_CXX) -std=gnu++11 -Isrc tests/reference.cpp src/profile.cpp $(HOST_SRCS) -o build/reference.exe
+	$(HOST_CXX) -std=gnu++11 -Isrc tests/input.cpp -o build/input_test.exe
+	./build/input_test.exe
 	$(HOST_CXX) -std=gnu++11 -Isrc tests/account.cpp src/account.cpp src/profile.cpp -o build/account_test.exe
+	./build/account_test.exe
 	node tests/equivalence.cjs $(if $(ORIGINAL),"$(ORIGINAL)")
 	$(HOST_CXX) -std=gnu++11 -Isrc tests/rope.cpp $(HOST_SRCS) -o build/rope.exe
 	$(HOST_CXX) -std=gnu++11 -Isrc tests/falls.cpp $(HOST_SRCS) -o build/falls.exe

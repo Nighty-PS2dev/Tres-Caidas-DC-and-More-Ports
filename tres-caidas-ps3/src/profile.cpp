@@ -29,6 +29,19 @@ const char *const rewards[24] = {"50 FICHAS",
                                  "250 FICHAS",
                                  "MAROMA",
                                  "PANTEON REAL"};
+// The grant encoding is shared by claiming and by the equip action on an
+// already claimed reward. Negative values identify a suit (-1..-10) or a
+// celebration (-11..-16), just as the native catalog does.
+static const int grant[24] = {50, 0, 75, -14, 0, 100, 0, 150, 0, -7, 200, -8,
+                              -2, -13, -3, 120, -4, -15, -9, -5, -6, 250, -16, -10};
+int rewardItemId(int index) {
+    if(index<0 || index>=24)return -1;
+    int g=grant[index];
+    if(g>=0)return -1;
+    return g<=-11?11+(-g-11):-g;
+}
+bool rewardTitleId(int index) { return index==1 || index==6; }
+bool rewardFrameId(int index) { return index==4 || index==8; }
 void Profile::reset() {
     *this = Profile{};
     version = 103;
@@ -53,12 +66,10 @@ void Profile::addXP(int amount) {
     if (tier == 12)
         passXP = 300;
 }
-int Profile::finish(int winner, int knockouts, double seconds) {
+int Profile::finish(int winner, int knockouts, double seconds, bool panteon) {
     int gain = knockouts || seconds > 20 ? min(160, 40 + 10 * knockouts) : 0;
-    if (winner >= 0) {
+    if (winner >= 0)
         ++crowns[winner];
-        bump(6);
-    }
     xp += gain;
     coins += gain;
     while (xp >= 100 + 50 * level) {
@@ -66,8 +77,15 @@ int Profile::finish(int winner, int knockouts, double seconds) {
         ++level;
         coins += 100;
     }
+    // bpOnMatch: play, completed matches, a win, and the Panteón map are
+    // independent events. Keep them here so every match path gets the same
+    // quest updates before the pass XP is awarded.
     bump(0);
     bump(3);
+    if (winner >= 0)
+        bump(6);
+    if (panteon)
+        bump(7);
     addXP(max(40, (5 * gain + 2) / 4));
     return gain;
 }
@@ -124,20 +142,12 @@ bool Profile::claim(int i) {
         return false;
     unsigned bit = 1u << (i % 12);
     int lane = i / 12;
-    if (claimed[lane] & bit) {
-        if (i == 1 || i == 6)
-            title = title == i ? 0 : i;
-        else if (i == 4 || i == 8)
-            frame = frame == i ? 0 : i;
-        else
-            return false;
-        bump(2);
-        return true;
-    }
+    // bpCanClaim rejects an already claimed reward. Equipping is a separate
+    // action (Profile::equipReward), not a second claim/toggle.
+    if (claimed[lane] & bit)
+        return false;
     claimed[lane] |= bit;
-    bump(4);
-    const int grant[] = {50, 0,   75, -14, 0,  100, 0,  150, 0,  -7,  200, -8,
-                         -2, -13, -3, 120, -4, -15, -9, -5,  -6, 250, -16, -10};
+    bump(4); // q_claim, once for each newly claimed reward
     int g = grant[i];
     if (g > 0)
         coins += g;
@@ -145,12 +155,41 @@ bool Profile::claim(int i) {
         parties |= 1 << (-g - 11);
     else if (g < 0)
         suits |= 1 << (-g);
-    else if (i == 1 || i == 6) {
+    else if (rewardTitleId(i)) {
         if (!title)
             title = i;
-    } else if (!frame)
+    } else if (rewardFrameId(i) && !frame)
         frame = i;
     return true;
+}
+bool Profile::equipItem(int ch, int item) {
+    if (ch < 0 || ch >= 6 || item < 0 || item >= 17 || !owned(item))
+        return false;
+    if (item < 11)
+        skin[ch] = item;
+    else
+        fest[ch] = item - 11;
+    // progress.Cm emits q_equip for an owned item, including a repeated click.
+    bump(5);
+    return true;
+}
+bool Profile::equipReward(int index, int ch) {
+    if (index < 0 || index >= 24 || ch < 0 || ch >= 6)
+        return false;
+    unsigned bit = 1u << (index % 12);
+    if (!(claimed[index / 12] & bit))
+        return false;
+    if (rewardTitleId(index) || rewardFrameId(index)) {
+        bool titleReward = rewardTitleId(index);
+        int &active = titleReward ? title : frame;
+        active = active == index ? 0 : index;
+        bump(2); // d_equip: title/frame use the daily equipment event
+        return true;
+    }
+    int item = rewardItemId(index);
+    if (item < 0 || !owned(item))
+        return false;
+    return equipItem(ch, item);
 }
 // bpClaimAll walks tiers first. Already collected badges must never toggle.
 int Profile::collect(bool apply) {

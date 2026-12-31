@@ -224,22 +224,38 @@ static void storeDrawCard(const Account &a,int shelf,int position) {
         storeTextN(tx+storeN(22),fy,tw-storeN(22),price,textColor,art::Body,.58f);
     }
 }
+static int storeActiveTab(const Account &a) {
+    if(a.page==6)return 1;       // Vestidor
+    if(a.page==1)return 3;       // Tienda
+    if(a.page>=2 && a.page<=5)return 4; // Pase / Misiones / Subir nivel
+    return 0;                    // Lobby
+}
 static void storeTop(const Account &a,bool detail) {
     (void)detail; // #bar h1 is visually hidden by the 640 x 480 reference CSS.
     ui_quad(0,0,640,46,art::ink);
     // Native short-landscape layout: six 52 px layout buttons, skewed by 9°.
+    // The pass is gold while inactive and pink while it is the active tab.
     const float skew=0.1583844403f;
+    int active=storeActiveTab(a);
     for(int i=0;i<6;i++){
-        unsigned fill=i==3?art::pink:i==4?0xfff5a614u:art::sky;
-        if(i==3){
-            // The active tab additionally translates down and scales by 1.06.
-            storeRoundBox(190,9,60,34,fill,art::white,9);
-            art::image(art::navBase+i,212,18,16,16,true);
-        }else{
-            storeSkewRoundBox(12+61*i,7,52,32,fill,art::white,9,skew);
-            int bx=storePx(12+61*i-32*skew*.5f);
-            art::image(art::navBase+i,bx+21,15,15,15,true);
-        }
+        bool on=i==active;
+        unsigned fill=on?art::pink:i==4?0xfff5a614u:art::sky;
+        int x=on?7+61*i:12+61*i;
+        int y=on?9:7,w=on?60:52,h=on?34:32;
+        if(on)storeRoundBox(x,y,w,h,fill,art::white,9);
+        else storeSkewRoundBox(x,y,w,h,fill,art::white,9,skew);
+        int ix=on?x+22:x+19,iy=on?18:15,is=on?16:15;
+        art::image(art::navBase+i,ix,iy,is,is,true);
+    }
+    // bpSyncBadges writes the claimable reward + quest count on the pass tab.
+    int badge=a.badge();
+    if(badge>0){
+        int cx=active==4?303:302,cy=active==4?17:15;
+        storeCircle(cx+2,cy+2,11,art::ink);
+        storeCircle(cx,cy,11,art::ink);
+        storeCircle(cx,cy,8,art::yellow);
+        char number[24];snprintf(number,sizeof(number),"%d",badge);
+        storeTextPx(cx-12,cy-7,24,number,art::ink,art::Body,12,16,true);
     }
     int crowns=0;for(int n:a.data.crowns)crowns+=n;
     const int px[2]={462,544},pw[2]={72,84};
@@ -365,4 +381,97 @@ void Account::drawStore(int) const {
         for(int p=0;p<shelfCount();p++)storeDrawCard(*this,shelf,p);
         storeFooter(*this);
     }
+}
+
+static const char *vestName(int cat,int row) {
+    return cat==0?FIGHTER_NAMES[row]:cat==1?SKIN_NAMES[row]:FEST_NAMES[row];
+}
+static bool vestOwned(const Profile &p,int cat,int row) {
+    return cat==0 || p.owned(cat==1?row:11+row);
+}
+static int vestOwnedCount(const Profile &p,int cat) {
+    if(cat==0)return 6;
+    int count=0,n=cat==1?11:6;
+    for(int i=0;i<n;i++)count+=p.owned(cat==1?i:11+i);
+    return count;
+}
+static int vestArt(const Account &a,int cat,int row) {
+    if(cat==0)return art::portrait(row,a.data.skin[row]);
+    int item=cat==2?11+row:row;
+    int id=art::thumb[item];
+    // Original, Rayo, Brazos and Cumbia have no dedicated thumbnail in the
+    // current atlas. A portrait with the corresponding suit is a real fallback.
+    if(id<0)id=art::portrait(a.dressChar,item<11?item:a.data.skin[a.dressChar]);
+    return id;
+}
+static const char *const storeDisplayNicks[6]={
+    "El remolino de Xochimilco","La espina que no se dobla",
+    "El ojo de la medianoche","La elegancia eterna",
+    "La garra de la selva","El muertito mentiroso"
+};
+void Account::drawVestidor(int) const {
+    using namespace art;
+    storeTop(*this,false);
+    ui_quad(0,46,640,480,0xff221032);
+    const int ch=dressChar;
+    // Character preview and the six-character selector remain visible in
+    // both the category view and the item grids.
+    storeRound(14,58,320,374,ink,14);
+    storeRound(20,64,308,362,0xff3a2740u,12);
+    storeRound(42,80,264,232,0xff512b6a,18);
+    image(portrait(ch,data.skin[ch]),60,84,228,224,true);
+    storePlate(40,316,270,70,ink);
+    storeTextPx(56,325,238,FIGHTER_NAMES[ch],white,Slab,24,16,true);
+    storeTextPx(56,354,238,storeDisplayNicks[ch],yellow,Body,14,17,true);
+    for(int i=0;i<6;i++){
+        int x=28+i*49,y=394;
+        if(i==ch)storeRound(x-3,y-3,42,42,white,9);
+        storeRound(x,y,36,36,0xff000000u|FIGHTER_MAIN[i],8);
+        image(portrait(i,data.skin[i]),x,y,36,36,true);
+    }
+    const char *titles[3]={"Luchador","Trajes","Festejos"};
+    if(dressCat<0){
+        // The three explicit Vestidor categories, matching the reference's
+        // category-first entry rather than silently opening the shop.
+        for(int cat=0;cat<3;cat++){
+            int x=358,y=64+cat*120,w=282,h=108;
+            bool on=row==cat;
+            storeRoundBox(x,y,w,h,on?pink:ink,white,12);
+            storeTextPx(x+14,y+11,164,titles[cat],white,Slab,22,16,false);
+            const char *current=cat==0?FIGHTER_NAMES[ch]:
+                cat==1?SKIN_NAMES[data.skin[ch]]:FEST_NAMES[data.fest[ch]];
+            storeTextPx(x+14,y+42,174,current,yellow,Body,15,17,false);
+            char count[48];
+            int total=cat==0?6:cat==1?11:6;
+            snprintf(count,sizeof(count),"%d / %d",vestOwnedCount(data,cat),total);
+            storeTextPx(x+14,y+70,174,count,white,Body,14,17,false);
+            int itemRow=cat==0?ch:cat==1?data.skin[ch]:data.fest[ch];
+            int id=vestArt(*this,cat,itemRow);
+            image(id,x+194,y+10,76,88,true);
+        }
+    }else{
+        storeRound(350,58,290,374,ink,14);
+        storeTextPx(364,69,262,titles[dressCat],yellow,Slab,22,16,false);
+        int count=dressCat==0?6:dressCat==1?11:6;
+        int cols=dressCat==0?2:3,cw=dressCat==0?126:82,chh=dressCat==0?78:65;
+        int gap=dressCat==0?8:7;
+        for(int i=0;i<count;i++){
+            int x=362+(i%cols)*(cw+gap),y=104+(i/cols)*(chh+gap);
+            bool selected=i==row;
+            bool equipped=dressCat==0?i==ch:dressCat==1?data.skin[ch]==i:data.fest[ch]==i-11;
+            bool owned=vestOwned(data,dressCat,i);
+            storeRoundBox(x,y,cw,chh,selected?pink:owned?UI_RO:0xff512b6a,
+                          selected?yellow:white,8);
+            if(equipped)ui_quad(x+5,y+4,x+cw-5,y+6,yellow);
+            int id=vestArt(*this,dressCat,i);
+            image(id,x+5,y+5,cw-10,chh-25,true);
+            storeTextPx(x+4,y+chh-18,cw-8,vestName(dressCat,i),
+                        owned?white:0xffb9a8bdu,Body,11,17,true);
+        }
+    }
+    const char *help=dressCat<0?
+        "CRUCETA CATEGORÍA   X ABRIR   O VOLVER":
+        dressCat==0?"CRUCETA ELEGIR   TRIÁNGULO LUCHADOR   O VOLVER":
+        "CRUCETA ARTÍCULO   TRIÁNGULO LUCHADOR   X EQUIPAR   O VOLVER";
+    storeTextPx(20,443,600,help,white,Body,14,17,false);
 }

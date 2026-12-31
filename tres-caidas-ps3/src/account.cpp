@@ -4,6 +4,8 @@
 #include "shop.h"
 #include <cstdio>
 #include <algorithm>
+#include <cmath>
+#include <cstring>
 
 static const int stock[] = {17, 2, 3, 4, 5, 6, 7, 8, 13, 14, 15, 16};
 static const int rows[] = {0, 12, 12, 12, 8, 2};
@@ -22,6 +24,27 @@ static int whoForItem(int item){
     if(item==17)return 3;
     if(item<11)return suitsWho[item];
     return partyWho[item-11];
+}
+// Move within the native Vestidor grids without changing the character
+// being dressed.  At an incomplete last row, vertical navigation selects the
+// last available card instead of producing an invalid catalog index.
+static int vestGridMove(int current,int dx,int dy,int count,int cols){
+    if(current<0 || current>=count)return 0;
+    int r=current/cols,c=current%cols;
+    if(dx){
+        int nc=c+dx;
+        int next=r*cols+nc;
+        return nc>=0 && nc<cols && next<count?next:current;
+    }
+    if(dy){
+        int nr=(count+cols-1)/cols;
+        int nextR=r+dy;
+        if(nextR<0 || nextR>=nr)return current;
+        int next=nextR*cols+c;
+        if(next<count)return next;
+        return std::min(count,nextR*cols+cols)-1;
+    }
+    return current;
 }
 static const char *const tabs[] = {"", "TIENDA", "PASE LIBRE", "PASE ORO", "MISIONES", "SUBIR NIVEL"};
 static const char *const tasks[] = {
@@ -53,6 +76,25 @@ void Account::cycleShelf(int delta) {
     detail=false;
     selectShelfItem(0);
 }
+void Account::cyclePassCast(int delta) {
+    passCast=(passCast+delta%6+6)%6;
+    passCastInitialized=true;
+}
+void Account::cycleDressChar(int delta) {
+    if(page!=6)return;
+    dressChar=(dressChar+delta%6+6)%6;
+    if(dressCat==0)row=dressChar;
+}
+void Account::back(){
+    if(modal){modal=false;return;}
+    if(page==6){
+        if(dressCat>=0){dressCat=-1;row=0;}
+        else {page=0;row=0;dressCat=-1;}
+        return;
+    }
+    if(page==1 && detail){closeDetail();return;}
+    page=0;row=0;detail=false;shelf=0;dressCat=-1;
+}
 void Account::openDetail() {
     if(page!=1)return;
     detail=true;
@@ -73,6 +115,20 @@ int Account::selectedItem() const {
 // battlePassView.bpKeyNav. Shoulder buttons switch sections independently.
 void Account::navigate(int dx,int dy){
     if(modal)return;
+    if(page==6){
+        if(dressCat<0){
+            // Categories are a vertical list.  Horizontal navigation must
+            // not implicitly choose a different fighter; Triangle is the
+            // explicit fighter-change action in main.cpp.
+            if(dy)row=(row+dy+3)%3;
+            return;
+        }
+        int count=dressCat==0?6:dressCat==1?11:6;
+        int cols=dressCat==0?2:3;
+        if(dx)row=vestGridMove(row,dx,0,count,cols);
+        if(dy)row=vestGridMove(row,0,dy,count,cols);
+        return;
+    }
     if(page==1){
         if(detail){
             if(dx)detailChar=(detailChar+dx+6)%6;
@@ -97,18 +153,26 @@ void Account::navigate(int dx,int dy){
     }
     if(page==2 || page==3){
         collected=0;
-        row=std::max(0,std::min(11,row+dx));
+        // bpKeyNav changes only lvl (row) and lane (page).  In particular,
+        // navigation must not implicitly choose a character for equipReward.
+        if(dx)row=std::max(0,std::min(11,row+dx));
         if(dy)page=dy<0?2:3;
     }else move(dx,dy);
 }
 int Account::preview() const {
     return page==1?stock[row]:-1;
 }
-void Account::open(int section) {
+void Account::open(int section, int ch) {
     page = section;
     row = collected = 0;
     modal = false;
     shelf=0;detail=false;detailPart=0;detailChar=-1;
+    dressCat=-1;
+    dressChar=ch>=0 && ch<6?ch:0;
+    if(!passCastInitialized){
+        passCast=3; // bpSel = {lvl:3, lane:free, cast:3}
+        passCastInitialized=true;
+    }
     available = data.collect(false);
     if (page == 2)
         data.bump(1);
@@ -126,9 +190,17 @@ void Account::move(int tab, int delta) {
         return;
     collected = 0;
     if (tab) {
-        page = 1 + (page - 1 + tab + 5) % 5;
+        // Keep the original five destinations in the same order and append
+        // Vestidor as section 6 instead of replacing an existing control.
+        page = 1 + (page - 1 + tab + 6) % 6;
         row = 0;
-        detail=false;shelf=0;
+        detail=false;shelf=0;dressCat=-1;
+    }
+    if(page==6){
+        // Legacy section movement uses the same grid navigation as the
+        // D-pad; it must never become an implicit fighter change.
+        if(delta)navigate(0,delta);
+        return;
     }
     row = (row + delta + rows[page]) % rows[page];
     if (page == 2)
@@ -136,6 +208,19 @@ void Account::move(int tab, int delta) {
 }
 bool Account::accept() {
     bool changed = false;
+    if (page == 6) {
+        if (dressCat < 0) {
+            dressCat = row; // open Luchador, Trajes or Festejos
+            row = 0;
+            return false; // view navigation is not a profile transaction
+        }
+        if (dressCat == 0) {
+            dressChar = row;
+            return false;
+        }
+        int item = dressCat == 1 ? row : 11 + row;
+        changed = data.equipItem(dressChar, item);
+    }
     if (page == 1) {
         int item=stock[row];
         if(detail){
@@ -158,8 +243,14 @@ bool Account::accept() {
             }else changed=data.buy(item);
         }else changed=data.buy(item);
     }
-    if (page == 2 || page == 3)
-        changed = data.claim((page - 2) * 12 + row);
+    if (page == 2 || page == 3) {
+        int index = (page - 2) * 12 + row;
+        unsigned bit = 1u << row;
+        if (data.claimed[page - 2] & bit)
+            changed = data.equipReward(index, passCast);
+        else
+            changed = data.claim(index);
+    }
     if (page == 4) {
         // battlePassView exposes a +1 action for unfinished demo quests.
         if(data.progress[row]<goals[row] && !(data.done & (1u<<row))){
@@ -186,6 +277,9 @@ bool Account::accept() {
     return changed;
 }
 #include "store.inc"
+#include "pass_views.inc"
+#include "pass_views_body.inc"
+#include "vestidor_view.inc"
 
 static const char *itemName(int item){
     return item==17?"PAQUETE FERIA":item<11?SKIN_NAMES[item]:FEST_NAMES[item-11];
@@ -198,7 +292,19 @@ void Account::draw(int ch) const {
         if(failed)label(100,1,440,"ERROR AL GUARDAR EL PERFIL",UI_AT);
         return;
     }
+    if(page==6){
+        drawVestidorModular(*this);
+        confetti();
+        if(failed)label(100,1,440,"ERROR AL GUARDAR EL PERFIL",UI_AT);
+        return;
+    }
     char buf[120];
+    if(page>=2 && page<=5){
+        drawPassAccount(*this,ch);
+        confetti();
+        if(failed)label(100,1,440,"ERROR AL GUARDAR EL PERFIL",UI_AT);
+        return;
+    }
     if(!page){
         // Unchanged CSS layers live in the safe-area cache. Dynamic labels
         // remain in the foreground and use the current profile.
@@ -230,15 +336,9 @@ void Account::draw(int ch) const {
         }
     }else{
         if(page!=1){
-            ui_quad(0,0,640,480,0xff221032);
-            for(int i=0;i<3;i++)image(iconBase+2,i*250,0,250,22);
+            storeTop(*this,false);
+            ui_quad(0,46,640,480,0xff221032);
         }
-        card(12,24,616,50,ink);
-        image(navBase+(page==1?3:4),24,34,30,30);
-        label(64,28,302,page==1?"TIENDA  /  FERIA":"PASE DE BATALLA   /   T1",yellow,Display,false);
-        image(navBase+7,494,36,24,24);
-        snprintf(buf,sizeof(buf),"%d FICHAS",data.coins);
-        label(520,37,95,buf);
         if(page==1){
             int item=preview();
             card(292,84,336,340,ink);
@@ -274,7 +374,18 @@ void Account::draw(int ch) const {
                     label(x+7,y+63,80,buf);
                 }
                 label(28,332,580,prizeName[idx],yellow,Slab);
-                paragraph(33,356,574,description[idx]);
+                int rewardItem=rewardItemId(idx);
+                if(rewardItem>=0){
+                    paragraph(33,356,350,description[idx]);
+                    char castText[80];
+                    snprintf(castText,sizeof(castText),"PRUEBA EN %s",FIGHTER_NAMES[passCast]);
+                    label(390,337,230,castText,white,Slab,false);
+                    for(int p=0;p<6;p++){
+                        int x=390+p*39,y=365;
+                        if(p==passCast)card(x-2,y-2,36,36,pink,true);
+                        image(portrait(p,data.skin[p]),x,y,32,32,true);
+                    }
+                }else paragraph(33,356,574,description[idx]);
                 if(collected)snprintf(buf,sizeof(buf),"RECOMPENSAS COBRADAS   +%d",collected);
                 else snprintf(buf,sizeof(buf),"[] COBRAR TODO (%d)    %d / 12",available,row+1);
             }else if(page==4){
@@ -309,13 +420,19 @@ void Account::draw(int ch) const {
         if(page==4)action=data.done&(1u<<row)?"HECHO":data.progress[row]>=goals[row]?"RECLAMAR":"+1 PROGRESO";
         if(page<=3 && page>=2){
             int i=(page-2)*12+row;
-            action=!(data.claimed[page-2]&(1u<<row))?"RECLAMAR":
-                (i==1||i==6||i==4||i==8)?(data.title==i||data.frame==i?"QUITAR":"EQUIPAR"):"TUYO";
+            if(!(data.claimed[page-2]&(1u<<row)))action="RECLAMAR";
+            else if(rewardTitleId(i)||rewardFrameId(i))
+                action=(data.title==i||data.frame==i)?"QUITAR":"EQUIPAR";
+            else{
+                int item=rewardItemId(i);
+                bool worn=item>=0 && (item<11?data.skin[passCast]==item:data.fest[passCast]==item-11);
+                action=item<0?"TUYO":worn?"EQUIPADO":"EQUIPAR";
+            }
         }
         card(12,433,616,36,ink);
         snprintf(buf,sizeof(buf),"<> SECCIÓN     ARRIBA / ABAJO     X %s     O VOLVER",action);
         if(page==2||page==3)
-            snprintf(buf,sizeof(buf),"L1 / R1   SECCIÓN     CRUCETA   PREMIO     X %s     O VOLVER",action);
+            snprintf(buf,sizeof(buf),"L1/R1 PISTA  CRUCETA PREMIO  TRIÁNGULO LUCHADOR  X %s  O VOLVER",action);
         label(24,439,592,buf);
     }
     if(modal){

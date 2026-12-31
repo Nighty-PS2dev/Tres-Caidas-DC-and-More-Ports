@@ -6,6 +6,32 @@ Se conserva el peso original de cada fila. La cifra describe la cobertura
 de la matriz. Quedan pendientes la fidelidad visual y el rendimiento
 en consola. No se ejecutó RPCS3.
 
+## Validación 01.08 en host — no es un PKG 01.08
+
+- `make test` (que ahora ejecuta `input_test.exe` y `account_test.exe`), la
+  ejecución explícita de `./build/account_test.exe` y `python3 tests/session.py`
+  terminaron con código 0 en la revisión actual. `tests/input.cpp` también
+  comprueba cada campo de botones y la máscara combinada con una estructura fake.
+- Las 24 recompensas se cotejaron con `battle-pass.json` y `catalog.json`. Las
+  pruebas de `tests/account.cpp` comprueban los identificadores de traje/festejo,
+  los títulos y marcos, el destino de equipación en un luchador distinto del
+  inicial y la repetición de `progress.Cm` para un artículo ya equipado.
+- `Círculo` en el Vestidor vuelve de una categoría a las categorías y sólo una
+  segunda pulsación sale al lobby. La navegación del Pase modifica nivel y pista,
+  pero no cambia `passCast`; Triángulo es el cambio explícito de luchador de prueba.
+- La cruceta horizontal en las categorías y el recorrido legado del Vestidor no
+  cambian `dressChar`. `tests/account.cpp` también cubre la última fila incompleta
+  de Trajes y la persistencia de `passCast` al salir y reabrir el Pase.
+- Las capturas nativas actuales y sus estados están en `validation/0108-host/`.
+  Son salidas de host con `compat_safe`, no capturas de RPCS3. No se afirma igualdad
+  píxel a píxel; `tests/compare_dom.py` sigue pendiente porque faltan los
+  `build/web*.png` regenerados con el mismo estado.
+- `L2=0x1000` sigue siendo provisional. `tests/input.cpp` valida la lectura de
+  `BTN_L2` y la máscara con una estructura fake de host, pero no el layout real del
+  `padData` de PSL1GHT. El build PS3 no tiene `ppu-g++`, no se ejecutó RPCS3
+  y no se generó un PKG 01.08. `Makefile` y `build_vm.py` conservan 01.07 hasta que
+  exista un paquete nuevo que pueda auditarse.
+
 ## Evidencia de 01.06
 
 - `tests/falls.cjs` ejecuta HT del módulo simulation. Compara 240 casos,

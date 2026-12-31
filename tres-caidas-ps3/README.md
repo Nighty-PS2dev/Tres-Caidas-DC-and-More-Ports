@@ -35,6 +35,29 @@ pruebas de host y lo pendiente de verificar en PS3. El paso lógico es de
 - El perfil local alterna entre `perfil-a.dat` y `perfil-b.dat` en USRDIR. Se comparte
   entre los mandos. Los instaladores no contienen esos archivos.
 
+## Cambios 01.08 en validación
+
+- `L2` abre explícitamente el Vestidor desde el lobby. La vista tiene las
+  categorías Luchador, Trajes y Festejos; la cruceta navega por las cuadrículas,
+  Cruz abre o equipa y Triángulo cambia de luchador. `Círculo` vuelve primero de
+  una categoría a las categorías y sólo después sale al lobby. Los artículos
+  todavía bloqueados no se pueden equipar.
+- En las pistas del pase, Triángulo cambia el luchador de prueba y la selección
+  se conserva al navegar o reabrir el pase. Cruz reclama una recompensa nueva;
+  al pulsar de nuevo una recompensa ya reclamada equipa el traje o festejo,
+  o activa/desactiva un título o marco. La cruceta sólo cambia nivel y pista.
+- Las partidas actualizan por separado jugar, terminar, ganar y luchar en el
+  Panteón, y el pase recibe el XP de la referencia modular.
+- La barra superior sigue la pestaña activa y muestra el total de recompensas
+  y misiones reclamables. Las capturas nativas se guardan para revisión;
+  todavía no se afirma igualdad píxel a píxel con la referencia web.
+
+La evidencia de esta pasada está en `validation/0108-host/`. Se ejecutaron
+`make test`, `./build/account_test.exe`, `./build/input_test.exe` y
+`python3 tests/session.py`; todos terminaron con código 0. `L2=0x1000` sigue
+siendo provisional hasta probar el `padData` real, y faltan el build PS3, RPCS3
+y un PKG 01.08 auditado.
+
 ## Generar el instalador
 
 - En Linux con PS3DEV, PSL1GHT, FreeType y zlib para PPU, ejecuta

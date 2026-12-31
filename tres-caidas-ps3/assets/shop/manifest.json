@@ -232,5 +232,53 @@
     "width": 440,
     "height": 208,
     "sha256": "15ebdd941337c5c500a456f573e7d071cba6f88820d3a2bb550da5263edbd3bc"
+  },
+  {
+    "name": "quest-0",
+    "width": 64,
+    "height": 64,
+    "sha256": "1cbf3359ed6384dabc611637f273f73c52874e82a50fdc984ebef304b4e58f08"
+  },
+  {
+    "name": "quest-1",
+    "width": 64,
+    "height": 64,
+    "sha256": "2ffb9bdc245d0a41ef45369a134a65e2e44e70ba815a89ba7d987ada0e87ea1c"
+  },
+  {
+    "name": "quest-2",
+    "width": 64,
+    "height": 64,
+    "sha256": "0552775a1d6af1bd0d0a9adb6ae3f17038a7f36da18d542c5e30059ffa1c27a6"
+  },
+  {
+    "name": "quest-3",
+    "width": 64,
+    "height": 64,
+    "sha256": "b77dba4ec9bb294ada51da14eb4e1b0b4e09088b840ba08d85dad0e07edf09eb"
+  },
+  {
+    "name": "quest-4",
+    "width": 64,
+    "height": 64,
+    "sha256": "296fadc436d0c0ce2cad4c63982df3b5398df415b2bd73dc6be20170e16ae0ab"
+  },
+  {
+    "name": "quest-5",
+    "width": 64,
+    "height": 64,
+    "sha256": "b7befed0addb9045ade2f0439abe7c21943474d7667d25ded323123fb5b578eb"
+  },
+  {
+    "name": "quest-6",
+    "width": 64,
+    "height": 64,
+    "sha256": "744638ff53131e92b264edeb85ccbfed468fe35665e3853577ac195117b0d2a0"
+  },
+  {
+    "name": "quest-7",
+    "width": 64,
+    "height": 64,
+    "sha256": "a4b1d8bc13013a32bc99ee619ea9da93c7e5d5d0298b954d10f94d3f5be790ea"
   }
 ]

@@ -27,6 +27,10 @@ order = [
 for shelf, count in (("destacado", 5), ("t", 7), ("f", 4)):
     for index in range(count):
         order.append(f"model-{shelf}-{index}")
+# Quest glyphs are rendered from the modular battle-pass SVG definitions.
+# Append them so every existing shop sprite keeps its numeric ID.
+for index in range(8):
+    order.append(f"quest-{index}")
 
 def enum_name(name):
     return "SH_" + name.upper().replace("-", "_")

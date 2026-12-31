@@ -47,6 +47,7 @@ static void prepare(bool enabled,int focus,bool swap,int ch,unsigned now,bool re
 }
 static void lobby(const int *display,int focus){
     char text[48];
+    label(20,350,130,"L2  VESTIDOR",yellow,Body,false);
     const int order[]={0,3,1,4,5,2};
     for(int i=0;i<6;i++){
         int ch=order[i],skin=account.data.skin[ch];

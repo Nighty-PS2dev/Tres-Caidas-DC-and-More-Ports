@@ -10,7 +10,7 @@ struct Profile {
     bool save();
     void bump(int q);
     void addXP(int amount);
-    int finish(int winner, int knockouts, double seconds);
+    int finish(int winner, int knockouts, double seconds, bool panteon = false);
     int price(int item) const;
     bool buy(int item);
     bool owned(int item) const;
@@ -20,6 +20,11 @@ struct Profile {
     bool mission(int q);
     bool upgrade(bool premium);
     void equip(int ch, int suit, int party);
+    bool equipItem(int ch, int item);
+    bool equipReward(int index, int ch);
 };
 extern const int goals[8], prizes[8];
 extern const char *const rewards[24];
+int rewardItemId(int index);
+bool rewardTitleId(int index);
+bool rewardFrameId(int index);
