@@ -126,13 +126,15 @@ static void printQuad(const V3 *v,int x,int y,int w,int h,int kind,unsigned tint
         }
     }
 }
-static void flags(float time){
+static void posterPrint(){
     V3 poster[4];
     for(int i=0;i<4;i++){
         float x=(i==1||i==2)?.62f:-.62f,y=i>=2?-.895f:.895f;
         poster[i]=v3(1.62f+x*cosf(.025f)+y*sinf(.025f),1.98f+y*cosf(.025f)-x*sinf(.025f),-3.38f);
     }
     printQuad(poster,0,0,512,736,0,0xa9b4bd);
+}
+static void flags(float time){
     const unsigned colors[]={0xb5476b,0xc79238,0x2f8f8c,0xa85436,0x5c6fae};
     for(int i=0;i<18;i++){
         float t=(i%9+.5f)/9,angle=(t-.5f)*.18f;
@@ -199,8 +201,41 @@ void r_dressing_sun(float *sun){
     sun[2]=1.f/(1.42f*k);
     sun[3]=1.f;
 }
+namespace dressing {
+struct Slot { FlatVertex *data; unsigned end; int key; };
+static Slot slots[2]={};
+static int retained=-1;
+}
+void r_room_slot(int index,bool room){
+    dressing::retained=room?index:-1;
+    if(!room)dressing::slots[index]={};
+}
 void r_dressing(int fighter,float time){
     using namespace dressing;
+    // Software stores both colour and reciprocal depth so moving paper and
+    // the doll still occlude correctly. RSX keeps world vertices per flip.
+    alignas(128) static unsigned background[640*480];
+    alignas(128) static float depth[640*480];
+    static Mat4 camera;
+    static int paletteKey=-1;
+    Slot *slot=nullptr;
+    if(batch && !batch->count && retained>=0){
+        slot=&slots[retained];
+        if(slot->data==batch->data && slot->key==fighter && slot->end<=batch->capacity){
+            batch->count=slot->end;
+            flags(time);
+            return;
+        }
+    }else if(!batch){
+        if(paletteKey==fighter && !memcmp(&camera,&s_vp,sizeof(camera))){
+            memcpy(fb,background,sizeof(background));
+            memcpy(zbuf,depth,sizeof(depth));
+            flags(time);
+            return;
+        }
+        memset(fb,0,sizeof(background));
+        memset(zbuf,0,sizeof(depth));
+    }
     const unsigned palette[][3]={
         {0xff4b97,0xffd3e2,0xa90f4f},
         {0x17a34f,0xd6f07a,0x0a5a33},
@@ -240,6 +275,14 @@ void r_dressing(int fighter,float time){
     }
     }
     furniture();
-    flags(time);
+    posterPrint();
     podium(p[0],p[1],p[2]);
+    if(slot && !batch->dropped)*slot={batch->data,batch->count,fighter};
+    if(!batch && r_furniture() && r_wardrobe_texture()){
+        camera=s_vp;
+        paletteKey=fighter;
+        memcpy(background,fb,sizeof(background));
+        memcpy(depth,zbuf,sizeof(depth));
+    }
+    flags(time);
 }

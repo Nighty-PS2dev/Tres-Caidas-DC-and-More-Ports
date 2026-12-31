@@ -1300,6 +1300,7 @@ int main(int argc, char **argv) {
 #ifndef RSX_COMPAT
         if(accelerated)gpu_scene(staging+offset,hybrid);
 #endif
+        r_room_slot(curBuf,accelerated && vestidor);
         if(vestidor) r_dressing(account.dressChar,reduced?0.f:float(animationClock));
         if(!lobby) r_draw_sky(mode==M_GAME?stageIndex:0);
         if (mode == M_GAME) {

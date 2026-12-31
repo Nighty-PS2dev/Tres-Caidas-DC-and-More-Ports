@@ -24,6 +24,7 @@ struct SceneBatch {
     unsigned count,capacity,dropped;
     void triangle(const float *a,const float *b,const float *c,uint32_t color);
 };
+void r_room_slot(int index,bool room);
 void r_set_batch(SceneBatch *batch);
 void r_rast_tri(float x0, float y0, float z0, uint32_t a0,
                 float x1, float y1, float z1, uint32_t a1,

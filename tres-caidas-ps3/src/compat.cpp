@@ -51,6 +51,7 @@ void preparePaper(int star){
 bool compat_init(){return loadRoster();}
 void compat_begin(int star){
     preparePaper(star);
+    if(star==-5)return; // r_dressing restores or clears both planes.
     r_clear_depth();
     memset(r_fb(),0,640*480*4);
 }
