@@ -8,7 +8,12 @@ import sys
 
 ROOT = Path(__file__).resolve().parent
 CONTENT = b"UP0001-TCPS30001_00-TRESCAIDASPS3001"
-RESOURCES = {"scenery.bin", "atlas.bin", "lobby.argb", "roster.bin", "lod.bin", "stars.argb", "patterns.argb", "dress.bin"}
+RESOURCES = {"scenery.bin", "atlas.bin", "lobby.argb", "roster.bin", "lod.bin", "stars.argb", "patterns.argb", "dress.bin", "shop.bin", "shop-lobby.argb", "shop-detail.argb"}
+# The 01.05 base already contains the five unchanged resources.  The patch
+# carries the changed legacy resources and all modular resources introduced
+# by this reconstruction.
+PATCH_RESOURCES = {"scenery.bin", "atlas.bin", "lobby.argb", "shop.bin", "shop-lobby.argb", "shop-detail.argb"}
+PATCH_FILES = {"USRDIR/EBOOT.BIN", "PARAM.SFO", "ICON0.PNG"} | {"USRDIR/"+name for name in PATCH_RESOURCES}
 
 
 def metadata(data):
@@ -42,7 +47,7 @@ def classify(stage):
     if sfo["CATEGORY"] == "HG" and sfo["BOOTABLE"] == 1 and files == required:
         return "FULL"
     if (stage == ROOT/"build/patch" and sfo["CATEGORY"] == "HG" and sfo["BOOTABLE"] == 1
-            and files == {"USRDIR/scenery.bin", "USRDIR/atlas.bin", "USRDIR/lobby.argb", "USRDIR/EBOOT.BIN", "PARAM.SFO", "ICON0.PNG"}):
+            and files == PATCH_FILES):
         base = ROOT/"build/pkg"
         if classify(base) == "FULL" and all((base/f).read_bytes() == (stage/f).read_bytes() for f in files):
             return "PATCH"

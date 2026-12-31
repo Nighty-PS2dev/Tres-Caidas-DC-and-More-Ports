@@ -13,6 +13,7 @@ void frame(unsigned ms,bool reduced);
 void card(int x,int y,int w,int h,unsigned color,bool active=false);
 void image(int id,int x,int y,int w,int h,bool fit=true,int left=0,int right=640);
 void label(int x,int y,int width,const char *text,unsigned color=white,Face face=Body,bool center=true);
+void labelScaled(int x,int y,int width,const char *text,unsigned color,Face face,bool center,float scale);
 void paragraph(int x,int y,int width,const char *text);
 void photograph(int stage,int x,int y,int w,int h,int left,int right,unsigned opacity=255);
 void celebrate();

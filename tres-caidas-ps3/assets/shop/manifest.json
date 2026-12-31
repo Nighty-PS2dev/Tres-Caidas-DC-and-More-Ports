@@ -1,0 +1,236 @@
+[
+  {
+    "name": "destacado-paquete",
+    "width": 417,
+    "height": 252,
+    "sha256": "27cbeb3c8326f5d2553b9838f25974c82a23cdfb144e0048febd7a7efd0a8648"
+  },
+  {
+    "name": "destacado-oro",
+    "width": 198,
+    "height": 252,
+    "sha256": "9d782560b8294e696a20094c90978813c01e06b091ddfabd0c25a00b8fc2a02d"
+  },
+  {
+    "name": "destacado-maroma",
+    "width": 198,
+    "height": 252,
+    "sha256": "2722b39d1ba6b028e5bf138b985b2330b221833545fa98356ebcf4926a8a978a"
+  },
+  {
+    "name": "destacado-flamas",
+    "width": 198,
+    "height": 252,
+    "sha256": "880870bf749d5cee32c57b36d3458b90598e612101a45ee685f65fee5563730f"
+  },
+  {
+    "name": "destacado-medianoche",
+    "width": 198,
+    "height": 252,
+    "sha256": "d2d2e76e462bfb52c85562cb4595a0fe9f8ac39c7e8a48e8eefcf46f26b440a0"
+  },
+  {
+    "name": "trajes-dona",
+    "width": 241,
+    "height": 229,
+    "sha256": "1aff7ec6d56f41e978e13b2c7edd0c360fb72e113803e03d0ea6c596d32a6403"
+  },
+  {
+    "name": "trajes-sarape",
+    "width": 241,
+    "height": 229,
+    "sha256": "8e7eabed91057be4b12c283bca8af6e127fdf0185a8559ba30edc42c41df5a0c"
+  },
+  {
+    "name": "trajes-talavera",
+    "width": 241,
+    "height": 229,
+    "sha256": "f43e17a0a46cd08b2a8cab7473c8d121f6247e0ecf2d6e937e6e3e2603f3f024"
+  },
+  {
+    "name": "trajes-medianoche",
+    "width": 241,
+    "height": 229,
+    "sha256": "717c88368588807015287fcd563e4aaabf750b369e3247fc70b52a4e93776129"
+  },
+  {
+    "name": "trajes-flamas",
+    "width": 241,
+    "height": 229,
+    "sha256": "1056399c8ed7ae865b761ef06f9a37ae2c000cb3538f58b8393ddbecf9d75b0f"
+  },
+  {
+    "name": "trajes-alebrije",
+    "width": 241,
+    "height": 229,
+    "sha256": "fc00d25654745991d12c83c195ff5e2b7faf6ffc5cabaa23204d51be2223d1af"
+  },
+  {
+    "name": "trajes-oro",
+    "width": 505,
+    "height": 229,
+    "sha256": "da51ec09b31d741ad0f5cf54b8bd174082879b29c07d3310fa825c4d98c00939"
+  },
+  {
+    "name": "festejos-forzudo",
+    "width": 241,
+    "height": 229,
+    "sha256": "23f03b821763d8fdc9c627a25fcf949f7e93d9650e831fd8c7655a7998410d60"
+  },
+  {
+    "name": "festejos-trompo",
+    "width": 241,
+    "height": 229,
+    "sha256": "2312106a2e8381a90aaa5058bd123418e548550f8d62e3a7fc2a5f20238bc1ca"
+  },
+  {
+    "name": "festejos-lagartijas",
+    "width": 241,
+    "height": 229,
+    "sha256": "53de1cc7497099c4463ce4ae3f21bf4c165645ddaf2420d16f861a0cad4543b6"
+  },
+  {
+    "name": "festejos-maroma",
+    "width": 505,
+    "height": 229,
+    "sha256": "85653e60ad0c1aae87cb5c5662af29c260d9497c18b52d8304e7161f9116bb1e"
+  },
+  {
+    "name": "rarity-common",
+    "width": 64,
+    "height": 64,
+    "sha256": "b98a8414f2bf79a37cdf113263a8e3910c39ee178db217f91746fb353d351fe1"
+  },
+  {
+    "name": "rarity-rare",
+    "width": 64,
+    "height": 64,
+    "sha256": "995143b2117603f191bad60a22ee9f480dd24198b9663ce041b11dfabd773b4a"
+  },
+  {
+    "name": "rarity-epic",
+    "width": 64,
+    "height": 64,
+    "sha256": "280277e22a35d0c03c7ae50f5e494dcbf45f4dfc9c013eb9c3011ec804ab7977"
+  },
+  {
+    "name": "rarity-legend",
+    "width": 64,
+    "height": 64,
+    "sha256": "c47f45e0f1c6d2f24793357a57a2a764506c0aeca287a3e0be30ed76f69a046c"
+  },
+  {
+    "name": "eye",
+    "width": 64,
+    "height": 64,
+    "sha256": "a68da3f819d4fb367d7920b5f02e2b6698f7410fe698b5298e04d0e6b171e50a"
+  },
+  {
+    "name": "coin",
+    "width": 64,
+    "height": 64,
+    "sha256": "b98a8414f2bf79a37cdf113263a8e3910c39ee178db217f91746fb353d351fe1"
+  },
+  {
+    "name": "crown",
+    "width": 64,
+    "height": 64,
+    "sha256": "16febf1a5fb23f70b3c76626e85857a6a2bdf9b3bb99f22df6974e3d89691f82"
+  },
+  {
+    "name": "model-destacado-0",
+    "width": 360,
+    "height": 216,
+    "sha256": "2ee648c40a64191cdb0178b745e5b6cf5053e1a4988156b87ba79cf1fdb7328b"
+  },
+  {
+    "name": "model-destacado-1",
+    "width": 168,
+    "height": 224,
+    "sha256": "0ceaa98d2055c0cf5562d3278dac36f5252e8d2b6a2945519fe8dba77d51b632"
+  },
+  {
+    "name": "model-destacado-2",
+    "width": 168,
+    "height": 224,
+    "sha256": "af44f096f6f09ec54c5dafe81608dd8b8f2e552111f32c2fd30768b63af1c91e"
+  },
+  {
+    "name": "model-destacado-3",
+    "width": 168,
+    "height": 216,
+    "sha256": "0ed2fafbe110aed6f2c34836275467cd010d7e0bbf20afa9deaa1691cbc50bf0"
+  },
+  {
+    "name": "model-destacado-4",
+    "width": 168,
+    "height": 216,
+    "sha256": "e5afcd51c36eba9f302e6853fe591b5444727ddd9e5dbbda0f24d136ddd6335a"
+  },
+  {
+    "name": "model-t-0",
+    "width": 208,
+    "height": 200,
+    "sha256": "d9b3c7a8c66ba1d4877180cd65512caa72fb80b08a32f2eee3ad3b46db066f75"
+  },
+  {
+    "name": "model-t-1",
+    "width": 208,
+    "height": 200,
+    "sha256": "b99685f716ac5374c9b74b22af247dc73a6618ec4ce085a67906588f45e8cb12"
+  },
+  {
+    "name": "model-t-2",
+    "width": 208,
+    "height": 200,
+    "sha256": "141eb318549c6c59d90e8104334d7d4a29494f1301e8a4bc2055b81bd04f014d"
+  },
+  {
+    "name": "model-t-3",
+    "width": 208,
+    "height": 200,
+    "sha256": "aaa16fa9a211ef47c267db8d912edf3c52acddf6335b1eac99bc707dd4f6320d"
+  },
+  {
+    "name": "model-t-4",
+    "width": 208,
+    "height": 200,
+    "sha256": "e79711adad82999337165e74b48dcdf4d627391a424a9d9fe5c29c2facb64531"
+  },
+  {
+    "name": "model-t-5",
+    "width": 208,
+    "height": 200,
+    "sha256": "a379ee11085354eb90e5517dc33700b9ae76096e488be2bb81f80e75ffe3af09"
+  },
+  {
+    "name": "model-t-6",
+    "width": 440,
+    "height": 208,
+    "sha256": "c9bc7e595d1c7bcc9fc585ba6b055e2ff2f67e98065dbd73bd2ccbba953d1b31"
+  },
+  {
+    "name": "model-f-0",
+    "width": 208,
+    "height": 200,
+    "sha256": "3777789a8c9e66fe97d525c087f20a0c2e8b7ba205a19cf19430662171b74ae0"
+  },
+  {
+    "name": "model-f-1",
+    "width": 208,
+    "height": 200,
+    "sha256": "8a67c845edb8ee8034ee23fe2261810dfa582b92e717ea077c89f959d56e0b17"
+  },
+  {
+    "name": "model-f-2",
+    "width": 208,
+    "height": 200,
+    "sha256": "a8ed5053511133d1feacad5cfd6ca41154256b0c898bf9a82948a348a7e30847"
+  },
+  {
+    "name": "model-f-3",
+    "width": 440,
+    "height": 208,
+    "sha256": "15ebdd941337c5c500a456f573e7d071cba6f88820d3a2bb550da5263edbd3bc"
+  }
+]

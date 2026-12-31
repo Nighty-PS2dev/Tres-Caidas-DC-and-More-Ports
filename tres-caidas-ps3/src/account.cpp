@@ -1,11 +1,28 @@
 #include "account.h"
 #include "fighter.h"
 #include "canvas.h"
+#include "shop.h"
 #include <cstdio>
 #include <algorithm>
 
 static const int stock[] = {17, 2, 3, 4, 5, 6, 7, 8, 13, 14, 15, 16};
 static const int rows[] = {0, 12, 12, 12, 8, 2};
+// Row indices, not item ids.  These are the exact shelf orders in ui.js.
+static const int shelfRows[3][7] = {
+    {0, 7, 11, 5, 4, -1, -1},
+    {1, 2, 3, 4, 5, 6, 7},
+    {8, 9, 10, 11, -1, -1, -1}
+};
+static const int shelfCounts[] = {5, 7, 4};
+static const int packageParts[] = {7, 3, 14};
+static int shelfForRow(int row){return row==0?0:row<=7?1:2;}
+static int whoForItem(int item){
+    static const int suitsWho[11]={0,1,0,4,5,2,4,3,0,3,0};
+    static const int partyWho[6]={1,3,4,0,2,5};
+    if(item==17)return 3;
+    if(item<11)return suitsWho[item];
+    return partyWho[item-11];
+}
 static const char *const tabs[] = {"", "TIENDA", "PASE LIBRE", "PASE ORO", "MISIONES", "SUBIR NIVEL"};
 static const char *const tasks[] = {
     "JUGAR UNA LUCHA",  "VISITAR EL PASE",         "EQUIPAR TITULO O MARCO", "JUGAR TRES LUCHAS",
@@ -18,9 +35,66 @@ int Account::badge() const {
         total+=!(data.done&(1u<<q)) && data.progress[q]>=goals[q];
     return total;
 }
+int Account::shelfCount() const {
+    return shelf>=0 && shelf<3?shelfCounts[shelf]:0;
+}
+int Account::shelfPosition() const {
+    for(int i=0;i<shelfCount();i++)if(shelfRows[shelf][i]==row)return i;
+    return 0;
+}
+void Account::selectShelfItem(int position) {
+    int n=shelfCount();
+    if(!n)return;
+    position=(position%n+n)%n;
+    row=shelfRows[shelf][position];
+}
+void Account::cycleShelf(int delta) {
+    shelf=(shelf+delta+3)%3;
+    detail=false;
+    selectShelfItem(0);
+}
+void Account::openDetail() {
+    if(page!=1)return;
+    detail=true;
+    detailPart=0;
+    detailChar=whoForItem(stock[row]);
+}
+void Account::closeDetail() {
+    detail=false;
+    detailChar=-1;
+}
+int Account::selectedItem() const {
+    if(page!=1)return -1;
+    int item=stock[row];
+    if(detail && item==17 && detailPart>=0 && detailPart<3)
+        return packageParts[detailPart];
+    return item;
+}
 // battlePassView.bpKeyNav. Shoulder buttons switch sections independently.
 void Account::navigate(int dx,int dy){
     if(modal)return;
+    if(page==1){
+        if(detail){
+            if(dx)detailChar=(detailChar+dx+6)%6;
+            if(dy && stock[row]==17)detailPart=(detailPart+dy+3)%3;
+            return;
+        }
+        if(dx){selectShelfItem(shelfPosition()+dx);return;}
+        if(dy){
+            if(shelf==0){
+                // Destacado has one row; down enters Trajes, as in the
+                // spatial navigation of the modular interface.
+                if(dy>0)cycleShelf(1);
+                return;
+            }
+            if(shelf==1){
+                int p=shelfPosition();
+                if(dy>0 && p<5)selectShelfItem(p==0?5:6);
+                else if(dy<0 && p>=5)selectShelfItem(p==5?0:1);
+            }
+        }
+        return;
+    }
     if(page==2 || page==3){
         collected=0;
         row=std::max(0,std::min(11,row+dx));
@@ -34,6 +108,7 @@ void Account::open(int section) {
     page = section;
     row = collected = 0;
     modal = false;
+    shelf=0;detail=false;detailPart=0;detailChar=-1;
     available = data.collect(false);
     if (page == 2)
         data.bump(1);
@@ -53,6 +128,7 @@ void Account::move(int tab, int delta) {
     if (tab) {
         page = 1 + (page - 1 + tab + 5) % 5;
         row = 0;
+        detail=false;shelf=0;
     }
     row = (row + delta + rows[page]) % rows[page];
     if (page == 2)
@@ -60,8 +136,28 @@ void Account::move(int tab, int delta) {
 }
 bool Account::accept() {
     bool changed = false;
-    if (page == 1)
-        changed = data.buy(stock[row]);
+    if (page == 1) {
+        int item=stock[row];
+        if(detail){
+            int selected=selectedItem();
+            if(item==17 && !data.owned(item)){
+                // A package purchase completes only its missing parts.  The
+                // selected part is equipped on the following action.
+                changed=data.buy(item);
+            }else if(data.owned(selected) && detailChar>=0 && detailChar<6){
+                int ch=detailChar;
+                if(selected<11){
+                    int old=data.skin[ch];
+                    data.equip(ch,selected,data.fest[ch]);
+                    changed=old!=data.skin[ch];
+                }else if(selected<17){
+                    int old=data.fest[ch];
+                    data.equip(ch,data.skin[ch],selected-11);
+                    changed=old!=data.fest[ch];
+                }
+            }else changed=data.buy(item);
+        }else changed=data.buy(item);
+    }
     if (page == 2 || page == 3)
         changed = data.claim((page - 2) * 12 + row);
     if (page == 4) {
@@ -89,11 +185,19 @@ bool Account::accept() {
     }
     return changed;
 }
+#include "store.inc"
+
 static const char *itemName(int item){
     return item==17?"PAQUETE FERIA":item<11?SKIN_NAMES[item]:FEST_NAMES[item-11];
 }
 void Account::draw(int ch) const {
     using namespace art;
+    if(page==1){
+        drawStore(ch);
+        confetti();
+        if(failed)label(100,1,440,"ERROR AL GUARDAR EL PERFIL",UI_AT);
+        return;
+    }
     char buf[120];
     if(!page){
         // Unchanged CSS layers live in the safe-area cache. Dynamic labels

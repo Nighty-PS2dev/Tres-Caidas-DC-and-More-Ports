@@ -555,6 +555,7 @@ int main(int argc, char **argv) {
     unsigned long last_ms = (unsigned long)(tv.tv_sec * 1000 + tv.tv_usec / 1000);
     unsigned long fps_t0 = last_ms;
     int fps_frames = 0, fps_show = 0;
+    double animationClock = 0;
     char line[112];
     uint32_t prev_btn[3] = { 0, 0, 0 };
     padData pdata[3];
@@ -584,6 +585,7 @@ int main(int argc, char **argv) {
         fighter_build_ext(&fs[i],i,account.data.skin[i]);
 
     Fighter photo={};
+    DetailAnim photoDetail={};
     int catalogItem=-1;
     int pv_ch = -1, pv_skin = -1;
 
@@ -619,10 +621,11 @@ int main(int argc, char **argv) {
         audio_frame();
         gettimeofday(&tv, NULL);
         unsigned long now = (unsigned long)(tv.tv_sec * 1000 + tv.tv_usec / 1000);
-        float frame_dt = (now - last_ms) / 1000.0f;
+        double frame_dt = (now - last_ms) / 1000.0;
         last_ms = now;
-        if (frame_dt > 0.1f) frame_dt = 0.1f;
-        if (frame_dt <= 0.0f) frame_dt = FIXED_DT;
+        if (frame_dt > 0.1) frame_dt = 0.1;
+        if (frame_dt <= 0.0) frame_dt = FIXED_DT;
+        animationClock += frame_dt;
         myaw = reduced?0:(float)(now % 10000000) * 0.001f * 0.22f;
 
         /* --- input de los 3 mandos --- */
@@ -709,15 +712,22 @@ int main(int argc, char **argv) {
             }
             if(mode==M_LOBBY&&account.page){
                 if(account.page==1 && (press&(CONT_L1|CONT_R1))){
-                    mannequin=((mannequin<0?display[featured]:mannequin)+(press&CONT_L1?5:1))%6;
+                    int direction=press&CONT_L1?-1:1;
+                    if(account.detail)account.navigate(direction,0);
+                    else account.cycleShelf(direction);
                     prev_btn[c]=btn;continue;
                 }
                 if(press&CONT_CIRCLE){
                     if(account.modal)account.modal=false;
+                    else if(account.page==1 && account.detail)account.closeDetail();
                     else {account.page=0;mannequin=-1;}
                 }
                 else if(press&CONT_SQUARE)audio_sfx(account.collect()?A_FANFARE:A_TICK,0,0);
-                else if(press&CONT_CROSS)audio_sfx(account.accept()?(account.page==1?A_JOIN:A_FANFARE):A_TICK,0,0);
+                else if(press&CONT_CROSS){
+                    if(account.page==1 && !account.detail && !account.modal){
+                        account.openDetail();audio_sfx(A_TICK,0,0);
+                    }else audio_sfx(account.accept()?(account.page==1?A_JOIN:A_FANFARE):A_TICK,0,0);
+                }
                 else if(press&(CONT_L1|CONT_R1))account.move(press&CONT_L1?-1:1,0);
                 else if(press)account.navigate(!!(press&CONT_DPAD_RIGHT)-!!(press&CONT_DPAD_LEFT),
                                            !!(press&CONT_DPAD_DOWN)-!!(press&CONT_DPAD_UP));
@@ -1147,31 +1157,52 @@ int main(int argc, char **argv) {
 
         art::frame(now,reduced);
         bool shop=mode==M_LOBBY && account.page==1;
+        const bool shopDetail=shop && account.detail;
+        const int lobbyStage=mode==M_LOBBY?(shop?(shopDetail?-4:-3):display[featured]):-1;
         if(shop){
-            int item=account.preview(),ch=mannequin<0?display[featured]:mannequin;
+            const float photoCamYaw=account.detail?-.06f:0.f;
+            int item=account.selectedItem(),ch=account.detail?account.detailChar:
+                (mannequin<0?display[featured]:mannequin);
             int skin=item==17?(int(now/2000)%2?3:7):item<11?item:account.data.skin[ch];
+            const bool newPhoto=catalogItem<0 || photo.idx!=ch;
             if(catalogItem!=item || photo.idx!=ch || photo.skin!=skin){
-                fighter_build_ext(&photo,ch,skin);
-                catalogItem=item;
-                // photos._poseForPhoto, settle the menu pose at t=.4.
-                if(item<11){
-                    photo.blinkT=99;
-                    for(int k=0;k<26;k++){
-                        photo.t=.34f;
-                        fighter_menu(&photo,.06f,0,0,0);
+                if(newPhoto){
+                    fighter_build_ext(&photo,ch,skin);
+                    photoDetail=DetailAnim{};
+                    // photos._poseForPhoto, settle the menu pose at t=.4.
+                    if(item<11){
+                        photo.blinkT=99;
+                        for(int k=0;k<26;k++){
+                            photo.t=.34f;
+                            fighter_menu(&photo,.06f,0,photoCamYaw,0);
+                        }
+                        photo.nodes[N_HIP].pos.y=.6f+sinf(.4f*2.6f+ch*1.7f)*.015f;
+                        for(int j=8;j<=16;j++){
+                            Node &part=photo.nodes[boneNode[j]];
+                            part.rot=v3(0,0,0);
+                            part.scl=v3(1,1,1);
+                        }
+                        if(ch!=4)photo.nodes[N_JAW].scl=v3(1,.001f,.05f);
+                        photo.nodes[N_ROOT].rot.y=account.detail?.14f:.2f;
+                        rig_update(photo.nodes,F_NODE_COUNT);
+                        // _poseForPhoto restores a short blink timer after
+                        // posing; leaving blinkT=99 would suppress detail blinks.
+                        photo.blinkT=1.0f+(float)rand()/RAND_MAX*3.0f;
                     }
-                    photo.nodes[N_HIP].pos.y=.6f+sinf(.4f*2.6f+ch*1.7f)*.015f;
-                    for(int j=8;j<=16;j++){
-                        Node &part=photo.nodes[boneNode[j]];
-                        part.rot=v3(0,0,0);
-                        part.scl=v3(1,1,1);
-                    }
-                    if(ch!=4)photo.nodes[N_JAW].scl=v3(1,.001f,.05f);
-                    photo.nodes[N_ROOT].rot.y=.2f;
-                    rig_update(photo.nodes,F_NODE_COUNT);
+                }else{
+                    // dress() changes only the palette in the reference.  Keep
+                    // the rig and its animation state when just the skin moves.
+                    photo.skin=skin;
                 }
+                catalogItem=item;
             }
-            if(item>=11)fighter_party(&photo,frame_dt,item==17?3:item-11,0);
+            if(item>=11)fighter_party(&photo,frame_dt,item==17?3:item-11,photoCamYaw);
+            else if(account.detail){
+                photoDetail.time=animationClock;
+                const float detailAir=fighter_detail(&photo,photoDetail,frame_dt,.14f);
+                photo.nodes[N_ROOT].pos.y+=detailAir;
+                rig_update(photo.nodes,F_NODE_COUNT);
+            }
             else if(!reduced){
                 photo.nodes[N_ROOT].rot.y=.2f+.42f*sinf((now%8000)*.000785398f);
                 rig_update(photo.nodes,F_NODE_COUNT);
@@ -1196,10 +1227,22 @@ int main(int argc, char **argv) {
             tracked.center=v3_add(tracked.center,v3_scale(v3_sub(goal.center,tracked.center),k));
             cam=tracked;
             cam_yaw=atan2f(cam.eye.x-cam.center.x,cam.eye.z-cam.center.z);
-        } else if(shop){
-            cam.center=v3(1.35f,1.4f,0);
-            cam.eye=v3(1.35f,1.6f,6.6f);
-            cam.fovy=34*(float)M_PI/180;
+        } else if(shopDetail){
+            // presentation.js Yv.fit(), measured at the native 640x480
+            // #vdoll rectangle.  B/X are sin/cos(.075), in that order.
+            const float left=12.796875f,top=74.796875f;
+            const float width=243.1875f,height=280.40625f;
+            const float bottom=top+height;
+            const float b=tanf(30.f*(float)M_PI/360.f);
+            const float aspect=640.f/480.f;
+            const float R=fmaxf(40.f,fminf(height,width*1.5f));
+            const float A=2.62f*480.f/(2.f*b*R);
+            const float C=(left+width*.5f)/640.f*2.f-1.f;
+            const float L=1.f-2.f*bottom/480.f;
+            const float B=sinf(.075f),X=cosf(.075f);
+            cam.eye=v3(-C*b*aspect*A,B*A-L*b*A*X,X*A+L*b*A*B);
+            cam.center=v3(cam.eye.x,cam.eye.y-B*A,cam.eye.z-X*A);
+            cam.fovy=30.f*(float)M_PI/180.f;
         } else if (mode == M_LOBBY || mode == M_MODESEL) {
             cam.center = v3(-.00746f, 1.196f, 0);
             cam.fovy = 34.0f * (float)M_PI / 180.0f;
@@ -1210,7 +1253,7 @@ int main(int argc, char **argv) {
             cam.eye = v3(sinf(myaw) * 5.2f, 1.55f, cosf(myaw) * 5.2f);
         }
         r_set_camera(&cam);
-        r_set_sky_mode(shop?2:mode == M_LOBBY || mode == M_MODESEL ? 1
+        r_set_sky_mode(shopDetail?2:mode == M_LOBBY || mode == M_MODESEL ? 1
                        : (mode == M_CHARSEL ? 2 : 0));
         audio_crowd(mode == M_GAME ? 0.8f : 0.0f);
 
@@ -1219,9 +1262,9 @@ int main(int argc, char **argv) {
 
         unsigned beginRender=diagnostics?micros():0;
         r_budget_begin(90000);
-        const bool lobby=(mode==M_LOBBY && !shop) || mode==M_MODESEL;
+        const bool lobby=mode==M_LOBBY || mode==M_MODESEL;
         screens::prepare(mode==M_LOBBY && !account.page && !choosing,featured,swapButtons,display[featured],now,reduced);
-        if(lobby && !accelerated)compat_begin(mode==M_LOBBY?display[featured]:-1);
+        if(lobby && !accelerated)compat_begin(lobbyStage);
         u32 offset=curBuf*layerSize;
 #ifndef RSX_COMPAT
         if(accelerated)gpu_scene(staging+offset,hybrid);
@@ -1268,7 +1311,7 @@ int main(int argc, char **argv) {
 #ifndef RSX_COMPAT
         if(accelerated){
             drawModel=gpu_fighter;
-            gpu_begin(colorOffset[curBuf],lobby,mode==M_LOBBY?display[featured]:-1,
+            gpu_begin(colorOffset[curBuf],lobby,lobbyStage,
                       curBuf,(u32*)(staging+offset),sourceOffset+offset);
         }
 #endif
@@ -1276,8 +1319,8 @@ int main(int argc, char **argv) {
         if(mode==M_GAME){
             for(int p=0;p<nply;p++) if(!plys[p].elim&&!plys[p].sim.out&&!(winner<0&&round_over_t<=0&&plys[p].sim.safe>0&&sinf(plys[p].sim.safe*34)>.35f))
                 caras+=drawModel(*plys[p].f,0,0,cam.eye);
-        } else if(shop)caras=drawModel(photo,0,.7f,cam.eye);
-        else if(lobby && !choosing && !draw.active && !account.page){
+        } else if(shopDetail)caras=drawModel(photo,0,.7f,cam.eye);
+        else if(lobby && !choosing && !draw.active && (!account.page || (shop && !account.detail))){
             for(int s=0;s<3;s++)
                 caras+=drawModel(fs[display[s]],s==featured?0:.74f,s==featured?.7f:.885f,cam.eye);
         } else if(mode==M_CHARSEL && pv_ch>=0) caras=drawModel(pv,0,.6f,cam.eye);

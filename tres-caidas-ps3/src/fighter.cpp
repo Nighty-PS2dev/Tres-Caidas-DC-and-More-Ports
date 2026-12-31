@@ -425,6 +425,337 @@ void fighter_menu(Fighter *f, float dt, int celebrate, float camYaw,int focus) {
     rig_update(f->nodes, F_NODE_COUNT);
 }
 
+DetailAnim::DetailAnim()
+    : time(0),hy(.6f),y(.6f),x(0),sp(.17f),lx(0),rx(0),wing(0),tail(0),
+      sn(0),headY(0),headZ(0),gx(0),gy(0),px(0),py(0),
+      eyeL(1),eyeR(1),brow(0),jaw(0),cL(1),cR(1),cx(0),cy(0),cb(0),cj(0),
+      blink(0),blinkTimer(0),look(0),ez(0),ex(0),vz(0),vx(0),lz(0),ly(.6f),lxFace(0),
+      air(0),lie(0),clipT(0),clipPreviousT(0),clipDuration(0),wait(1),
+      gestureCount(0),gestureSlot(0),snap(0),fly(false),initialized(false),
+      clipActive(false),clipGesture(false),hasGaze(false),gazeX(0),gazeY(0) {
+    memset(cur,0,sizeof(cur));
+    memset(tgt,0,sizeof(tgt));
+}
+
+/* Seed the reference's 19-bone animation arrays from the native rig.  The
+   native Fighter stores the ten joints in HE order; the other bones are
+   facial bones and are driven by face(), not by apply(). */
+static void detail_seed_from_fighter(Fighter *f, DetailAnim &a) {
+    static const int HE[10]={0,1,2,3,4,5,6,7,17,18};
+    static const int destination[10]={J_HIP,J_TORSO,J_HEAD,J_ARML,J_ARMR,J_LEGL,J_LEGR,J_CAPE,J_FORL,J_FORR};
+    for(int c=0;c<10;c++)for(int q=0;q<3;q++){
+        const int bone=HE[c],joint=destination[c];
+        a.cur[bone*3+q]=f->cur[joint*3+q];
+        a.tgt[bone*3+q]=f->tgt[joint*3+q];
+    }
+    a.hy=f->nodes[N_HIP].pos.y;
+    a.cL=f->eyeCur;a.cR=f->eyeRight;
+    a.eyeL=a.eyeR=f->eyeCur;
+    a.cb=f->browCur;a.cj=f->jawCur;
+    a.cx=f->gaze;a.cy=0;
+    a.blink=fmaxf(0,f->blinkV);a.blinkTimer=f->blinkT;
+    a.ez=f->ear.z;a.ex=f->ear.x;a.vz=f->velocity.z;a.vx=f->velocity.x;
+    a.lz=f->previous.z;a.ly=f->previous.y;a.lxFace=f->previous.x;
+}
+
+/* Base idle used by animation.fa/lE in the reference detail scene.
+   Keep the reference's 19-slot arrays here.  Fighter has only ten animated
+   joints; boneNode/HE below are the explicit conversion at the rig boundary. */
+float fighter_detail(Fighter *f, DetailAnim &a, double dt, float yaw, bool still, bool free) {
+    static const float looks[6]={.11f,.12f,.10f,.13f,.12f,.06f};
+    static const int HE[10]={0,1,2,3,4,5,6,7,17,18};
+    static const int destination[10]={J_HIP,J_TORSO,J_HEAD,J_ARML,J_ARMR,J_LEGL,J_LEGR,J_CAPE,J_FORL,J_FORR};
+    if(!a.initialized){
+        detail_seed_from_fighter(f,a);
+        a.look=looks[f->idx];
+        /* am(idx): wait and gesture parity are initialized in this order. */
+        a.wait=1.0f+(float)rand()/RAND_MAX*3.0f;
+        a.gestureCount=(int)((float)rand()/RAND_MAX*2.0f)%2;
+        a.initialized=true;
+    }
+    Node *N=f->nodes;
+    /* time is the caller's animation clock.  The reference fa() receives
+       uTime by value; it does not advance that clock itself. */
+    const float phaseTime=a.time;
+    a.fly=false;
+    a.air=0;a.lie=0;
+    a.y=.6f;a.x=0;a.sp=.17f;a.lx=a.rx=0;a.wing=0;
+    a.tail=sinf(phaseTime*2.4f)*.25f;
+    a.snap=0;a.px=a.py=0;
+    const float phase=still?.8f:phaseTime+(float)f->idx*1.37f;
+
+    auto setRef=[&](int j,float x,float y,float z){
+        a.tgt[j*3]=x;a.tgt[j*3+1]=y;a.tgt[j*3+2]=z;
+    };
+    auto ci=[&](float x,float y,float z){setRef(0,x,y,z);};
+    auto tn=[&](float x,float y,float z){setRef(1,x,y,z);};
+    auto wt=[&](float x,float y,float z){setRef(2,x,y,z);};
+    auto ei=[&](float x,float y,float z,float i,float s,float r){
+        setRef(3,x,y,-z);setRef(17,i,s,-r);
+    };
+    auto on=[&](float x,float y,float z,float i,float s,float r){
+        setRef(4,x,-y,z);setRef(18,i,-s,r);
+    };
+    auto os=[&](float x){setRef(7,x,0,0);};
+    auto ct=[&](float eye,float brow,float jaw){a.eyeL=a.eyeR=eye;a.brow=brow;a.jaw=jaw;};
+    float e=0,t=0;
+    switch(f->idx){
+    case 0:
+        e=sinf(phase*3.6f);t=fabsf(cosf(phase*3.6f));
+        a.y=.54f+t*.075f;a.x=e*.09f;
+        ci(0,e*.16f,e*.07f);tn(-.05f,-e*.12f,-e*.1f);wt(-.06f,e*.1f,e*.16f);
+        ei(-.35f,0,.7f+t*.12f,-.7f,0,1+e*.35f);
+        on(-.35f,0,.7f+t*.12f,-.7f,0,1-e*.35f);
+        os(.2f+t*.12f);a.sp=.2f;ct(1,.5f,.35f);break;
+    case 1:
+        e=sinf(phase*1.7f);
+        a.y=.59f+e*.012f;
+        ci(0,0,0);tn(-.13f-e*.045f,sinf(phase*.7f)*.08f,0);
+        wt(.06f,sinf(phase*.7f)*.16f,0);
+        ei(.1f,.25f,.98f+e*.04f,-.15f,0,-1.62f);
+        on(.1f,.25f,.98f+e*.04f,-.15f,0,-1.62f);
+        os(.16f+e*.04f);a.sp=.3f;ct(.86f,-.75f,0);break;
+    case 2:
+        e=sinf(phase*1.5f);
+        a.sn-=dt;
+        if(a.sn<0){
+            static const float heads[]={-.75f,0,.7f,.3f,-.35f};
+            a.sn=.7f+(float)rand()/RAND_MAX*1.5f;
+            a.headY=heads[(int)((float)rand()/RAND_MAX*5)%5];
+            a.headZ=((float)rand()/RAND_MAX-.5f)*.6f;
+        }
+        a.y=.53f+e*.014f;
+        ci(.08f,0,0);tn(.16f+e*.03f,0,0);setRef(2,-.14f,a.headY,a.headZ);
+        a.snap=30;
+        ei(-.35f,0,.3f,-.5f,0,-1.25f);on(-.35f,0,.3f,-.5f,0,-1.25f);
+        os(.06f+e*.03f);a.wing=-.06f;a.sp=.13f;ct(1.06f,-.35f,0);break;
+    case 3:
+        e=sinf(phase*1.55f);t=sinf(phase*1.55f+.9f);
+        a.y=.585f+fabsf(e)*.012f;a.x=e*.11f;
+        ci(0,e*.2f,e*.13f);tn(-.06f,-e*.12f,-e*.21f);wt(-.04f,-t*.24f,e*.15f+.05f);
+        ei(.12f,.25f,.86f,-.15f,0,-1.5f);
+        on(-.35f,0,1+t*.12f,-.9f,0,1.05f+sinf(phase*6.2f)*.22f);
+        os(.2f+fabsf(t)*.1f);a.sp=.1f;ct(.8f,.35f,0);break;
+    case 4:
+        e=sinf(phase*2.1f);t=sinf(phase*4.2f);
+        a.y=.46f+t*.014f;a.x=e*.13f;
+        ci(.16f,e*.24f,0);tn(.26f+t*.03f,-e*.1f,-e*.08f);wt(-.36f,-e*.18f,0);
+        ei(-.8f+e*.12f,0,.62f,-1.15f,0,.15f);
+        on(-.8f-e*.12f,0,.62f,-1.15f,0,.15f);
+        os(.26f);a.sp=.36f;ct(.9f,-1,.25f+fmaxf(0,e)*.3f);break;
+    default:
+        e=sinf(phase*9);t=sinf(phase*1.15f);
+        {int side=t>.35f?1:t<-.35f?-1:0;
+         a.y=.54f+fabsf(e)*.008f;
+         ci(.06f,0,0);tn(.2f,side*.12f,0);wt(-.1f+e*.012f,side*.55f,side*.08f);
+         ei(-.95f+e*.09f,0,.18f,-.55f,0,-.98f);
+         on(-.95f-e*.09f,0,.18f,-.55f,0,-.98f);
+         a.px=side*.9f;os(.14f);a.sp=.13f;a.tail=e*.12f;
+         ct(side?1.05f:.78f,side?.7f:-.5f,side?0:.35f);}
+        break;
+    }
+
+    /* fa(): base lE is evaluated first, then an active clip replaces its
+       targets.  The clip clock is independent of the global phase clock. */
+    int rate=9;
+    bool restrictGaze=false;
+    auto smooth=[&](double x,double from,double to){
+        double i=(x-from)/(to-from);
+        if(i<0)i=0;else if(i>1)i=1;
+        return i*i*(3-2*i);
+    };
+    auto pulse=[&](double x,double from,double to){
+        double i=(x-from)/(to-from);
+        if(i<0)i=0;else if(i>1)i=1;
+        return 4*i*(1-i);
+    };
+    auto ha=[&](int index,double value){
+        value=fmod(value,2.0*(double)M_PI);
+        a.cur[index]=a.tgt[index]=(float)value;
+    };
+    auto both=[&](float x,float y,float z,float ii,float s,float r){
+        ei(x,y,z,ii,s,r);on(x,y,z,ii,s,r);
+    };
+    auto event=[&](double at,bool step){
+        /* O3 in loop.js only handles "paso"; beso/zarpa are intentionally
+           silent in this detail loop. */
+        if(step && a.clipPreviousT<at && a.clipT>=at)fighter_poke(f,-2);
+    };
+    if(a.clipActive){
+        a.clipPreviousT=a.clipT;
+        a.clipT+=dt;
+        if(a.clipT>=a.clipDuration){
+            a.clipActive=false;
+            a.clipGesture=false;
+            a.wait=1.6+(float)rand()/RAND_MAX*3.0;
+        }else{
+            a.snap=0;
+            rate=a.clipGesture?13:17;
+            restrictGaze=!a.clipGesture;
+            const int idx=f->idx,slot=a.gestureSlot;
+            double e=0,t=a.clipT,i=0;
+            if(idx==0 && slot==0){
+                e=sin(t*15);
+                on(0,0,2,-.2,0,.55+e*.45);
+                ei(-.2,0,.5,-.4,0,.3);
+                wt(0,0,-.16);ct(1.05,.9,.8);
+            }else if(idx==0){
+                e=pulse(t,.22,.72);
+                a.y=t<.22?.42:t<.8?.6:.5;
+                a.air=e*.55;
+                both(e?-.3:.3,0,e?2.2:.6,0,0,e?.3:.4);
+                if(e){a.fly=true;a.lx=-.8;a.rx=.4;}
+                ct(1,1,e?1:.4);event(.72,true);
+            }else if(idx==1 && slot==0){
+                e=fabs(sin(t*5))*.18;
+                on(0,0,1.5,0,0,1.75+e);
+                ei(.1,.2,.7,-.1,0,-1.35);
+                ci(0,-.3,0);wt(.05,.75,0);ct(.8,.9,0);
+            }else if(idx==1){
+                wt(.16*sin(t*8),0,0);
+                a.brow=sin(t*12)>0?1.3:-.4;
+            }else if(idx==2 && slot==0){
+                ha(7,2.9*smooth(t,0,.3)*(1-smooth(t,1.05,1.4)));
+                wt(-.05,0,0);a.tgt[7]=a.cur[7];ct(1.12,.6,0);
+            }else if(idx==2){
+                wt(-.1,0,.5*sin(t*2.6));
+                a.eyeL=t<.6?.08:1.1;a.eyeR=t>.6?.08:1.1;
+            }else if(idx==3 && slot==0){
+                e=smooth(t,.75,1);
+                if(t<.8)on(-1.3,0,.35,-1.5,0,-.35);
+                else on(-1.25,0,.55+e*.3,-.35,0,.1);
+                wt(t<.8?.08:-.16,.12,.2);
+                ct(t>.55&&t<1.1?.06:.85,.5,t>.7&&t<1.1?.7:0);
+                event(.8,false);
+            }else if(idx==3){
+                e=sin(t*4.2);
+                ci(0,.75,0);wt(-.05,-.55,.1+e*.06);ct(.62,.8,0);
+            }else if(idx==4 && slot==0){
+                int side=t<.5?0:1;
+                float u=side?t-.5:t;
+                i=smooth(u,.1,.3);
+                float x=-2.1+i*1.7,y=.2,z=.55-i*.75;
+                if(side)ei(x,y,z,-.5,0,0);else on(x,y,z,-.5,0,0);
+                tn(.2,(side?1:-1)*(.5-i),0);ct(.75,-1.3,.9);
+                event(.16,false);event(.66,false);
+            }else if(idx==4){
+                e=sin(t*26)*.05;
+                a.y=.42;wt(-.25,e,e);tn(.36,0,0);ct(.6,-1.3,1);
+            }else if(idx==5 && slot==0){
+                e=sin(t*24);
+                both(-1.35,0,.12,-.9,0,-.75);
+                tn(.3+e*.05,0,0);wt(-.1+e*.04,0,0);
+                a.y=.52+e*.012;ct(.16,-.3,.7+e*.25);
+            }else{
+                on(-1.2,0,.1,-1.45,0,-.5);
+                ei(.1,0,.45,0,0,0);wt(0,0,.14);a.px=0;
+                ct(t>.8&&t<1.15?.08:1.05,.6,0);
+            }
+        }
+    }else if(!still && (a.wait-=dt)<0 && free){
+        static const double durations[6][2]={
+            {1.5,1.2},{1.7,1.3},{1.5,1.2},
+            {1.8,1.5},{1.2,1.3},{1.6,1.5}
+        };
+        a.gestureSlot=a.gestureCount++%2;
+        a.clipDuration=durations[f->idx][a.gestureSlot];
+        a.clipT=0;a.clipPreviousT=-.000001f;
+        a.clipActive=true;a.clipGesture=true;
+    }
+
+    /* fa(): a non-gesture clip suppresses gaze; a gesture does not. */
+    const float gazeTargetX=a.hasGaze?a.gazeX:0;
+    const float gazeTargetY=a.hasGaze?a.gazeY:0;
+    const float gazeFactor=restrictGaze?0.f:(a.hasGaze?1.f:.8f);
+    const float gazeEase=1-expf(-7.f*dt);
+    a.gx+=(gazeTargetX*gazeFactor-a.gx)*gazeEase;
+    a.gy+=(gazeTargetY*gazeFactor-a.gy)*gazeEase;
+    if(fabsf(a.gx)+fabsf(a.gy)>.01f){
+        const float m=restrictGaze?1.f:1.f-fminf(1.f,fabsf(a.gx)+fabsf(a.gy))*.7f;
+        /* These are scalar indices 6/7 in the reference, not bone 6/7. */
+        a.tgt[7]=a.tgt[7]*m+a.gx*.75f;
+        a.tgt[6]-=a.gy*.35f;
+        a.px=clampf(a.px*m+a.gx*1.3f,-1,1);
+        a.py=clampf(a.py+a.gy,-1,1);
+    }
+
+    const bool grounded=!a.fly;
+    const float hipX=grounded?a.tgt[0]:0.f;
+    const float hipZ=grounded?a.tgt[2]+a.x*1.7f:0.f;
+    setRef(5,a.lx-hipX,0,-a.sp-hipZ);
+    setRef(6,a.rx-hipX,0,a.sp-hipZ);
+
+    const float hipEase=1-expf(-(a.fly?26.f:(float)rate+4.f)*dt);
+    a.hy+=(a.y-a.hy)*hipEase;
+    N[N_HIP].pos.y=a.hy;
+    N[N_HIP].pos.x+=(a.x-N[N_HIP].pos.x)*hipEase;
+    f->hipCur=a.hy;
+    const float stretch=grounded?fminf(1.08f,fmaxf(.3f,(a.hy-.1f)/.5f))/fmaxf(.8f,cosf(a.sp)):1.f;
+    N[N_LEGL].scl.y+=(stretch-N[N_LEGL].scl.y)*hipEase;
+    N[N_LEGR].scl.y=N[N_LEGL].scl.y;
+    N[N_CAPE].scl.x+=(1+a.wing-N[N_CAPE].scl.x)*hipEase;
+    N[N_TAIL].rot=v3(0,a.tail,a.tail*.6f);
+    if(a.snap){
+        const float k=1-expf(-(float)a.snap*dt);
+        a.cur[7]+=(a.tgt[7]-a.cur[7])*k;
+        a.cur[8]+=(a.tgt[8]-a.cur[8])*k;
+    }
+
+    /* apply(t,rate): only HE is smoothed, in the reference's original order. */
+    const float poseEase=1-expf(-(float)rate*dt);
+    for(int c=0;c<10;c++)for(int q=0;q<3;q++){
+        const int k=HE[c]*3+q;
+        a.cur[k]+=(a.tgt[k]-a.cur[k])*poseEase;
+        f->cur[destination[c]*3+q]=a.cur[k];
+        f->nodes[boneNode[HE[c]]].rot=v3(a.cur[HE[c]*3],a.cur[HE[c]*3+1],a.cur[HE[c]*3+2]);
+    }
+    f->yaw=yaw;
+    N[N_ROOT].pos=v3(0,0,0);N[N_ROOT].rot=v3(0,yaw,0);
+
+    /* gm.face(), using the reference's complete cur array for ear inertia. */
+    const float faceEase=1-expf(-26.f*dt);
+    const float faceStep=clampf(dt,.0001f,.033f);
+    a.blinkTimer-=dt;
+    if(a.blinkTimer<0){
+        a.blink=1;
+        const float rn=(float)rand()/RAND_MAX;
+        a.blinkTimer=rn<.2f?.22f:1.6f+(float)rand()/RAND_MAX*3.4f;
+    }
+    a.blink=fmaxf(0,a.blink-dt*7.5f);
+    const float blinkShape=1-sinf(fminf(1,a.blink)*(float)M_PI);
+    a.cL+=(a.eyeL-a.cL)*faceEase;a.cR+=(a.eyeR-a.cR)*faceEase;
+    N[N_EYEL].scl=v3(1,fmaxf(.07f,a.cL*blinkShape),1);
+    N[N_EYER].scl=v3(1,fmaxf(.07f,a.cR*blinkShape),1);
+    a.cx+=(a.px-a.cx)*faceEase;a.cy+=(a.py-a.cy)*faceEase;
+    N[N_PUPL].rot=v3(-a.cy*a.look,a.cx*a.look,0);
+    N[N_PUPR].rot=v3(-a.cy*a.look,a.cx*a.look,0);
+    a.cb+=(a.brow-a.cb)*faceEase;N[N_BROW].rot.x=-a.cb*.16f;
+    a.cj+=(a.jaw-a.cj)*faceEase;
+    const float jaw=fmaxf(.001f,a.cj);
+    N[N_JAW].scl=f->idx==4?v3(1+.15f*jaw,1+1.7f*jaw,1+.25f*jaw)
+                             :v3(.6f+.4f*jaw,jaw,fmaxf(.05f,jaw));
+    const float earZ=a.cur[8]+a.cur[5]+a.cur[2];
+    const float earY=N[N_HIP].pos.y+N[N_ROOT].pos.y;
+    const float earX=a.cur[6]+a.cur[3]+a.cur[0];
+    const float pz=clampf((earZ-a.lz)/faceStep,-9,9);
+    const float py=clampf((earY-a.ly)/faceStep,-9,9);
+    const float px=clampf((earX-a.lxFace)/faceStep,-9,9);
+    a.lz=earZ;a.ly=earY;a.lxFace=earX;
+    a.vz+=(-190*a.ez-9*a.vz-pz*16)*faceStep;
+    a.ez=clampf(a.ez+a.vz*faceStep,-.6f,.6f);
+    a.vx+=(-190*a.ex-9*a.vx-py*22)*faceStep;
+    a.ex=clampf(a.ex+a.vx*faceStep,-.6f,.6f);
+    N[N_EARL].rot=v3(-px*.02f,0,a.ez-a.ex);
+    N[N_EARR].rot=v3(-px*.02f,0,a.ez+a.ex);
+
+    const float step=fminf(dt,.033f);
+    f->sqv+=(1-f->sq)*260.f*step;f->sqv*=expf(-11.f*step);f->sq+=f->sqv*step;
+    const float sy=fmaxf(.16f,f->sq),sxz=1/sqrtf(sy);
+    N[N_ROOT].scl=v3(sxz,sy,sxz);
+    rig_update(f->nodes,F_NODE_COUNT);
+    return a.air;
+}
+
 /*
  * Festejos del menu/victoria (port verbatim de party() 26071-26085).
  * e = tiempo, fest: 0 brazos (va en fighter_menu), 1 cumbia, 2 forzudo,

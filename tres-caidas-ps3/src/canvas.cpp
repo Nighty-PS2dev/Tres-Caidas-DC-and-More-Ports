@@ -138,6 +138,22 @@ void label(int x,int y,int width,const char *p,unsigned color,Face face,bool cen
         at+=s.advance;
     }
 }
+// CSS-sized labels for the modular shop.  The atlas glyphs remain the
+// single source of font outlines; only their native scale changes.
+void labelScaled(int x,int y,int width,const char *p,unsigned color,Face face,bool center,float scale){
+    int base=measure(p,face);
+    if(!base || scale<=0)return;
+    int w=int(base*scale+.5f),span=std::min(w,width),at=0;
+    if(center)x+=(width-span)/2;
+    float k=span/float(base);
+    while(*p){
+        int id=fonts[face]+next(p);
+        const Sprite &s=sprites[id];
+        int gw=std::max(1,int(s.w*k+.5f)),gh=std::max(1,int(s.h*k+.5f));
+        blit(id,x+int(at*k+.5f)-2,y,gw,gh,color,0,640);
+        at+=s.advance;
+    }
+}
 void paragraph(int x,int y,int width,const char *p){
     char line[192]={};
     while(*p){

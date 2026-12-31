@@ -1,6 +1,6 @@
 """Build with a local Linux/PS3DEV initramfs when WSL is unavailable."""
 import base64
-from publish import RESOURCES, classify, publish, metadata
+from publish import RESOURCES, PATCH_FILES, classify, publish, metadata
 from pathlib import Path
 import shutil
 import subprocess
@@ -101,7 +101,7 @@ def package():
             # The base is a bootable HDD title. Overlay its executable and
             # metadata without replacing its launcher with disc game data.
             (stage/"USRDIR").mkdir(parents=True, exist_ok=True)
-            for name in ("USRDIR/EBOOT.BIN", "PARAM.SFO", "ICON0.PNG", "USRDIR/scenery.bin", "USRDIR/atlas.bin", "USRDIR/lobby.argb"):
+            for name in sorted(PATCH_FILES):
                 shutil.copyfile(BUILD/"pkg"/name, stage/name)
         fields = metadata((stage/"PARAM.SFO").read_bytes())
         if classify(stage) != kind or fields["APP_VER"] != "01.06" or fields["BOOTABLE"] != 1:

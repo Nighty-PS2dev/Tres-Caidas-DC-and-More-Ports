@@ -96,7 +96,7 @@ inline unsigned skinWorld(const Model &m,const Fighter &f,WorldVertex *out,PoseC
     return changed;
 }
 
-extern Pixel *stage,*names,*patterns;
+extern Pixel *stage,*shopStage,*shopDetailStage,*names,*patterns;
 extern Pixel paper[960*720];
 extern int lastStar;
 
@@ -145,11 +145,13 @@ static void dress(Model &m,int skin){
 }
 static inline bool loadRoster(){
     stage=(Pixel*)readFile("lobby.argb",960*720*4);
+    shopStage=(Pixel*)readFile("shop-lobby.argb",960*720*4);
+    shopDetailStage=(Pixel*)readFile("shop-detail.argb",640*480*4);
     names=(Pixel*)readFile("stars.argb",6*320*144*4);
     patterns=(Pixel*)readFile("patterns.argb",9*256*256*4);
     auto data=(unsigned char*)readFile("roster.bin",7721304);
     auto uv=(Dress*)readFile("dress.bin",5260864);
-    if(!stage || !names || !patterns || !data || !uv)return false;
+    if(!stage || !shopStage || !shopDetailStage || !names || !patterns || !data || !uv)return false;
     auto end=data+7721304;
     auto uvEnd=uv+5260864/sizeof(Dress);
     for(Model &m:models){
@@ -218,7 +220,7 @@ static inline bool loadRoster(){
 
 static inline void composeStage(int star){
     if(star!=lastStar){
-        memcpy(paper,stage,sizeof(paper));
+        memcpy(paper,star==-3?shopStage:stage,sizeof(paper));
         if(star>=0)for(int y=0;y<144;y++)for(int x=0;x<320;x++){
             Pixel c=names[(star*144+y)*320+x];
             Pixel &p=paper[(80+y)*960+640+x];

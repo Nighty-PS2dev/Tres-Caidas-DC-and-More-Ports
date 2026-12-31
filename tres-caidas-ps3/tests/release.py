@@ -9,12 +9,12 @@ from tempfile import TemporaryDirectory
 
 root = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(root))
-from publish import CONTENT, RESOURCES, classify, metadata, publish
+from publish import CONTENT, RESOURCES, PATCH_RESOURCES, classify, metadata, publish
 
 build = root / "build"
 listing = Path(sys.argv[1]).read_text(encoding="utf8", errors="replace")
 base = "307df59"
-unchanged=RESOURCES-{"scenery.bin","lobby.argb","atlas.bin"}
+unchanged=RESOURCES-PATCH_RESOURCES
 # Apply the PATCH in memory over the tracked data of 307df59. All launch
 # metadata and the executable are supplied by the patch itself.
 base_files = {f"USRDIR/{name}":subprocess.check_output(
@@ -38,7 +38,9 @@ for kind, folder, suffix in [("FULL", "pkg", ""), ("PATCH", "patch", "-patch")]:
     path = build / filename
     assert classify(stage) == kind
     if kind == "PATCH":
-        for name in ("PARAM.SFO", "ICON0.PNG", "USRDIR/EBOOT.BIN", "USRDIR/scenery.bin", "USRDIR/atlas.bin", "USRDIR/lobby.argb"):
+        patch_files = ["PARAM.SFO", "ICON0.PNG", "USRDIR/EBOOT.BIN"] + [
+            "USRDIR/"+name for name in sorted(PATCH_RESOURCES)]
+        for name in patch_files:
             assert (stage / name).read_bytes() == (build / "pkg" / name).read_bytes()
     fields = metadata((stage / "PARAM.SFO").read_bytes())
     assert fields["APP_VER"] == fields["VERSION"] == "01.06"
