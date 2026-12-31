@@ -318,3 +318,11 @@ instalada en tiempo de ejecución.
 |---|---:|---|
 | FULL | 22.897.952 | 49512f79a2a9dc43e209432879689e3144aaba363a89fcd77a289b6d9060b0b2 |
 | PATCH | 2.098.128 | ba9ee21c1285f57c8135042829ed5c85d1a15f7f44fd71096b2e1b27bf7ed244 |
+
+### Corrección de lobby 01.06
+
+Sin cambio de puntuación. Capturas de host a 912 × 684 con el área útil del port frente al navegador modular. Reproducir tras generar la paleta y los recursos habituales con `python cards.py ORIGINAL EDGE --dom`, `python atlas.py ORIGINAL`, `python tests/fixtures.py`, `python tests/session.py` y `python tests/compare_dom.py SALIDA`. El exportador usa index.html y sus nueve hojas de estilo. Extrae componentes, estados e insignias. El compositor C++ controla selección, perfil, mando y entrada de los tres elementos de #star. Los rótulos de mando difieren del teclado.
+
+Error absoluto medio RGB (0–255) de una captura del lobby frente a la misma referencia web, 43,148 antes y 22,425 después. Barra superior 55,643 y 0,072. Cambian el instante de animación, las poses, los materiales y las oclusiones. Las capturas de tienda, pase y vestidor evidencian diferencias estructurales pendientes. No se acredita paridad visual.
+
+El fondo escalado y las capas DOM se reutilizan por revisión. Las rutas RSX omiten la transferencia de interfaz vacía y su borrado redundante. La ruta de software copia filas libres respetando vecinos del contorno. En PC, cuatro tandas alternadas de 180 llamadas a compat_safe sobre el mismo primer plano de lobby dieron medianas de 9,03 y 4,33 ms por llamada, con compilaciones concurrentes. No incluyen simulación, geometría, espera de presentación ni ejecución en consola. El dato comunicado de 6,22 FPS requiere nueva medición en el destino.

@@ -19,9 +19,25 @@ static V3 localDir(const Mat4 &m,V3 d){
 }
 }
 
+alignas(128) uint32_t safePaper[912*684];
+void (*lobbyLayer)(uint32_t *);
+unsigned lobbyRevision;
+void preparePaper(int star){
+    static int cached=-2;
+    static unsigned revision=~0u;
+    if(cached==star && revision==lobbyRevision)return;
+    composeStage(lobbyLayer?-1:star);
+    for(int y=0;y<684;y++){
+        const Pixel *row=paper+960*((2*y+1)*720/1368);
+        for(int x=0;x<912;x++)safePaper[y*912+x]=row[(2*x+1)*960/1824];
+    }
+    if(lobbyLayer)lobbyLayer(safePaper);
+    cached=star;
+    revision=lobbyRevision;
+}
 bool compat_init(){return loadRoster();}
 void compat_begin(int star){
-    composeStage(star);
+    preparePaper(star);
     r_clear_depth();
     memset(r_fb(),0,640*480*4);
 }
@@ -103,12 +119,11 @@ int compat_draw(const Fighter &f,float ghost,float rim,V3 eye){
 // Same 4:3 safe area as RSX. Sample both layers directly without an
 // intermediate expanded frame or a second pass over the output.
 void compat_safe(Pixel *out,bool lobby){
-    static int ix[912],bx[912];
+    static int ix[912];
     static bool ready=false;
     if(!ready){
         for(int x=0;x<912;x++){
             ix[x]=(2*x+1)*640/1824;
-            bx[x]=(2*x+1)*960/1824;
         }
         ready=true;
     }
@@ -120,16 +135,25 @@ void compat_safe(Pixel *out,bool lobby){
             out+=912;
             continue;
         }
-        const Pixel *row=r_fb()+640*sy,*bg=paper+960*((2*y+1)*720/1368);
+        const Pixel *row=r_fb()+640*sy,*bg=safePaper+912*y;
+        if(lobby){
+            // Copy clear scanlines in bulk, including the outline neighbours.
+            static const Pixel zero[640*3]={};
+            if(!memcmp(row-(sy?640:0),zero,(sy && sy<479?3:2)*640*sizeof(Pixel))){
+                memcpy(out,bg,912*sizeof(Pixel));
+                out+=912;
+                continue;
+            }
+        }
         for(int x=0;x<912;x++){
             int i=ix[x];
             Pixel c=row[i];
             if(lobby && c && (c>>24)<255){
-                c=blend_pixel(bg[bx[x]],c,c>>24);
+                c=blend_pixel(bg[x],c,c>>24);
             }else if(lobby && !c){
                 bool edge=(i && row[i-1]) || (i<639 && row[i+1]) ||
                           (sy && row[i-640]) || (sy<479 && row[i+640]);
-                c=edge?0xff1d0b1f:bg[bx[x]];
+                c=edge?0xff1d0b1f:bg[x];
             }
             *out++=c;
         }

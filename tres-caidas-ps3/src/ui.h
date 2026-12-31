@@ -6,6 +6,7 @@
  * ------------------------------------------------------------------ */
 #ifndef UI_H
 #define UI_H
+extern bool uiDirty;
 
 #include <stdint.h>
 

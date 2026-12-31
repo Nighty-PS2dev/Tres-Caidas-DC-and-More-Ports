@@ -1,5 +1,9 @@
 #pragma once
 #include "fighter.h"
+extern void (*lobbyLayer)(uint32_t *);
+extern unsigned lobbyRevision;
+extern uint32_t safePaper[912*684];
+void preparePaper(int star);
 bool compat_init();
 void compat_begin(int star);
 int compat_draw(const Fighter &f,float ghost,float rim,V3 eye);
