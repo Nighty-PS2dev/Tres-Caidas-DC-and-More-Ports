@@ -1,11 +1,92 @@
-# Tres Caídas PS3 · Inventario 01.05
+# Tres Caídas PS3 · Inventario 01.06
+
+**40 de 56 unidades funcionales completas (71,4 %), 16 parciales.**
+La base PS3 es 307df59, con 36 de 56. Las altas son 13, 20, 41 y 54.
+Se conserva el peso original de cada fila. La cifra describe la cobertura
+de la matriz. Quedan pendientes la fidelidad visual y el rendimiento
+en consola. No se ejecutó RPCS3.
+
+## Evidencia de 01.06
+
+- `tests/falls.cjs` ejecuta HT del módulo simulation. Compara 240 casos,
+  12.891 valores y error máximo 0,000000259. Varían modo, número y orden
+  de caídas, autoría, punto de oro y posesión. Se cotejan eventos out, back,
+  win y belt, reentrada a altura 12 y restauración de una losa en aviso
+  sin recuperar una que ya cae. Prueba el controlador de caídas aislado.
+- `tests/rope.cjs` ejecuta BT y los métodos de Dv. Compara 30 impactos,
+  60 pasos por impacto, extremos y altura de los tubos, desplazamiento
+  y velocidad de rebote. 308.040 valores, máximo 0,000001977. El cálculo
+  sinusoidal del shader se evalúa en JS sin ejecutar GLSL.
+- `tests/interface.cjs` ejecuta bpKeyNav y bpTotalBadge para 960 acciones
+  en 12 niveles con y sin Oro. Compara 420 cuadros con qy usando nodos
+  de prueba, selección directa, sorteo normal y con sobrepaso. Se comprueban
+  escala y, cuando son visibles, desplazamientos de la foto y tira.
+  Error máximo de la tira 0,00509 px. No se mide la imagen resultante.
+- `tests/session.py` recorre 35 inicios, los 12 artículos y los 34 estados
+  de las páginas de pase, misiones y compra. Simula tres caídas simultáneas,
+  comprueba una victoria y la reentrada del superviviente. Verifica 66
+  retratos no vacíos con centinelas, los límites del atlas y 700 cuadros
+  de sorteo. Guarda BGRA de host con compat_safe. Sustituye sonido,
+  periféricos, objetos de season.bin y fuente de diagnóstico. La pantalla
+  de resultados se fuerza para inspección. Los glifos del atlas sí se dibujan.
+- Se repitieron las pruebas de V3 de progreso, simulación y recursos,
+  los 444 casos anteriores, 19 acciones de misión, 281.122 valores de
+  presentación y las regresiones de combate, PCM, profundidad y geometría.
+  En la muestra de siete escenarios el máximo fue 21.752 triángulos
+  de escena en La Arena, sin desbordamiento. No es una cota de peor caso.
+- El inventario antes y después conserva el SHA-256 de los 197 archivos
+  del modular fuera de .git. Se usó el HTML histórico en lectura.
+
+## Arquitectura y procedencia
+
+El contraste con `tres-caidas-dc/src` se hizo en lectura. Como indicio
+reproducible, se compararon líneas únicas de 30 bytes o más, recortando
+espacios y omitiendo las que empiezan por //, /* o *. En arena.cpp
+las coincidencias con arena.c bajan de 78 a 6 y en main.cpp de 186 a 135.
+La coincidencia textual por sí sola no establece el origen ni la fidelidad.
+
+| Sistemas modulares cotejados | Decisión para PS3 |
+|---|---|
+| simulation, modes, loop | Se conserva el paso fijo y la resolución de pares. FallStep desacopla HT de efectos y de cuenta. La rotación termina incluso con victoria. |
+| scenarios, geometry | Se reemplaza Verlet por la deformación Dv y los lados de 18 tramos. Se convierten 77.219 caras de seis mallas Ev en 720 bloques espaciales de hasta 140 caras. La Arena usa su geometría propia. Se conservan mesh, math3d y rig compartidos. |
+| characters, animation, roster | Se mantienen el rig, poses verificadas y celebraciones. Se corrige la persistencia visual del traje aleatorio CPU al volver al lobby. |
+| app, input, runtime | Se mantiene el arranque PSL1GHT y el sondeo de tres mandos. Se separan ajustes de perfil, se restaura la plaza al cancelar y se usa F3 al inicio. |
+| renderer, presentation, particles | Se conservan las tres rutas, la proyección y los lotes de mundo. Se mantiene parte de fx y el rasterizador de origen DC. Se descarta la expansión de UI a tramos de color. |
+| ui, photos, portraits, draw | Se sustituyen las placas impresas y cartas planas. G3 genera las fotos y Fg los retratos de Rayo antes de empaquetar. La PPU compone sprites, glifos y animación según CSS y estado del mando. |
+| progress, battlePass, battlePassView | Se mantienen economía y perfil 103. Se integran catálogo, nombres y descripciones JSON, emblemas originales y selección de nivel y pista. |
+| audio | Se conserva el mezclador con código compartido y la salida PS3, sin sustituir la música ni medir la mezcla en hardware. |
+
+El atlas ARGB de 9.746.152 bytes se carga una vez. Las rutas RSX reservan
+13 MiB por cuadro en memoria Cell mapeada en lugar de 16. El lienzo ocupa
+1.228.800 bytes más cuatro vértices de 16 bytes en la reserva de 2 MiB.
+La PPU escribe directamente en la superficie que muestrea canvas.fp.
+PPU + DMA usa el mismo compositor antes del escalado y transferencia.
+Se mantienen AltiVec en proyección y skinning y mallas locales en VRAM.
+Sin perfiles Cell no se trasladó trabajo a SPU. QEMU compila el EBOOT,
+pero no prueba su ejecución ni los shaders en RSX.
+
+## Distribución 01.06
+
+`python tests/release.py build/release106.log --sdk ../../work` verifica
+TCPS30001, HG, BOOTABLE y ambas versiones SFO, el listado, la extracción
+y la reproducción byte a byte. EBOOT tiene 32 bytes de relleno en PKG.
+PATCH superpone PARAM.SFO, ICON0.PNG, EBOOT.BIN, lobby.argb, atlas.bin y
+scenery.bin. Requiere 01.05. Los cinco recursos restantes coinciden con
+307df59. La superposición en memoria de los archivos del PATCH sobre los recursos de esa revisión coincide con el árbol FULL. No se probó la instalación en hardware.
+
+| Paquete | Bytes | SHA-256 |
+|---|---:|---|
+| FULL | 34.696.240 | 33b5b28e96f6f76e4dcdc6ba219ba9998132a6b0c31bc8432e07920b4aa79a97 |
+| PATCH | 16.661.280 | 95de81939706a57712938d6d606831cc07b684a416530653f68b72a74c861cf0 |
+
+## Inventario histórico 01.05
 
 **36 completas de 56 (64,3 %), 20 parciales.** En 5860ae5 había 34 completas
 (60,7 %). Las dos altas son los seis festejos (33) y la interacción de las
 misiones (52). Las mejoras parciales reciben cero puntos. Se conservan
 las columnas históricas y las mismas 56 unidades.
 
-## Evidencia nueva
+## Evidencia de 01.05
 
 - En `tests/presentation.cjs` se ejecutan los cuerpos de los métodos de
   characters.js con nodos de prueba. Las seis celebraciones se comparan
@@ -120,64 +201,64 @@ inventario y no una probabilidad de fidelidad o compatibilidad. D indica
 comparación diferencial de muestras, H prueba de host e I revisión de código.
 La marca C no acredita todos los casos límite ni ejecución en consola.
 
-| ID | Alcance y referencia web | 01.03 | 01.04 | 01.05 | Evidencia y diferencias en src/ |
-|---|---|---|---|---|---|
-| 01 | Generador Si y semillas DT | C | C | C | D sim.cpp, secuencias en em, yv, zT y skStep |
-| 02 | Paso uv y orden tm | P | P | P | I main.cpp, 1/120, rotación y pares. Quedan diferencias en el orden de eventos |
-| 03 | Inicio gu, mv, OT y pv | C | C | C | I world.cpp y main.cpp, dos o tres luchadores, altura y ajuste al suelo |
-| 04 | Carrera, giro, aceleración y fricción BT | C | C | C | D sim.cpp con escenarios. I multiplicador del portador |
-| 05 | Salto, margen y búfer de BT | C | C | C | D sim.cpp, 0,1 y 0,12 s |
-| 06 | Tope aéreo, recarga y amortiguación BT | C | C | C | H sim.cpp, aire, chile y hielo |
-| 07 | Contacto pasivo Yp | C | C | C | D sim.cpp, reparto por masas y velocidad de cierre |
-| 08 | Ángulo, protección y máscara de impacto Yp | C | C | C | D sim.cpp, dirección, inv y dashHit |
-| 09 | Choque doble y prioridad de silla Yp | C | C | C | D sim.cpp con semillas fijas |
-| 10 | Golpe cv, aturdimiento y retroceso | C | C | C | D sim.cpp, fuerza, recarga y consumo |
-| 11 | Impulso io y crédito de cinco segundos | C | C | C | D sim.cpp, atribución sin autorrobo |
-| 12 | Plancha kT, aplastamiento y onda | C | C | C | H sim.cpp y main.cpp, daño en losas y empuje de piñata |
-| 13 | Caída HT y reentrada em | P | P | P | D em y H session.py con tres caídas simultáneas. Falta cotejar estado final y eventos |
-| 14 | Puntería, recarga y tiro GT | C | C | C | D world.cpp, tiro inicial. I retícula con mando y seis proyectiles |
-| 15 | Arco e impacto de Ir en tm | C | C | C | D world.cpp, vuelo de 0,72 s y radio 1,75 |
-| 16 | Suelo no, Rr, Jp y UT | C | C | C | D tiles.cpp, coordenadas cúbicas y seis sondas |
-| 17 | Daño _d y transición de losas | C | C | C | H tiles.cpp, dos daños, caída y retorno |
-| 18 | Colapso yv, vd y suelo mínimo | C | C | C | D world.cpp, cinco oleadas y tres patrones |
-| 19 | Cuerdas, ciclo VT y restauración _v | C | C | C | H world.cpp, 14 restauraciones. I modos sin reaparición |
-| 20 | Rebote BT y deformación de cuerdas | P | P | P | I arena.cpp evita trigonometría en segmentos. La deformación sigue con Verlet propio |
-| 21 | Objetos Cr, Kp, la, caducidad y recogida | C | C | C | D premios. I world.cpp, cuatro plazas, altura, duración y distribución |
-| 22 | Chile, tamal y silla Ds | C | C | C | D/H sim.cpp, masa, caducidad y multiplicadores |
-| 23 | Piñatas gv, patada, bote, fusible y zT | C | C | C | D world.cpp, explosión, daño y dos premios |
-| 24 | Máscaras de los siete mapas Ln y mu | C | C | C | D tiles.cpp, las 637 decisiones de suelo |
-| 25 | Hielo y gravedad lunar en BT e io | C | C | C | D sim.cpp, salto, fricción y empuje |
-| 26 | Viento WT y marcas de rocas Fs | C | C | C | H ciclos de mapa. I world.cpp, fases, predicción, caída e impulso |
-| 27 | Caminos skNext y persecución skStep | C | C | C | D cemetery.cpp, BFS inversa, esquiva, objetivos y ataque |
-| 28 | Pan de muerto PAN y protección io | C | C | C | D cemetery.cpp, caída y consumo. I sim.cpp, protección |
-| 29 | Entornos Ev, público y fondos Ln | P | P | P | H crowd.cpp, siete distribuciones Av, paletas, ola y tres ondas Pv. Faltan decorados, tramado y fondos completos |
-| 30 | Presentación Uv y SKvis | P | P | P | I props.cpp, silla vinculada al torso. Quedan interpolación, contornos y partículas |
-| 31 | Plantel y deformación de seis luchadores | P | P | P | H roster.h y gpu.cpp verifican huesos y LOD. Persisten diferencias de materiales y deformación |
-| 32 | Gestos, daño y poses en juego | P | P | P | D fighter.cpp, nueve estados y seis modelos. Quedan gestos de presentación, parpadeo y transiciones visuales |
-| 33 | Seis festejos Or | P | P | C | D fighter_party frente a idle y party de characters.js. 6.480 pasos con cadera, capa, cola, cara y diez articulaciones |
-| 34 | Rondas Ci, HT, bd y xv | P | P | P | H main.cpp, festejo de ronda y acercamiento. Falta igualar xv y la secuencia final |
-| 35 | Contrarreloj Qp y punto de oro | C | C | C | I main.cpp, 1, 2, 3 o 5 min, empate y desempate |
-| 36 | Vidas HT y GT | C | C | C | I main.cpp, 3, 5 o 7 vidas y eliminados con jitomates |
-| 37 | Cinturón Zt, $p y vv | C | C | C | I main.cpp, posesión, robo, peso y segundos |
-| 38 | Infinito, reloj y empate | C | C | C | I main.cpp, fin voluntario con START |
-| 39 | Entrada local Kt y asignación de mandos | P | P | P | I main.cpp, sustitución de mando desconectado y cambio X/O. Faltan opciones y pruebas físicas |
-| 40 | Lobby, selección de luchador y vista previa | P | P | P | H session.py, selección y texto. Persisten indicadores del fondo fijo |
-| 41 | Selección y presentación de mapa Ln | P | P | P | D presentation.h, curva de sorteo, salto y siete destinos. Faltan fotos y zoom de las tarjetas |
-| 42 | Seguimiento y encuadres de cámara | S | S | P | D frameRing frente a F3 a 4:3. I seguimiento y cierre. Faltan intro completa, sacudidas y otras cámaras de presentación |
-| 43 | Efectos, público, avisos y HUD Rt | P | P | P | H session.py, HUD y tarjetas. I ondas y avisos. Faltan estadísticas y transiciones |
-| 44 | Música, mezcla y sonidos It | P | P | P | I audio.cpp, nuevos eventos de sorteo, viento, reloj, silla y público. H PCM. Mezcla y ambientes pendientes |
-| 45 | Catálogo Fr, once trajes y aplicación | P | P | P | H roster.h, dos patrones nuevos. El muestreo sigue por vértice |
-| 46 | Propiedad, equipar y compras cr, Cm, Ry, Il | C | C | C | H profile.cpp, precios, descuento sobre faltantes y equipo por personaje |
-| 47 | Tienda visual y vistas de paquete | S | S | P | H tienda con modelo y festejo, alternancia del paquete Feria. Falta la composición de catálogo original |
-| 48 | Economía Cy, qd, t3 y coronas | C | C | C | D profile.cpp, 46 resultados consecutivos |
-| 49 | Perfil persistente Ey y zu | P | P | P | H profile.cpp, dos generaciones en USRDIR. Falta prueba de escritura en PS3 |
-| 50 | Pase, XP, nivel y límite bpAddXP | C | C | C | D profile.cpp, nivel inicial 3 y máximo 12 |
-| 51 | Pistas y 24 premios BP_TIERS y bpGrant | C | C | C | D profile.cpp, monedas, trajes, festejos, títulos y marcos |
-| 52 | Misiones BP_QUEST_DEFS y bpBumpQ | P | P | C | D/H account.cpp, ocho tarjetas con +1, reclamación, bloqueo, progreso, XP y contadores. Arte y confeti en 54 |
-| 53 | Compra de nivel y Pase Oro | P | C | C | H account.cpp y profile.cpp, 120 y 500 fichas, confirmación y prueba si saldo < 500. Arte en 54 |
-| 54 | Navegación, arte, insignias y cobro conjunto bpClaimAll | S | P | P | D 24 cobros dobles, dos pistas, avisos y contador. Faltan ilustraciones y confeti |
-| 55 | Ajustes de vídeo, sonido y accesibilidad web | A | A | P | H ajustes de sesión de sonido, movimiento y botones. Faltan persistencia y opciones de vídeo web |
-| 56 | Fotos de catálogo, atlas y escenas de presentación | A | A | P | I main.cpp, pose de foto y neutralización en tienda. Faltan atlas, recorte automático y cola asíncrona |
+| ID | Alcance y referencia web | 01.03 | 01.04 | 01.05 | 01.06 | Evidencia y diferencias en src/ |
+|---|---|---|---|---|---|---|
+| 01 | Generador Si y semillas DT | C | C | C | C | D sim.cpp, secuencias en em, yv, zT y skStep |
+| 02 | Paso uv y orden tm | P | P | P | P | D rotación de BT, caídas y pares. Falta cotejar la secuencia completa de tm con objetos y reloj. |
+| 03 | Inicio gu, mv, OT y pv | C | C | C | C | I world.cpp y main.cpp, dos o tres luchadores, altura y ajuste al suelo |
+| 04 | Carrera, giro, aceleración y fricción BT | C | C | C | C | D sim.cpp con escenarios. I multiplicador del portador |
+| 05 | Salto, margen y búfer de BT | C | C | C | C | D sim.cpp, 0,1 y 0,12 s |
+| 06 | Tope aéreo, recarga y amortiguación BT | C | C | C | C | H sim.cpp, aire, chile y hielo |
+| 07 | Contacto pasivo Yp | C | C | C | C | D sim.cpp, reparto por masas y velocidad de cierre |
+| 08 | Ángulo, protección y máscara de impacto Yp | C | C | C | C | D sim.cpp, dirección, inv y dashHit |
+| 09 | Choque doble y prioridad de silla Yp | C | C | C | C | D sim.cpp con semillas fijas |
+| 10 | Golpe cv, aturdimiento y retroceso | C | C | C | C | D sim.cpp, fuerza, recarga y consumo |
+| 11 | Impulso io y crédito de cinco segundos | C | C | C | C | D sim.cpp, atribución sin autorrobo |
+| 12 | Plancha kT, aplastamiento y onda | C | C | C | C | H sim.cpp y main.cpp, daño en losas y empuje de piñata |
+| 13 | Caída HT y reentrada em | P | P | P | C | D falls.h y world.cpp. HT y em en cinco modos, perdedor, ganador, autor, vidas, cinturón, orden y coordenadas de eventos. |
+| 14 | Puntería, recarga y tiro GT | C | C | C | C | D world.cpp, tiro inicial. I retícula con mando y seis proyectiles |
+| 15 | Arco e impacto de Ir en tm | C | C | C | C | D world.cpp, vuelo de 0,72 s y radio 1,75 |
+| 16 | Suelo no, Rr, Jp y UT | C | C | C | C | D tiles.cpp, coordenadas cúbicas y seis sondas |
+| 17 | Daño _d y transición de losas | C | C | C | C | H tiles.cpp, dos daños, caída y retorno |
+| 18 | Colapso yv, vd y suelo mínimo | C | C | C | C | D world.cpp, cinco oleadas y tres patrones |
+| 19 | Cuerdas, ciclo VT y restauración _v | C | C | C | C | H world.cpp, 14 restauraciones. I modos sin reaparición |
+| 20 | Rebote BT y deformación de cuerdas | P | P | P | C | D sim.cpp y arena.cpp frente a BT, Dv.pluck y Dv.update. Tres lados, tres alturas, aviso, impulso normal y tope. Geometría de 18 segmentos. |
+| 21 | Objetos Cr, Kp, la, caducidad y recogida | C | C | C | C | D premios. I world.cpp, cuatro plazas, altura, duración y distribución |
+| 22 | Chile, tamal y silla Ds | C | C | C | C | D/H sim.cpp, masa, caducidad y multiplicadores |
+| 23 | Piñatas gv, patada, bote, fusible y zT | C | C | C | C | D world.cpp, explosión, daño y dos premios |
+| 24 | Máscaras de los siete mapas Ln y mu | C | C | C | C | D tiles.cpp, las 637 decisiones de suelo |
+| 25 | Hielo y gravedad lunar en BT e io | C | C | C | C | D sim.cpp, salto, fricción y empuje |
+| 26 | Viento WT y marcas de rocas Fs | C | C | C | C | H ciclos de mapa. I world.cpp, fases, predicción, caída e impulso |
+| 27 | Caminos skNext y persecución skStep | C | C | C | C | D cemetery.cpp, BFS inversa, esquiva, objetivos y ataque |
+| 28 | Pan de muerto PAN y protección io | C | C | C | C | D cemetery.cpp, caída y consumo. I sim.cpp, protección |
+| 29 | Entornos Ev, público y fondos Ln | P | P | P | P | H scenery.cpp recupera los seis decorados Ev y movimiento de Xochimilco. Quedan suelo procedural, niebla, sombras y diferencias del público. |
+| 30 | Presentación Uv y SKvis | P | P | P | P | I props.cpp, silla ligada al torso. Quedan interpolación, SKvis, partículas y contornos. |
+| 31 | Plantel y deformación de seis luchadores | P | P | P | P | H seis modelos, huesos, LOD y dos rutas de skinning compiladas. Quedan materiales y deformación fina. |
+| 32 | Gestos, daño y poses en juego | P | P | P | P | D nueve estados de juego y seis personajes. Falta cotejar el parpadeo y todas las transiciones. |
+| 33 | Seis festejos Or | P | P | C | C | D fighter_party frente a idle y party de characters.js. 6.480 pasos con cadera, capa, cola, cara y diez articulaciones |
+| 34 | Rondas Ci, HT, bd y xv | P | P | P | P | D xv, bd y HT en falls.h. H una sola ronda tras tres caídas. Pendiente cotejar Ci y la secuencia temporal de cierre. |
+| 35 | Contrarreloj Qp y punto de oro | C | C | C | C | I main.cpp, 1, 2, 3 o 5 min, empate y desempate |
+| 36 | Vidas HT y GT | C | C | C | C | I main.cpp, 3, 5 o 7 vidas y eliminados con jitomates |
+| 37 | Cinturón Zt, $p y vv | C | C | C | C | I main.cpp, posesión, robo, peso y segundos |
+| 38 | Infinito, reloj y empate | C | C | C | C | I main.cpp, fin voluntario con START |
+| 39 | Entrada local Kt y asignación de mandos | P | P | P | P | H selección, cancelación, tres mandos simulados y sustitución de mando en partida local de dos jugadores. Faltan mandos físicos y opciones de entrada. |
+| 40 | Lobby, selección de luchador y vista previa | P | P | P | P | H lobby con nivel, avisos, fichas, coronas, placas, vestidor y retratos dinámicos. Quedan transiciones de foco y diferencias de navegación local. |
+| 41 | Selección y presentación de mapa Ln | P | P | P | C | D draw.qy, 7 fotos G3, selección manual, barajado, salto, encuadre cover, traslación, zoom y fundido. H 700 cuadros. Diferencias de ornamento y resolución. |
+| 42 | Seguimiento y encuadres de cámara | S | S | P | P | D 32 encuadres F3. I altura de entrada, seguimiento y cierre. Faltan sacudidas y cámaras de presentación. |
+| 43 | Efectos, público, avisos y HUD Rt | P | P | P | P | H HUD con retratos, reloj, vidas y estadísticas individuales. Quedan avisos y efectos de Rt. |
+| 44 | Música, mezcla y sonidos It | P | P | P | P | H PCM y controles persistentes. Falta cotejar mezclas, ambientes y sincronización de eventos. |
+| 45 | Catálogo Fr, once trajes y aplicación | P | P | P | P | H 66 retratos y selección de 11 trajes. I color por vértice en los modelos, falta muestreo por fragmento. |
+| 46 | Propiedad, equipar y compras cr, Cm, Ry, Il | C | C | C | C | H profile.cpp, precios, descuento sobre faltantes y equipo por personaje |
+| 47 | Tienda visual y vistas de paquete | S | S | P | P | H catálogo de 12 entradas, miniaturas, fichas y vista 3D de traje o festejo. Feria alterna los trajes en un modelo. Falta la escena 3D del trío. |
+| 48 | Economía Cy, qd, t3 y coronas | C | C | C | C | D profile.cpp, 46 resultados consecutivos |
+| 49 | Perfil persistente Ey y zu | P | P | P | P | H dos generaciones de perfil sin cambio de esquema. Ajustes en archivo independiente. Sin prueba de escritura en PS3. |
+| 50 | Pase, XP, nivel y límite bpAddXP | C | C | C | C | D profile.cpp, nivel inicial 3 y máximo 12 |
+| 51 | Pistas y 24 premios BP_TIERS y bpGrant | C | C | C | C | D profile.cpp, monedas, trajes, festejos, títulos y marcos |
+| 52 | Misiones BP_QUEST_DEFS y bpBumpQ | P | P | C | C | D/H account.cpp, ocho tarjetas con +1, reclamación, bloqueo, progreso, XP y contadores. Arte y confeti en 54 |
+| 53 | Compra de nivel y Pase Oro | P | C | C | C | H account.cpp y profile.cpp, 120 y 500 fichas, confirmación y prueba si saldo < 500. Arte en 54 |
+| 54 | Navegación, arte, insignias y cobro conjunto bpClaimAll | S | P | P | C | D bpKeyNav y bpTotalBadge, 24 cobros conjuntos dobles. H 24 premios, 11 emblemas y dos pistas. Confeti propio. Se acredita alcance funcional, sin comparación de píxeles. |
+| 55 | Ajustes de vídeo, sonido y accesibilidad web | A | A | P | P | H música, efectos, movimiento, luces y botones guardados. Ruta gráfica por sesión. Faltan controles de mezcla y opciones de vídeo. |
+| 56 | Fotos de catálogo, atlas y escenas de presentación | A | A | P | P | H atlas de 1.020 regiones, 89 WebP, 7 fotos y 66 retratos. Fg se ejecuta al preparar recursos. No hay cola asíncrona ni recorte dinámico en consola. |
 
 El HTML no expone una acción independiente de agarre en BT, Yp, cv o GT.
 Las apariciones textuales de grab están en CSS de cursor y cadenas de datos.
@@ -204,6 +285,9 @@ Con la carpeta V3 como argumento, ejecutar después de mingw32-make test
 python -B tests/inventory.py "$src"
 node tests/equivalence.cjs "$src"
 node tests/presentation.cjs "$src"
+node tests/rope.cjs "$src"
+node tests/falls.cjs "$src"
+node tests/interface.cjs "$src"
 python -B tests/session.py
 python -B tests/gl430.py --probe
 node "$src/tests/simulation.test.mjs"

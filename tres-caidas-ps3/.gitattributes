@@ -1,2 +1,4 @@
 assets/*.argb binary
-assets/season.bin binary
+assets/*.bin binary
+assets/*.fpo binary
+assets/*.vpo binary

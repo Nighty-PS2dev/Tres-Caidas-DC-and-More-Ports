@@ -211,7 +211,7 @@ void sim_update(Sim *n, float dt, Tiles *tiles) {
                 n->x -= (f - p) * hx;
                 n->z -= (f - p) * hz;
                 if (sim_rope_hook)
-                    sim_rope_hook(u, n->x, n->z, hx, hz, v * 0.16f);
+                    sim_rope_hook(u, n->x, n->z, hx, hz, d);
                 if (n->dashT > 0) {
                     float spd = sqrtf(n->vx * n->vx + n->vz * n->vz);
                     if (spd < 0.01f)

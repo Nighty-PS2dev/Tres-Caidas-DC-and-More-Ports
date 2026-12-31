@@ -13,12 +13,17 @@ from publish import CONTENT, RESOURCES, classify, metadata, publish
 
 build = root / "build"
 listing = Path(sys.argv[1]).read_text(encoding="utf8", errors="replace")
-base = "5860ae5"
-for name in sorted(RESOURCES):
-    original = subprocess.check_output(
-        ["git", "show", f"{base}:tres-caidas-ps3/assets/{name}"], cwd=root)
-    assert original == (build / "pkg/USRDIR" / name).read_bytes(), name
-print("Base 01.04:", len(RESOURCES), "unchanged resources")
+base = "307df59"
+unchanged=RESOURCES-{"scenery.bin","lobby.argb","atlas.bin"}
+# Apply the PATCH in memory over the tracked data of 307df59. All launch
+# metadata and the executable are supplied by the patch itself.
+base_files = {f"USRDIR/{name}":subprocess.check_output(
+    ["git","show",f"{base}:tres-caidas-ps3/assets/{name}"],cwd=root)
+    for name in unchanged | {"lobby.argb"}}
+def contents(stage):
+    return {p.relative_to(stage).as_posix():p.read_bytes() for p in stage.rglob("*") if p.is_file()}
+assert (base_files | contents(build/"patch")) == contents(build/"pkg")
+print("01.05 plus patch matches FULL, including all data and metadata")
 # The PPU reads the two ARGB textures and fourteen big-endian meshes in order.
 season = (root / "assets/season.bin").read_bytes()
 pos = 2 * 256 * 256 * 4
@@ -29,14 +34,14 @@ assert pos == len(season)
 jobs = []
 for kind, folder, suffix in [("FULL", "pkg", ""), ("PATCH", "patch", "-patch")]:
     stage = build / folder
-    filename = f"tres-caidas-ps3-01.05{suffix}.pkg"
+    filename = f"tres-caidas-ps3-01.06{suffix}.pkg"
     path = build / filename
     assert classify(stage) == kind
     if kind == "PATCH":
-        for name in ("PARAM.SFO", "ICON0.PNG", "USRDIR/EBOOT.BIN"):
+        for name in ("PARAM.SFO", "ICON0.PNG", "USRDIR/EBOOT.BIN", "USRDIR/scenery.bin", "USRDIR/atlas.bin", "USRDIR/lobby.argb"):
             assert (stage / name).read_bytes() == (build / "pkg" / name).read_bytes()
     fields = metadata((stage / "PARAM.SFO").read_bytes())
-    assert fields["APP_VER"] == fields["VERSION"] == "01.05"
+    assert fields["APP_VER"] == fields["VERSION"] == "01.06"
     assert fields["CATEGORY"] == "HG" and fields["BOOTABLE"] == 1
     entries = {p.relative_to(stage).as_posix(): p.stat().st_size if p.is_file() else 0
                for p in stage.rglob("*")}

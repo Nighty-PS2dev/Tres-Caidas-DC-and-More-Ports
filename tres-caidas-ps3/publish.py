@@ -8,7 +8,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parent
 CONTENT = b"UP0001-TCPS30001_00-TRESCAIDASPS3001"
-RESOURCES = {"lobby.argb", "roster.bin", "lod.bin", "stars.argb", "patterns.argb", "dress.bin"}
+RESOURCES = {"scenery.bin", "atlas.bin", "lobby.argb", "roster.bin", "lod.bin", "stars.argb", "patterns.argb", "dress.bin"}
 
 
 def metadata(data):
@@ -42,7 +42,7 @@ def classify(stage):
     if sfo["CATEGORY"] == "HG" and sfo["BOOTABLE"] == 1 and files == required:
         return "FULL"
     if (stage == ROOT/"build/patch" and sfo["CATEGORY"] == "HG" and sfo["BOOTABLE"] == 1
-            and files == {"USRDIR/EBOOT.BIN", "PARAM.SFO", "ICON0.PNG"}):
+            and files == {"USRDIR/scenery.bin", "USRDIR/atlas.bin", "USRDIR/lobby.argb", "USRDIR/EBOOT.BIN", "PARAM.SFO", "ICON0.PNG"}):
         base = ROOT/"build/pkg"
         if classify(base) == "FULL" and all((base/f).read_bytes() == (stage/f).read_bytes() for f in files):
             return "PATCH"

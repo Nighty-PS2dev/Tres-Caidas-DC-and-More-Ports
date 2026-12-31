@@ -3,7 +3,24 @@
 #include <cstdio>
 #include <cassert>
 
-int main(){
+int main(int argc,char **){
+    if(argc>1){
+        for(int direct=0;direct<2;direct++)for(int overshoot=0;overshoot<2;overshoot++){
+            if(direct && overshoot)continue;
+            Draw d={};
+            d.start(0,direct);
+            d.turns=20;
+            d.overshoot=overshoot?.44f:0;
+            d.reveal=overshoot?5.55f:5.1f;
+            for(int j=0;j<(direct?70:175);j++){
+                d.advance(.05f);
+                float delta=20-d.position(d.t);
+                delta-=7*floorf((delta+3.5f)/7);
+                printf("%.9g %.9g %.9g %.9g\n",d.t,d.scale(),Draw::slide(delta),d.stripOffset(delta));
+            }
+        }
+        return 0;
+    }
     for(int i=0;i<6;i++)for(int action=0;action<=6;action++){
         Fighter f;
         fighter_build(&f,i);

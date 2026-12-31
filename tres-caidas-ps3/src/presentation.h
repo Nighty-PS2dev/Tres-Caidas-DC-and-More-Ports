@@ -35,10 +35,34 @@ inline Camera frameRing(const Subject *players,int count,bool ending,float intro
 
 // draw.qy, distance in cards. Shuffle excludes the chosen card.
 struct Draw {
-    float t,reveal,overshoot;
+    float t,reveal,overshoot,lastTick,fade;
     int turns,order[7];
-    bool active;
+    bool active,direct;
+    static float slide(float delta){
+        float t=clampf((fabsf(delta)-.34f)/.32f,0,1);
+        return copysignf(t*t*(3-2*t),delta);
+    }
+    float stripOffset(float delta) const {
+        float exit=clampf((t-reveal)/.4f,0,1),q=direct?0:1-clampf(t/.4f,0,1);
+        float shift=(exit*exit+q*q*q*1.3f)*320;
+        return delta*220.8f+(delta==0?0:copysignf(shift,delta));
+    }
+    void advance(float dt){
+        int prev=int(position(t)+.5f);
+        t+=dt;
+        if(t<reveal && prev!=int(position(t)+.5f))lastTick=t;
+    }
+    float scale() const {
+        float k=t-reveal;
+        float v=clampf((k-2.3f)/.6f,0,1),z=1-v;
+        float h=v<.5f?4*v*v*v:1-4*z*z*z;
+        float q=direct?0:clampf(t/.4f,0,1)-1;
+        float entry=1+.5f*(2.3f*q+1.3f)*q*q;
+        float bounce=k>0?.055f*sinf(3.14159265f*clampf(k/.32f,0,1)):.022f*expf(-(t-lastTick)*13);
+        return (1+(1/.667f-1)*h)*(1+bounce*(1-h))*entry;
+    }
     void start(int stage,bool reduced){
+        direct=reduced;lastTick=-9;fade=0;
         turns=18+rand()%5;
         overshoot=!reduced && rand()/(RAND_MAX+1.f)<.35f?.44f:0;
         reveal=overshoot?5.55f:5.1f;

@@ -1,4 +1,5 @@
 #include "ui.h"
+#include <algorithm>
 #include "font.h"
 #include "render.h"
 #include <string.h>
@@ -17,6 +18,11 @@ static void fill_rect(float x0, float y0, float x1, float y1, uint32_t argb) {
     if (ix1 > 640) ix1 = 640;
     if (iy1 > 480) iy1 = 480;
     uint32_t *fb = r_fb();
+    if(ix0>=ix1 || iy0>=iy1)return;
+    if((argb>>24)==255){
+        for(int y=iy0;y<iy1;y++)std::fill(fb+y*640+ix0,fb+y*640+ix1,argb);
+        return;
+    }
     for (int y = iy0; y < iy1; ++y)
         for (int x = ix0; x < ix1; ++x) {
             int i = y * 640 + x;

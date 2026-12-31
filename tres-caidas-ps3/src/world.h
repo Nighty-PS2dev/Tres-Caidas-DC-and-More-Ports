@@ -2,6 +2,9 @@
 #include "sim.h"
 #include "tiles.h"
 
+bool loadScenery();
+void drawScenery(int map,float time);
+
 struct Pickup {
     Power kind;
     float x, y, z, vy, age;

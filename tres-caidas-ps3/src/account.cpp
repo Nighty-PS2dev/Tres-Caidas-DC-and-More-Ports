@@ -1,7 +1,8 @@
 #include "account.h"
 #include "fighter.h"
-#include "ui.h"
+#include "canvas.h"
 #include <cstdio>
+#include <algorithm>
 
 static const int stock[] = {17, 2, 3, 4, 5, 6, 7, 8, 13, 14, 15, 16};
 static const int rows[] = {0, 12, 12, 12, 8, 2};
@@ -9,6 +10,23 @@ static const char *const tabs[] = {"", "TIENDA", "PASE LIBRE", "PASE ORO", "MISI
 static const char *const tasks[] = {
     "JUGAR UNA LUCHA",  "VISITAR EL PASE",         "EQUIPAR TITULO O MARCO", "JUGAR TRES LUCHAS",
     "RECLAMAR PREMIOS", "EQUIPAR TRAJE O FESTEJO", "GANAR UNA LUCHA",        "LUCHAR EN EL PANTEON"};
+int Account::badge() const {
+    int total=0;
+    for(int j=0;j<data.tier;j++)for(int lane=0;lane<=(data.gold?1:0);lane++)
+        total+=!(data.claimed[lane]&(1u<<j));
+    for(int q=0;q<8;q++)
+        total+=!(data.done&(1u<<q)) && data.progress[q]>=goals[q];
+    return total;
+}
+// battlePassView.bpKeyNav. Shoulder buttons switch sections independently.
+void Account::navigate(int dx,int dy){
+    if(modal)return;
+    if(page==2 || page==3){
+        collected=0;
+        row=std::max(0,std::min(11,row+dx));
+        if(dy)page=dy<0?2:3;
+    }else move(dx,dy);
+}
 int Account::preview() const {
     return page==1?stock[row]:-1;
 }
@@ -25,8 +43,7 @@ bool Account::collect() {
         return false;
     collected = data.collect(true);
     available = 0;
-    if (collected)
-        save();
+    if (collected){art::celebrate();save();}
     return collected != 0;
 }
 void Account::move(int tab, int delta) {
@@ -66,129 +83,166 @@ bool Account::accept() {
         modal = false;
     }
     if (changed) {
+        art::celebrate();
         available = data.collect(false);
         save();
     }
     return changed;
 }
+static const char *itemName(int item){
+    return item==17?"PAQUETE FERIA":item<11?SKIN_NAMES[item]:FEST_NAMES[item-11];
+}
 void Account::draw(int ch) const {
-    char buf[96];
-    if (!page) {
-        ui_quad(0, 445, 640, 480, 0xee1d0b1f);
-        snprintf(buf, sizeof(buf), "[] TIENDA  Tr PASE  R1 AJUSTES  NV%d  %d F", data.level, data.coins);
-        ui_text(25, 450, UI_SEL, buf);
-        if (data.title || data.frame) {
-            ui_panel(172, 58, 296, 33, UI_PANEL,
-                     data.frame == 4   ? UI_TI
-                     : data.frame == 8 ? UI_SEL
-                                       : UI_BOR);
-            ui_text(186, 63, UI_TXT, data.title ? rewards[data.title] : FIGHTER_NAMES[ch]);
+    using namespace art;
+    char buf[120];
+    if(!page){
+        int crowns=0;
+        for(int n:data.crowns)crowns+=n;
+        label(12,10,88,"LOBBY",white,Slab);
+        const char *keys[]={"START","X","L1","[]","TR","R1"};
+        for(int i=0;i<6;i++){
+            int x=118+i*57;
+            card(x,4,53,32,i==0?pink:i==4?UI_TI:sky);
+            image(navBase+i,x+4,11,18,18);
+            label(x+24,9,24,keys[i]);
         }
-    } else if(page==1){
-        int item=preview();
-        const char *name=item==17?"PAQUETE FERIA":item<11?SKIN_NAMES[item]:FEST_NAMES[item-11];
-        ui_panel(337,32,285,408,UI_PANEL,UI_SEL);
-        ui_text(358,49,UI_SEL,"TIENDA");
+        int pending=badge();
+        if(pending){
+            snprintf(buf,sizeof(buf),"%d",pending);
+            card(379,0,27,24,ink,true);
+            label(380,1,25,buf,yellow);
+        }
+        for(int i=0;i<2;i++){
+            int x=468+80*i;
+            image(navBase+6+i,x,10,21,21);
+            if(i)label(x,9,21,"F",white,Slab);
+            snprintf(buf,sizeof(buf),"%d",i?data.coins:crowns);
+            label(x+24,10,49,buf);
+        }
+        int need=100+data.level*50;
+        card(13,130,144,31,ink);
+        ui_bar(68,137,82,17,float(data.xp)/need,pink,ink);
+        snprintf(buf,sizeof(buf),"Nv. %d",data.level);
+        label(19,135,45,buf,yellow,Slab);
+        snprintf(buf,sizeof(buf),"%d / %d",data.xp,need);
+        label(70,134,78,buf);
+        card(13,168,144,30,UI_RO);
+        snprintf(buf,sizeof(buf),"T1   Nv. %d   %d/300",data.tier,data.passXP);
+        label(19,172,132,buf);
+        if(pending){
+            snprintf(buf,sizeof(buf),"%d",pending);
+            card(139,160,29,26,ink,true);
+            label(140,161,27,buf,yellow);
+        }
+        if(data.title || data.frame){
+            card(13,208,144,36,data.frame==4?pink:data.frame==8?UI_TI:ink);
+            label(20,214,130,data.title?prizeName[data.title]:FIGHTER_NAMES[ch]);
+        }
+    }else{
+        if(page!=1){
+            ui_quad(0,0,640,480,0xff221032);
+            for(int i=0;i<3;i++)image(iconBase+2,i*250,0,250,22);
+        }
+        card(12,24,616,50,ink);
+        image(navBase+(page==1?3:4),24,34,30,30);
+        label(64,28,302,page==1?"TIENDA  /  FERIA":"PASE DE BATALLA   /   T1",yellow,Display,false);
+        image(navBase+7,494,36,24,24);
         snprintf(buf,sizeof(buf),"%d FICHAS",data.coins);
-        ui_text(358,82,UI_TI,buf);
-        snprintf(buf,sizeof(buf),"%02d / 12",row+1);
-        ui_text(358,132,UI_DIM,buf);
-        ui_text(358,164,UI_TXT,name);
-        if(item==17){
-            ui_text(358,195,UI_DIM,"ALEBRIJE + SARAPE");
-            ui_text(358,220,UI_DIM,"+ TROMPO");
-        }
-        if(data.owned(item))snprintf(buf,sizeof(buf),"TUYO");
-        else snprintf(buf,sizeof(buf),"%d FICHAS",data.price(item));
-        ui_text(358,261,UI_SEL,buf);
-        if(!data.owned(item))
-            ui_text(358,290,data.coins>=data.price(item)?UI_TXT:UI_AT,
-                    data.coins>=data.price(item)?"X COMPRAR":"FALTAN FICHAS");
-        ui_text(358,343,UI_TXT,"ARRIBA / ABAJO");
-        ui_text(358,371,UI_TXT,"<> SECCION");
-        ui_text(358,399,UI_DIM,"O VOLVER");
-        ui_panel(22,398,290,42,UI_PANEL,UI_BOR);
-        ui_text(42,406,UI_TXT,FIGHTER_NAMES[ch]);
-    } else {
-        ui_panel(36, 24, 568, 420, 0xfa1d0b1f, UI_SEL);
-        snprintf(buf, sizeof(buf), "< %s >     %d FICHAS", tabs[page], data.coins);
-        ui_text(60, 40, UI_SEL, buf);
-        snprintf(buf, sizeof(buf), "NV %d  %d/%d XP    PASE %d  %d/300", data.level, data.xp,
-                 100 + data.level * 50, data.tier, data.passXP);
-        ui_text(60, 73, UI_TXT, buf);
-        ui_bar(60, 102, 516, 10, data.passXP / 300.f, UI_YU, UI_BOR_DIM);
-        int start = row / 6 * 6;
-        for (int j = start; j < start + 6 && j < rows[page]; j++) {
-            int y = 127 + 40 * (j - start);
-            unsigned color = j == row ? UI_SEL : UI_TXT;
-            if (j == row)
-                ui_panel(54, y - 3, 530, 34, UI_PANEL2, UI_SEL);
-            const char *name = nullptr;
-            if (page <= 3) {
-                int i = (page - 2) * 12 + j;
-                name = rewards[i];
-                bool got = data.claimed[page - 2] & (1u << j);
-                const char *status = got ? ((data.title == i && i) || (data.frame == i && i) ? "ACTIVO"
-                                            : i == 1 || i == 6 || i == 4 || i == 8           ? "EQUIPAR"
-                                                                                             : "TUYO")
-                                     : j >= data.tier          ? "BLOQUEADO"
-                                     : page == 3 && !data.gold ? "SIN ORO"
-                                                               : "RECLAMAR";
-                snprintf(buf, sizeof(buf), "%02d  %s", j + 1, status);
-            } else if (page == 4) {
-                name = tasks[j];
-                if (data.done & (1u << j))
-                    snprintf(buf, sizeof(buf), "COBRADA");
-                else
-                    snprintf(buf, sizeof(buf), "%d/%d  %d XP", data.progress[j], goals[j], prizes[j]);
-            } else {
-                name = j ? "ACTIVAR ORO" : "SUBIR UN NIVEL";
-                snprintf(buf, sizeof(buf), "%s",
-                         j ? (data.gold ? "ACTIVO" : "500 FICHAS")
-                           : (data.tier == 12 ? "MAXIMO" : "120 FICHAS"));
+        label(520,37,95,buf);
+        if(page==1){
+            int item=preview();
+            card(292,84,336,340,ink);
+            for(int j=0;j<12;j++){
+                int x=303+78*(j%4),y=96+79*(j/4),id=stock[j];
+                card(x,y,72,72,j==row?pink:data.owned(id)?UI_RO:0xff512b6a,j==row);
+                image(thumb[id],x+5,y+4,62,43);
+                if(data.owned(id))snprintf(buf,sizeof(buf),"TUYO");
+                else snprintf(buf,sizeof(buf),"%d",data.price(id));
+                label(x+4,y+45,64,buf,yellow);
             }
-            if(page==4)
-                ui_bar(66,y+25,280,4,float(data.progress[j])/goals[j],UI_TI,UI_BOR_DIM);
-            ui_text(66, y, color, name);
-            ui_text(407, y, color, buf);
-        }
-        snprintf(buf, sizeof(buf), "%d/%d    %s   %d CORONAS", row + 1, rows[page], FIGHTER_NAMES[ch],
-                 data.crowns[ch]);
-        if (page == 2 || page == 3) {
-            if (collected)
-                snprintf(buf, sizeof(buf), "RECOMPENSAS COBRADAS   +%d", collected);
-            else
-                snprintf(buf, sizeof(buf), "[] COBRAR TODO (%d)    %d / 12", available, row + 1);
-        }
-        if (page == 5 && !row && data.coins < 120 && data.tier < 12)
-            snprintf(buf, sizeof(buf), "FALTAN %d FICHAS", 120 - data.coins);
-        if(page==4){
-            int done=0,ready=0,xp=0;
-            for(int i=0;i<8;i++){
-                if(data.done&(1u<<i))done++;
-                else {xp+=prizes[i];ready+=data.progress[i]>=goals[i];}
+            image(tall[item],303,333,104,82);
+            label(414,333,202,itemName(item),yellow,Slab);
+            snprintf(buf,sizeof(buf),"%d FICHAS",data.price(item));
+            label(414,359,202,item==17?"Alebrije + Sarape + Trompo":buf);
+            label(414,388,202,data.owned(item)?"TUYO":data.coins<data.price(item)?"FALTAN FICHAS":"X   COMPRAR",yellow);
+            card(14,370,265,52,UI_RO);
+            label(22,375,248,FIGHTER_NAMES[ch],white,Slab);
+            label(22,395,248,"L1 / R1    Cambiar modelo");
+        }else{
+            snprintf(buf,sizeof(buf),"< %s >     NV %d   %d / 300 XP",tabs[page],data.tier,data.passXP);
+            label(20,82,600,buf,yellow,Slab);
+            ui_bar(34,109,572,8,data.passXP/300.f,pink,UI_BOR_DIM);
+            if(page<=3){
+                int start=row/6*6,idx=(page-2)*12+row;
+                for(int lane=0;lane<2;lane++)for(int j=start;j<start+6;j++){
+                    int i=lane*12+j,x=19+(j-start)*101,y=128+lane*101;
+                    bool focus=i==idx,got=data.claimed[lane]&(1u<<j);
+                    card(x,y,94,92,focus?pink:lane?0xff94511e:UI_RO,focus);
+                    image(prizeArt[i],x+6,y+5,82,56);
+
+                    snprintf(buf,sizeof(buf),"%02d  %s",j+1,got?"TUYO":j>=data.tier?"CERRADO":lane&&!data.gold?"ORO":"LISTO");
+                    label(x+7,y+63,80,buf);
+                }
+                label(28,332,580,prizeName[idx],yellow,Slab);
+                paragraph(33,356,574,description[idx]);
+                if(collected)snprintf(buf,sizeof(buf),"RECOMPENSAS COBRADAS   +%d",collected);
+                else snprintf(buf,sizeof(buf),"[] COBRAR TODO (%d)    %d / 12",available,row+1);
+            }else if(page==4){
+                int done=0,ready=0,xp=0;
+                for(int i=0;i<8;i++){
+                    int x=20+305*(i/4),y=126+i%4*67;
+                    bool got=data.done&(1u<<i);
+                    if(got)done++;
+                    else{xp+=prizes[i];ready+=data.progress[i]>=goals[i];}
+                    card(x,y,292,60,i==row?pink:got?UI_RO:ink,i==row);
+                    image(navBase+2,x+9,y+14,28,28);
+                    label(x+46,y+5,233,tasks[i],white,Body,false);
+                    snprintf(buf,sizeof(buf),"%d / %d    +%d XP",data.progress[i],goals[i],prizes[i]);
+                    label(x+46,y+26,222,got?"COBRADA":buf,yellow,Body,false);
+                    ui_bar(x+46,y+48,228,5,float(data.progress[i])/goals[i],yellow,ink);
+                }
+                snprintf(buf,sizeof(buf),"%d/8 HECHAS   %d LISTAS   +%d XP",done,ready,xp);
+            }else{
+                for(int i=0;i<2;i++){
+                    int x=27+i*300;
+                    card(x,131,280,254,row==i?pink:UI_RO,row==i);
+                    image(i?prizeArt[23]:iconBase,x+38,151,204,139);
+                    label(x+15,301,250,i?"PASE ORO":"SUBIR UN NIVEL",white,Slab);
+                    label(x+15,336,250,i?(data.gold?"ACTIVO":"500 FICHAS"):(data.tier==12?"MÁXIMO":"120 FICHAS"),yellow);
+                }
+                snprintf(buf,sizeof(buf),"NV %d    %d XP    %d CORONAS",data.level,data.xp,data.crowns[ch]);
+                if(!row && data.coins<120 && data.tier<12)snprintf(buf,sizeof(buf),"FALTAN %d FICHAS",120-data.coins);
             }
-            snprintf(buf,sizeof(buf),"%d/8 HECHAS   %d LISTAS   +%d XP",done,ready,xp);
+            label(20,402,600,buf,yellow);
         }
-        ui_text(58, 373, UI_TI, buf);
-        const char *action=page!=4?"ACEPTAR":data.done&(1u<<row)?"HECHO":
-            data.progress[row]>=goals[row]?"RECLAMAR":"+1 PROGRESO";
-        snprintf(buf,sizeof(buf),"<> SECCION   X %s   O VOLVER",action);
-        ui_text(58,405,UI_TXT,buf);
+        const char *action="ACEPTAR";
+        if(page==4)action=data.done&(1u<<row)?"HECHO":data.progress[row]>=goals[row]?"RECLAMAR":"+1 PROGRESO";
+        if(page<=3 && page>=2){
+            int i=(page-2)*12+row;
+            action=!(data.claimed[page-2]&(1u<<row))?"RECLAMAR":
+                (i==1||i==6||i==4||i==8)?(data.title==i||data.frame==i?"QUITAR":"EQUIPAR"):"TUYO";
+        }
+        card(12,433,616,36,ink);
+        snprintf(buf,sizeof(buf),"<> SECCIÓN     ARRIBA / ABAJO     X %s     O VOLVER",action);
+        if(page==2||page==3)
+            snprintf(buf,sizeof(buf),"L1 / R1   SECCIÓN     CRUCETA   PREMIO     X %s     O VOLVER",action);
+        label(24,439,592,buf);
     }
-    if (modal) {
-        ui_panel(60, 96, 520, 296, 0xff1d0b1f, UI_SEL);
-        ui_text(85, 113, UI_SEL, "PASE ORO   /   TEMPORADA 1");
-        ui_text(85, 155, UI_TXT, "NV 12    PANTEON REAL");
-        ui_text(85, 186, UI_TXT, "NV 07    CEMPASUCHIL");
-        ui_text(85, 217, UI_TXT, "NV 11    MAROMA");
-        bool demo = data.coins < 500;
-        snprintf(buf, sizeof(buf), demo ? "FALTAN %d FICHAS" : "SALDO TRAS COMPRA   %d",
-                 demo ? 500 - data.coins : data.coins - 500);
-        ui_text(85, 262, UI_TI, buf);
-        ui_text(85, 303, UI_SEL, demo ? "X ACTIVAR PRUEBA GRATIS" : "X ACTIVAR POR 500 FICHAS");
-        ui_text(85, 345, UI_TXT, "O CANCELAR");
+    if(modal){
+        ui_quad(0,0,640,480,0xb01d0b1f);
+        card(60,79,520,319,ink,true);
+        label(83,96,474,"PASE ORO   /   TEMPORADA 1",yellow,Display);
+        const int ids[]={18,22,23};
+        for(int i=0;i<3;i++){
+            image(prizeArt[ids[i]],86+i*160,146,143,99);
+            label(86+i*160,245,143,prizeName[ids[i]]);
+        }
+        bool demo=data.coins<500;
+        snprintf(buf,sizeof(buf),demo?"FALTAN %d FICHAS":"SALDO TRAS COMPRA   %d",demo?500-data.coins:data.coins-500);
+        label(85,281,470,buf);
+        label(85,315,470,demo?"X ACTIVAR PRUEBA GRATIS":"X ACTIVAR POR 500 FICHAS",yellow,Slab);
+        label(85,352,470,"O CANCELAR");
     }
-    if (failed)
-        ui_text(128, 5, UI_AT, "ERROR AL GUARDAR EL PERFIL");
+    confetti();
+    if(failed)label(100,1,440,"ERROR AL GUARDAR EL PERFIL",UI_AT);
 }

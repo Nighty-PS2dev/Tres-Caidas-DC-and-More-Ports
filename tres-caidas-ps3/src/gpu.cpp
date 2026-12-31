@@ -12,7 +12,8 @@ ASSET(world_vp,"world.vpo");
 ASSET(flat_vp,"flat.vpo");
 ASSET(model_vp,"model.vpo");
 ASSET(model_fp,"model.fpo");
-ASSET(layer_vp,"layer.vpo");
+ASSET(canvas_vp,"canvas.vpo");
+ASSET(canvas_fp,"canvas.fpo");
 ASSET(layer_fp,"layer.fpo");
 
 extern const Mat4 &r_projection_view();
@@ -145,7 +146,7 @@ bool gpu_init(gcmContextData *context){
     world.init(world_vp,model_fp);
     flat.init(flat_vp,layer_fp);
     model.init(model_vp,model_fp);
-    layer.init(layer_vp,layer_fp);
+    layer.init(canvas_vp,canvas_fp);
     depth=upload(nullptr,1280*720*4);
     for(int k=0;k<6;k++){
         Model &m=models[k];
@@ -286,43 +287,37 @@ int gpu_fighter(const Fighter &f,float ghost,float rim,V3 eye){
     return count/3;
 }
 
-// One batch of horizontal spans keeps text and panels above the 3D scene.
+// Each flip owns a linear ARGB surface in mapped Cell memory. The PPU
+// writes directly to that surface. No expansion into per-colour geometry.
 void gpu_ui(void *buffer,u32 address){
-    struct Point {float x,y,r,g,b,a;};
-    // Equal runs in adjacent rows share a quad, including panel fills.
-    struct Run {u32 color;unsigned end,vertex;int y;};
-    static Run runs[640];
-    memset(runs,0,sizeof(runs));
-    gpu_ui_lost=0;
-    Point *out=(Point*)buffer;
-    unsigned count=0;
-    for(int y=0;y<480;y++){
-        const u32 *row=r_fb()+y*640;
-        for(int x=0;x<640;){
-            u32 c=row[x];
-            if(!c){x++;continue;}
-            int start=x++;
-            while(x<640 && row[x]==c)x++;
-            Run &run=runs[start];
-            if(run.color==c && run.end==unsigned(x) && run.y==y){
-                out[run.vertex+1].y=out[run.vertex+2].y=1-(y+1)/240.f;
-                run.y++;
-                continue;
-            }
-            if((count+4)*sizeof(Point)>UiBytes){gpu_ui_lost++;continue;}
-            run={c,unsigned(x),count,y+1};
-            float left=start/320.f-1,right=x/320.f-1,top=1-y/240.f,bottom=1-(y+1)/240.f;
-            Point v={left,top,((c>>16)&255)/255.f,((c>>8)&255)/255.f,(c&255)/255.f,(c>>24)/255.f};
-            out[count++]=v;v.y=bottom;out[count++]=v;
-            v.x=right;out[count++]=v;v.y=top;out[count++]=v;
-        }
-    }
-    if(!count)return;
+    constexpr unsigned size=640*480*4;
+    const float vertices[]={-1,1,0,0, -1,-1,0,1, 1,-1,1,1, 1,1,1,0};
+    static_assert(size+sizeof(vertices)<=UiBytes,"canvas bounds");
+    memcpy((u8*)buffer+size,vertices,sizeof(vertices));
     __asm__ volatile("sync" ::: "memory");
-    rsxSetCullFaceEnable(ctx,0);rsxSetDepthTestEnable(ctx,0);rsxSetDepthWriteEnable(ctx,0);
-    rsxSetBlendEnable(ctx,1);rsxSetBlendFunc(ctx,GCM_SRC_ALPHA,GCM_ONE_MINUS_SRC_ALPHA,GCM_ONE,GCM_ZERO);
+    rsxSetCullFaceEnable(ctx,0);
+    rsxSetDepthTestEnable(ctx,0);
+    rsxSetDepthWriteEnable(ctx,0);
+    rsxSetBlendEnable(ctx,1);
+    rsxSetBlendFunc(ctx,GCM_SRC_ALPHA,GCM_ONE_MINUS_SRC_ALPHA,GCM_ONE,GCM_ZERO);
     layer.use();
+    gcmTexture tex={};
+    tex.format=GCM_TEXTURE_FORMAT_A8R8G8B8|GCM_TEXTURE_FORMAT_LIN|GCM_TEXTURE_FORMAT_NRM;
+    tex.mipmap=1;
+    tex.dimension=GCM_TEXTURE_DIMS_2D;
+    tex.remap=0xaae4; // identity ARGB
+    tex.width=640;tex.height=480;tex.depth=1;tex.pitch=640*4;
+    tex.location=GCM_LOCATION_CELL;
+    tex.offset=address;
+    rsxInvalidateTextureCache(ctx,GCM_INVALIDATE_TEXTURE);
+    rsxLoadTexture(ctx,0,&tex);
+    rsxTextureControl(ctx,0,1,0,0,GCM_TEXTURE_MAX_ANISO_1);
+    rsxTextureFilter(ctx,0,0,GCM_TEXTURE_LINEAR,GCM_TEXTURE_LINEAR,GCM_TEXTURE_CONVOLUTION_QUINCUNX);
+    const u8 edge=GCM_TEXTURE_CLAMP_TO_EDGE;
+    rsxTextureWrapMode(ctx,0,edge,edge,edge,0,GCM_TEXTURE_ZFUNC_NEVER,0);
     rsxInvalidateVertexCache(ctx);
-    bind(0,address,24,2,GCM_LOCATION_CELL);bind(3,address+8,24,4,GCM_LOCATION_CELL);
-    rsxDrawVertexArray(ctx,GCM_TYPE_QUADS,0,count);
+    bind(0,address+size,16,2,GCM_LOCATION_CELL);
+    bind(3,address+size+8,16,2,GCM_LOCATION_CELL);
+    rsxDrawVertexArray(ctx,GCM_TYPE_QUADS,0,4);
+    rsxTextureControl(ctx,0,0,0,0,GCM_TEXTURE_MAX_ANISO_1);
 }

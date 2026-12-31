@@ -6,7 +6,7 @@ unsigned gpu_dropped();
 void gpu_reset_stage();
 bool gpu_init(gcmContextData *context);
 constexpr unsigned MB=1024*1024;
-constexpr unsigned SceneBytes=8*MB, SkinBytes=3*MB, UiBytes=5*MB;
+constexpr unsigned SceneBytes=8*MB, SkinBytes=3*MB, UiBytes=2*MB;
 constexpr unsigned FrameBytes=SceneBytes+SkinBytes+UiBytes;
 void gpu_scene(void *buffer,bool hybrid);
 void gpu_transparent();

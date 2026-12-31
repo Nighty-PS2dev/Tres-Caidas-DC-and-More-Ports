@@ -1,14 +1,14 @@
 #include "roster.h"
 #include "presentation.h"
 #include "arena.h"
-#include "tiles.h"
+#include "world.h"
 #include <cassert>
 #include <cmath>
 #include <vector>
 
 int main(){
     using namespace roster;
-    assert(compat_init());
+    assert(compat_init() && loadScenery());
     FlatVertex buffer[4]={};
     SceneBatch batch={buffer,0,3,0};
     float a[]={-1,-1,0,1},b[]={1,-1,0,1},c[]={0,1,0,-.1f};
@@ -36,6 +36,7 @@ int main(){
         r_draw_sky(map);
         r_draw_parts(arena.nodes,arena.parts,arena.nparts);
         tiles_draw(&ring);
+        drawScenery(map,1.2f);
         unsigned before=frame.count;
         int seats=drawCrowd(map,1.2f,.7f);
         assert(!frame.dropped && seats>0);

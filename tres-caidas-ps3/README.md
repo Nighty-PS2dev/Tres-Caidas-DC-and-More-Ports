@@ -5,25 +5,25 @@ El port usa C++11, PSL1GHT y el compilador PPU. La entrada está en
 la interfaz de la cuenta están en profile y account. Los objetos y ejecutables antiguos de la raíz y de
 `src` quedan fuera de la compilación. El identificador es `TCPS30001`.
 
-## Versión 01.05
+## Versión 01.06
 
 La [matriz funcional](EQUIVALENCIA.md) distingue comparaciones modulares,
 pruebas de host y lo pendiente de verificar en PS3. El paso lógico es de
-120 Hz. El rendimiento de 01.04 y 01.05 sigue sin medir.
+120 Hz. No hay mediciones de rendimiento en consola.
 
-- En el lobby, R1 abre los ajustes de sesión. Cruz cambia música, efectos
-  y público, movimiento reducido o la asignación de salto y tope. Círculo
+- En el lobby, R1 abre los ajustes. Cruz cambia música, efectos
+  y público, movimiento reducido o la asignación de salto y tope. También permite cambiar luces y ruta gráfica. La ruta se elige al arrancar y las otras cinco opciones se guardan en ajustes.dat. Círculo
   vuelve. Durante una partida, START en un mando libre puede sustituir
   a un jugador local desconectado.
 - En la tienda se ve el traje o festejo antes de comprar. Feria alterna los
-  dos trajes con el trompo. En las misiones sin terminar, Cruz reproduce
+  dos trajes con el trompo. L1/R1 seleccionan el modelo de la tienda. En las misiones sin terminar, Cruz reproduce
   la acción de prueba +1 del original. Al completar la meta, otra pulsación
   cobra los XP una sola vez.
 - El selector de modos conserva la selección manual. Triángulo sortea
   el mapa. Cruz adelanta el sorteo y Círculo lo cancela. La cámara de
   juego sigue la dispersión de los luchadores y acerca la victoria.
 - En el lobby, Cuadrado abre la tienda y Triángulo el pase. Izquierda y derecha cambian
-  de sección. Arriba y abajo recorren los artículos. Cruz compra, cobra o equipa el
+  de sección en la tienda y en misiones. Arriba y abajo recorren los artículos. En el pase usa la cruceta para nivel y pista, L1/R1 para cambiar de sección y Cuadrado para cobrar todo. L1 en el lobby abre misiones. Cruz compra, cobra o equipa el
   título o marco seleccionado. Círculo vuelve al lobby. Las compras descuentan fichas
   al pulsar Cruz, salvo el Pase Oro que pide confirmación. Con menos de 500
   fichas se ofrece la prueba gratuita persistente de V3. En las pistas Libre y
@@ -49,12 +49,12 @@ pruebas de host y lo pendiente de verificar en PS3. El paso lógico es de
 
 En Windows, build.bat publica en el escritorio real tras verificar PARAM.SFO,
 recursos, cabecera e integridad. Los instaladores FULL van a pkgs. QEMU genera
-en patches la actualización sobre 01.04 con el mismo EBOOT, PARAM.SFO e icono
+en patches la actualización sobre 01.05 con el mismo EBOOT, PARAM.SFO, icono, lobby.argb, atlas.bin y scenery.bin
 que FULL. Conserva el arranque HG de la instalación en disco y depende de
-los seis archivos de datos de la base. Para instalaciones nuevas usa FULL.
+cinco archivos sin cambios de la base. Para instalaciones nuevas usa FULL.
 El nombre identifica el commit y distingue
 cambios locales. Se compara SHA-256 y se conservan las versiones anteriores.
-QEMU escribe `build/tres-caidas-ps3-01.05.pkg` y su variante `-patch.pkg`. Incluye la fuente y el
+QEMU escribe `build/tres-caidas-ps3-01.06.pkg` y su variante `-patch.pkg`. Incluye la fuente y el
 audio en el ejecutable, el icono y PARAM.SFO. La salida está destinada a
 RPCS3 y a consolas que admitan paquetes homebrew. La prueba en el emulador
 no garantiza el funcionamiento en una PS3 física.
@@ -93,24 +93,41 @@ contiene dos texturas y catorce mallas que se incorporan al EBOOT.
 Para repetir las verificaciones en Windows desde esta carpeta, ejecuta en PowerShell
 
 ```powershell
-python build_vm.py ../../work --no-publish *> build/release104.log
-python tests/release.py build/release104.log
+python build_vm.py ../../work --no-publish *> build/release106.log
+python tests/release.py build/release106.log
 ```
 
 La segunda orden compara el listado anterior a la finalización con los árboles
-de distribución, valida el SFO y los seis recursos de 01.04 y revisa la cabecera
+de distribución, valida el SFO y los recursos de 01.05 y revisa la cabecera
 y suma interna de cada PKG final. Añade `--publish` para copiar ambos al escritorio.
 
 ## Lobby y presentación
 
 El lobby muestra desde el inicio a Ajolote, Nopalón y Tecolote. La cruceta
 destaca al luchador de cada plaza. Los modelos y animaciones se calculan
-en C++ sobre una capa fija del escenario. Los seis retratos forman parte
-de esa capa. La selección se realiza con el mando en el editor.
+en C++. La placa de fondo de 960 × 720 conserva el escenario y el logotipo.
+El compositor calcula el nivel, las fichas, los avisos, las coronas y las
+plazas en cada cuadro. Los retratos dependen del luchador y del traje.
+El atlas incluye las fotografías de G3, los emblemas de bpEmblemSVG y las
+fuentes Barlow Semi Condensed, Titan One y League Gothic.
 
-El fondo de 960 × 720 se exporta del HTML junto con la cabecera, los
-retratos, el nivel, el pase, las monedas y los botones. Esos indicadores del fondo
-son estáticos. Consulta los valores actuales en la tienda o el pase. Los nombres se componen desde una capa independiente.
+Los recursos convertidos están versionados. Para regenerarlos, con Python,
+Playwright, Pillow, fontTools y Brotli, ejecuta desde esta carpeta en PowerShell.
+El navegador temporal trabaja con respuestas locales y sin salida de audio.
+Las fotos, partículas y la placa pueden variar por el estado de la animación.
+
+```powershell
+$src = "$HOME/Downloads/TRESCAIDASACTUALIZADO13"
+$edge = "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe"
+python cards.py "$src" "$edge"
+python cards.py "$src" "$edge" --scenery
+python emblems.py "$src" "$edge"
+python atlas.py "$src"
+python scenery.py
+mingw32-make test ORIGINAL="$src"
+python tests/session.py
+```
+
 Los seis modelos usan los vértices, normales, colores, índices y matrices
 de enlace del HTML. El instalador guarda los recursos en USRDIR bajo
 TCPS30001. Los datos de 01.01 siguen siendo válidos.
@@ -157,17 +174,18 @@ el rendimiento ni prueban el juego en ejecución.
 
 ### Motor nativo
 
-- Dos bloques mapeados de 16 MiB alternan por flip. Cada uno reserva
+- Dos bloques mapeados de 13 MiB alternan por flip. Cada uno reserva
   8 MiB para el escenario o el fondo DMA, tres áreas de 1 MiB para los
-  luchadores y 5 MiB para los tramos de interfaz. La ruta híbrida compara
+  luchadores y 2 MiB para la textura de interfaz. La ruta híbrida compara
   las matrices por hueso, modelo, jugador y bloque antes de escribir.
   Los índices de 16 bits, las mallas de reposo y los colores por traje
   permanecen en memoria local del RSX. El programa híbrido usa ATTR0,
   ATTR2 y ATTR3 en F32 y constantes c0 a c6. La ruta de skinning RSX usa esos mismos
   atributos y constantes c0 a c9. El coste adicional es un dibujo por
   hueso no vacío en cada pasada, con índices absolutos alineados a 128 bytes.
-  La UI agrupa tramos idénticos en filas consecutivas. El aviso LIMITE
-  informa de triángulos de escena o tramos de UI descartados.
+  La UI escribe 640 × 480 píxeles ARGB en memoria Cell mapeada.
+  El shader canvas muestrea esa región con un cuadrilátero por cuadro.
+  El contador de tramos descartados queda en cero en esta arquitectura.
 - La PPU calcula visibilidad y luz plana de la arena. En modo acelerado
   envía cielo, arena, cuerdas, losas y cinturón en un lote de triángulos.
   RSX recorta las mallas en coordenadas homogéneas y comparte Z24S8 con
