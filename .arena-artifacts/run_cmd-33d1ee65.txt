@@ -1,0 +1,345 @@
+exit code 0
+# Tres Caídas — Dreamcast Port
+
+Port del party game **Tres Caídas** (lucha libre para 3 jugadores, de Landy) a Sega Dreamcast,
+usando KallistiOS + PVR. Juego original web: un solo HTML con Three.js.
+
+> Créditos del juego original: **Landy** (repo fuente: Nighty-PS2dev/Tres-Caidas-Dreamcast-Port).
+
+## Estado: FASE 3 en curso (BUILD 11: modelos reales con strips de TA) — FASE 2 ✅ gameplay
+
+Ver `docs/PORT_NOTES.md` para el mapa completo del código original y el plan por fases.
+
+## Requisitos para compilar
+
+- KallistiOS 2.2.x con toolchain SH-4 (`dc-chain`), o el toolchain precompilado de
+  [drpaneas/dreamcast-toolchain-builds](https://github.com/drpaneas/dreamcast-toolchain-builds).
+- `mkdcdisc` (opcional, para generar el .cdi): https://gitlab.com/simulant/mkdcdisc
+
+### Compilar
+
+```sh
+source /ruta/a/kos/environ.sh
+make            # produce tres-caidas.elf y 1st_read.bin
+```
+
+### Empaquetar disco (requiere mkdcdisc)
+
+```sh
+make disc MKDCDISC=/ruta/a/mkdcdisc   # produce tres-caidas.cdi.gz
+gunzip tres-caidas.cdi.gz       # -> tres-caidas.cdi (~740 MB, pista rellena)
+```
+
+### Probar
+
+- **Flycast / Redream**: abrir `tres-caidas.cdi` (descomprimido).
+- **Consola real**: GDEMU/MODE con el .cdi, o CD-R si tu Dreamcast es MIL-CD.
+
+### Setup automático del entorno (Linux x86_64)
+
+`scripts/setup_env.sh` baja el toolchain precompilado (GCC 15.1 + KOS 2.2.1) a
+`~/.cache/dctc/`, compila `libisofs` + `mkdcdisc` y deja todo listo para compilar el juego.
+Úsalo igual en tu máquina local o dentro del sandbox.
+
+## Estructura
+
+```
+src/            código C del port (main.c = demo Fase 0)
+docs/           PORT_NOTES.md — mapa del original + plan de port
+reference/      bundle web des-minificado (referencia de la lógica)
+```
+
+## Controles del demo (Fase 0)
+
+| Botón | Acción |
+|---|---|
+| Start | salir al BIOS |
+| A | ciclar paleta |
+| D-pad izq/der | velocidad de rotación |
+17d5fc5 Actualización
+7141029 Actualización v4
+af98445 Add original folder with Tres Caídas HTML and assets
+arena.c
+arena.c.b49bak
+arena.c.b50bak
+arena.c.b51bak
+arena.c.b52bak
+arena.c.b53bak
+arena.c.b54bak
+arena.c.b55bak
+arena.c.b69bak
+arena.h
+arena.h.b49bak
+arena.h.b50bak
+arena.h.b51bak
+arena.h.b52bak
+arena.h.b53bak
+arena.h.b54bak
+arena.h.b55bak
+arena.h.b69bak
+arena.o
+audio.c
+audio.c.b34bak
+audio.c.b74bak
+audio.c.f9bak
+audio.h
+audio.h.b74bak
+audio.h.f9bak
+audio.o
+fighter.c
+fighter.c.b37bak
+fighter.c.b38bak
+fighter.c.b39bak
+fighter.c.b40bak
+fighter.c.b41bak
+fighter.c.b42bak
+fighter.c.b43bak
+fighter.c.b44bak
+fighter.c.b45bak
+fighter.c.b46bak
+fighter.c.b47bak
+fighter.c.b48bak
+fighter.c.b61bak
+fighter.c.b62bak
+fighter.c.b63bak
+fighter.c.b71bak
+fighter.c.b72bak
+fighter.c.b78bak
+fighter.c.b91bak
+fighter.c.b92bak
+fighter.h
+fighter.h.b61bak
+fighter.h.b63bak
+fighter.h.b71bak
+fighter.h.b72bak
+fighter.h.b78bak
+fighter.h.b91bak
+fighter.o
+font.c
+font.c.b31bak
+font.c.b32bak
+font.c.b34bak
+font.c.b72bak
+font.h
+font.h.b72bak
+font.o
+fx.c
+fx.c.b32bak
+fx.c.b34bak
+fx.c.b57bak
+fx.c.b65bak
+fx.h
+fx.h.b65bak
+fx.o
+kart.c
+kart.c.b79bak
+kart.c.b80bak
+kart.c.b81bak
+kart.c.b82bak
+kart.c.b83bak
+kart.c.b84bak
+kart.c.b85bak
+kart.c.b86bak
+kart.c.b87bak
+kart.c.b88bak
+kart.c.b89bak
+kart.c.b90bak
+kart.c.b91bak
+kart.c.b92bak
+kart.h
+kart.h.b79bak
+kart.h.b80bak
+kart.h.b81bak
+kart.h.b82bak
+kart.h.b83bak
+kart.h.b84bak
+kart.h.b85bak
+kart.h.b86bak
+kart.h.b87bak
+kart.h.b88bak
+kart.h.b89bak
+kart.h.b90bak
+kart.h.b91bak
+kart.h.b92bak
+kart.o
+main.c
+main.c.b30bak
+main.c.b31bak
+main.c.b32bak
+main.c.b33bak
+main.c.b34bak
+main.c.b35bak
+main.c.b43bak
+main.c.b49bak
+main.c.b50bak
+main.c.b51bak
+main.c.b52bak
+main.c.b53bak
+main.c.b54bak
+main.c.b55bak
+main.c.b56bak
+main.c.b57bak
+main.c.b58bak
+main.c.b59bak
+main.c.b60bak
+main.c.b61bak
+main.c.b62bak
+main.c.b63bak
+main.c.b64bak
+main.c.b65bak
+main.c.b66bak
+main.c.b67bak
+main.c.b68bak
+main.c.b69bak
+main.c.b70bak
+main.c.b71bak
+main.c.b73bak
+main.c.b74bak
+main.c.b75bak
+main.c.b78bak
+main.c.b79bak
+main.c.b80bak
+main.c.b81bak
+main.c.b82bak
+main.c.b83bak
+main.c.b84bak
+main.c.b85bak
+main.c.b86bak
+main.c.b87bak
+main.c.b88bak
+main.c.b89bak
+main.c.b90bak
+main.c.b91bak
+main.c.b92bak
+main.c.f8bak
+main.c.f9bak
+main.o
+math3d.c
+math3d.h
+math3d.o
+mesh.c
+mesh.c.b57bak
+mesh.c.b83bak
+mesh.c.b84bak
+mesh.c.b85bak
+mesh.h
+mesh.h.b57bak
+mesh.o
+music_data.c
+music_data.o
+render.c
+render.c.b32bak
+render.c.b33bak
+render.c.b50bak
+render.c.b51bak
+render.c.b52bak
+render.c.b53bak
+render.c.b54bak
+render.c.b55bak
+render.c.b57bak
+render.c.b58bak
+render.c.b65bak
+render.c.b67bak
+render.c.b78bak
+render.c.b79bak
+render.c.b80bak
+render.c.b81bak
+render.c.b82bak
+render.c.b83bak
+render.c.b84bak
+render.c.b85bak
+render.c.b90bak
+render.c.b92bak
+render.h
+render.h.b33bak
+render.h.b51bak
+render.h.b54bak
+render.h.b67bak
+render.h.b78bak
+render.h.b79bak
+render.h.b80bak
+render.h.b81bak
+render.h.b82bak
+render.h.b83bak
+render.h.b84bak
+render.h.b85bak
+render.h.b90bak
+render.o
+rig.c
+rig.h
+rig.o
+sim.c
+sim.c.b60bak
+sim.c.b61bak
+sim.c.b63bak
+sim.c.b69bak
+sim.c.f9bak
+sim.h
+sim.h.b60bak
+sim.h.b61bak
+sim.h.b63bak
+sim.h.b69bak
+sim.o
+skybox_data.c
+tiles.c
+tiles.c.b50bak
+tiles.c.b51bak
+tiles.c.b53bak
+tiles.c.b54bak
+tiles.c.b55bak
+tiles.c.b59bak
+tiles.c.b69bak
+tiles.c.f9bak
+tiles.h
+tiles.h.b50bak
+tiles.h.b51bak
+tiles.h.b53bak
+tiles.h.b54bak
+tiles.h.b55bak
+tiles.h.b59bak
+tiles.h.b69bak
+tiles.o
+ui.c
+ui.c.b31bak
+ui.c.b32bak
+ui.c.b34bak
+ui.c.b66bak
+ui.c.b72bak
+ui.h
+ui.h.b34bak
+ui.h.b66bak
+ui.h.b72bak
+ui.o
+water_data.c
+water_data.o
+music_pc.c
+pc_bfont.c
+pc_glyphs.h
+pc_internal.h
+pc_main.c
+pc_platform.c
+pc_raster.c
+tri_list.inc
+AndroidManifest.xml
+build.sh
+debug.keystore
+setup_env.sh
+PORT_NOTES.md
+dump_nodes.c
+dump_render.c
+dump_render.c.b50bak
+dump_render.c.b51bak
+dump_render.c.b52bak
+dump_render.c.b53bak
+dump_render.c.b54bak
+dump_render.c.b55bak
+dump_render.c.b57bak
+dump_render.c.b61bak
+dump_render.c.b63bak
+dump_render.c.b78bak
+find_broken.c
+harness_pc.c
+run_host.sh
+stub
+test_host.c
+test_host.c.b78bak

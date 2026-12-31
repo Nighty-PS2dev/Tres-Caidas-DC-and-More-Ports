@@ -1,0 +1,154 @@
+exit code 1
+El volumen de la unidad C no tiene etiqueta.
+ El n£mero de serie del volumen es: 5CE4-773A
+
+ Directorio de C:\Users\Usuario\Documents\Tres Caidas DC Source Code\tres-caidas-dc\pc
+
+30/12/2026  10:44    <DIR>          .
+30/12/2026  10:44    <DIR>          ..
+02/01/1980  00:00         5.329.556 music_pc.c
+02/01/1980  00:00               830 pc_bfont.c
+02/01/1980  00:00            29.775 pc_glyphs.h
+02/01/1980  00:00             1.308 pc_internal.h
+02/01/1980  00:00               355 pc_main.c
+02/01/1980  00:00            18.560 pc_platform.c
+02/01/1980  00:00            23.386 pc_raster.c
+02/01/1980  00:00             1.566 tri_list.inc
+               8 archivos      5.405.336 bytes
+
+ Directorio de C:\Users\Usuario\Documents\Tres Caidas DC Source Code\tres-caidas-dc\android
+
+30/12/2026  10:44    <DIR>          .
+30/12/2026  10:44    <DIR>          ..
+02/01/1980  00:00             1.081 AndroidManifest.xml
+02/01/1980  00:00             2.573 build.sh
+02/01/1980  00:00             2.656 debug.keystore
+               3 archivos          6.310 bytes
+
+ Directorio de C:\Users\Usuario\Documents\Tres Caidas DC Source Code\tres-caidas-dc
+
+02/01/1980  00:00         5.571.596 TresCaidas-Android-BUILD97.apk
+02/01/1980  00:00         5.579.788 TresCaidas-Android-BUILD98.apk
+02/01/1980  00:00         5.583.884 TresCaidas-Android-BUILD99.apk
+
+ Directorio de C:\Users\Usuario\Documents\Tres Caidas DC Source Code\tres-caidas-dc
+
+02/01/1980  00:00         3.907.584 TresCaidas-PC-BUILD100.exe
+02/01/1980  00:00         3.463.680 TresCaidas-PC-BUILD93.exe
+02/01/1980  00:00         3.524.096 TresCaidas-PC-BUILD94.exe
+02/01/1980  00:00         3.530.240 TresCaidas-PC-BUILD95.exe
+02/01/1980  00:00         3.540.480 TresCaidas-PC-BUILD96.exe
+02/01/1980  00:00         3.564.544 TresCaidas-PC-BUILD97.exe
+02/01/1980  00:00         3.960.320 TresCaidas-PC-BUILD98.exe
+02/01/1980  00:00         3.891.712 TresCaidas-PC-BUILD99.exe
+              11 archivos     46.117.924 bytes
+
+ Directorio de C:\Users\Usuario\Documents\Tres Caidas DC Source Code\tres-caidas-dc\docs
+
+29/12/2026  19:26    <DIR>          .
+29/12/2026  19:26    <DIR>          ..
+02/01/1980  00:00           182.291 PORT_NOTES.md
+               1 archivos        182.291 bytes
+
+ Directorio de C:\Users\Usuario\Documents\Tres Caidas DC Source Code\tres-caidas-dc\test
+
+30/12/2026  10:44    <DIR>          .
+30/12/2026  10:44    <DIR>          ..
+02/01/1980  00:00             1.968 dump_nodes.c
+02/01/1980  00:00            20.723 dump_render.c
+02/01/1980  00:00            16.218 dump_render.c.b50bak
+02/01/1980  00:00            16.312 dump_render.c.b51bak
+02/01/1980  00:00            17.755 dump_render.c.b52bak
+02/01/1980  00:00            17.850 dump_render.c.b53bak
+02/01/1980  00:00            17.946 dump_render.c.b54bak
+02/01/1980  00:00            18.982 dump_render.c.b55bak
+02/01/1980  00:00            19.076 dump_render.c.b57bak
+02/01/1980  00:00            19.640 dump_render.c.b61bak
+02/01/1980  00:00            20.161 dump_render.c.b63bak
+02/01/1980  00:00            20.723 dump_render.c.b78bak
+02/01/1980  00:00             1.721 find_broken.c
+02/01/1980  00:00             5.833 harness_pc.c
+02/01/1980  00:00               582 run_host.sh
+29/12/2026  19:26    <DIR>          stub
+02/01/1980  00:00            13.082 test_host.c
+02/01/1980  00:00            13.080 test_host.c.b78bak
+              17 archivos        241.652 bytes
+               3 dirs  27.054.952.448 bytes libres
+C:\msys64\ucrt64\bin\gcc.exe
+C:\msys64\mingw32\bin\gcc.exe
+C:\msys64\mingw64\bin\gcc.exe
+C:\Users\Usuario\AppData\Local\Programs\Python\Python311\python.exe
+C:\Users\Usuario\AppData\Local\Microsoft\WindowsApps\python.exe
+C:\msys64\ucrt64\bin\python.exe
+C:\msys64\mingw64\bin\python.exe
+C:\Program Files\Eclipse Adoptium\jdk-25.0.5.8-hotspot\bin\java.exe
+C:\Program Files\Zulu\zulu-8\bin\java.exe
+C:\Program Files\Eclipse Adoptium\jdk-21.0.11.10-hotspot\bin\java.exe
+C:\Program Files\Eclipse Adoptium\jdk-17.0.19.10-hotspot\bin\java.exe
+C:\Program Files\Zulu\zulu-6\bin\java.exe
+C:\Windows\System32\bash.exe
+C:\msys64\usr\bin\bash.exe
+C:\Users\Usuario\AppData\Local\Microsoft\WindowsApps\bash.exe
+C:\Windows\System32\wsl.exe
+C:\Program Files\WSL\wsl.exe
+C:\Users\Usuario\AppData\Local\Microsoft\WindowsApps\wsl.exe
+INFORMACIàN: no se pudo encontrar"clang".
+INFORMACIàN: no se pudo encontrar"adb".
+.downloadIntermediates
+.knownPackages
+.sdk
+.temp
+build-tools
+cmake
+cmdline-tools
+emulator
+licenses
+ndk
+platform-tools
+platforms
+sources
+system-images
+autorebase.bat
+clang64
+clang64.exe
+clang64.ico
+clang64.ini
+clangarm64
+clangarm64.exe
+clangarm64.ico
+clangarm64.ini
+components.xml
+dev
+etc
+home
+InstallationLog.txt
+installer.dat
+installerResources
+mingw32
+mingw32.exe
+mingw32.ico
+mingw32.ini
+mingw64
+mingw64.exe
+mingw64.ico
+mingw64.ini
+msys2.exe
+msys2.ico
+msys2.ini
+msys2_shell.cmd
+network.xml
+tmp
+ucrt64
+ucrt64.exe
+ucrt64.ico
+ucrt64.ini
+uninstall.dat
+uninstall.exe
+uninstall.ini
+usr
+var
+No se encuentra el archivo
+[STDERR]
+Variable de entorno ANDROID  no definida
+Variable de entorno SDL  no definida
+[Process exited with code 1]

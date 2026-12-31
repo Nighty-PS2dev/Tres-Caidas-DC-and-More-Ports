@@ -1,0 +1,103 @@
+exit code 0
+===== src/audio.c 340 
+340:}
+341:
+342:static void *au_cb(snd_stream_hnd_t hnd, int smp_req, int *smp_recv) {
+343:    (void)hnd;
+344:    int want = smp_req / 2;          /* BYTES -> samples */
+345:    if (want > AU_CBMAX) want = AU_CBMAX;
+346:    int got = 0;
+347:    while (got < want && au_n > 0) {
+348:        int n = want - got;
+349:        if (n > AU_FIFO - au_r) n = AU_FIFO - au_r;
+350:        if (n > au_n) n = au_n;
+351:        memcpy(au_out + got, au_fifo + au_r, (size_t)n * 2);
+352:        au_r += n;
+353:        if (au_r == AU_FIFO) au_r = 0;
+354:        au_n -= n;
+355:        got += n;
+356:    }
+357:    if (got < want)                  /* underrun: SILencio, no basura */
+358:        memset(au_out + got, 0, (size_t)(want - got) * 2);
+359:    *smp_recv = want * 2;            /* SIEMPRE el pedido completo */
+360:    return au_out;
+361:}
+362:
+363:#if AU_ON
+364:static snd_stream_hnd_t au_hnd;
+365:#endif
+366:
+367:void audio_init(void) {
+368:#if AU_ON
+369:    snd_stream_init();
+370:    /* ring de 4096 B = 2048 samples (~93 ms): el driver pide <=1024
+371:       samples por callback (la FIFO los cubre) y la latencia total
+372:       queda ~160 ms; un ring grande NO aumenta la estabilidad, solo
+373:       la latencia y el tamano de las Rafagas de mezcla */
+374:    au_hnd = snd_stream_alloc(au_cb, 4096);
+375:    snd_stream_start(au_hnd, AU_HZ, 0);
+376:    snd_stream_queue_go(au_hnd);
+377:#endif
+378:}
+379:
+380:void audio_shutdown(void) {
+381:#if AU_ON
+382:    snd_stream_shutdown();
+383:#endif
+384:}
+385:
+386:/* autotest del secuenciador (host): ~10 s de musica programada por
+387:   bloques; verifica voces finitas, seq_acc acotado y samples enteros.
+388:   Devuelve 0 = OK. */
+389:int audio_selftest(void) {
+390:    int16_t buf[256];
+391:    seq_step = 0;
+392:    seq_acc = 0;
+393:    au_r = au_w = au_n = 0;
+394:    for (int v = 0; v < AU_MAXV; v++) V[v].t = V[v].dur = 0;
+395:    for (int blk = 0; blk < 3457; blk++) {       /* 3457*256/22050 ~ 40 s */
+396:        audio_mix(256, buf);          /* producir un bloque */
+397:        au_push(buf, 256);            /* ...a la FIFO */
+398:        int rec = 0;                  /* drenar como el driver: 256 B */
+399:        au_cb(0, 256, &rec);
+400:        if (rec != 256) return 5;     /* el callback SIEMPRE llena */
+401:        if (au_n < 0 || au_n > AU_FIFO) return 6;
+402:        if (seq_acc < 0 || seq_acc > 1e9f) return 1;
+403:        if (seq_step > 100000) return 2;
+404:        for (int v = 0; v < AU_MAXV; v++) {
+405:            if (V[v].t < V[v].dur) {
+406:                if (!isfinite(V[v].f0) || !isfinite(V[v].f1) ||
+407:                    !isfinite(V[v].t) || !isfinite(V[v].dur) ||
+408:                    !isfinite(V[v].gain))
+409:                    return 3;
+410:            }
+411:        }
+412:    }
+413:    if (seq_step < 100) return 4;    /* ~40 s a 98 bpm ~ 131 corcheas */
+414:    {   /* drenado total: pedido se recorta a AU_CBMAX y SIEMPRE llena */
+415:        int rec = 0, guard = 0;
+416:        do {
+417:            au_cb(0, 4096, &rec);
+418:            if (rec != 4096) return 7;
+419:        } while (au_n > 0 && ++guard < 16);
+420:        if (au_n != 0) return 8;
+421:        au_cb(0, 4096, &rec);        /* underrun: silencio PERO lleno */
+422:        if (rec != 4096) return 9;
+423:    }
+424:    return 0;
+425:}
+426:
+427:void audio_frame(void) {
+428:#if AU_ON
+429:    /* producir audio para mantener el colchon (tope AU_STEP por frame:
+430:       ~2 ms de SH4 peor caso, repartido — nunca una rafaga grande) */
+431:    int need = AU_HIGH - au_n;
+432:    if (need > 0) {
+433:        if (need > AU_STEP) need = AU_STEP;
+434:        audio_mix(need, au_step_buf);
+435:        au_push(au_step_buf, need);
+436:    }
+437:    snd_stream_poll(au_hnd);
+438:#endif
+439:}
+440:

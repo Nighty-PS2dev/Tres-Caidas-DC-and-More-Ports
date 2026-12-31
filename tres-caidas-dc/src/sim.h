@@ -73,5 +73,7 @@ extern float sim_wind_vx, sim_wind_vz;
 /* hook del golpe io (fase 6: SFX con el pitch del luchador victima) */
 /* impacto de embestida: indices de agresor y victima + poder */
 extern void (*sim_hit_hook)(int atk_i, int vic_i, float power);
+/* hook de la plancha al caer: indice del jugador + si rompio la baldosa */
+extern void (*sim_slam_hook)(int i, int broke_tile);
 
 #endif

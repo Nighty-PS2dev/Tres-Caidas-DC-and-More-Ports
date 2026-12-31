@@ -1,0 +1,11 @@
+#pragma once
+#include <stdint.h>
+#include <stddef.h>
+#include <stdlib.h>
+#include <stdio.h>
+#include <string.h>
+#include "arch/timer.h"
+#include "dc/video.h"
+#include "dc/pvr.h"
+#include "dc/maple.h"
+#include "dc/maple/controller.h"

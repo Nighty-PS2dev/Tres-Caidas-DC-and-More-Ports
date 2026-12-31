@@ -12,23 +12,35 @@
  * - depth: GREATER con/sin escritura, o ALWAYS (sin tocar zb);
  *   otros compares caen al camino lento barbarico original
  */
+#include <stdlib.h>
 #include <string.h>
 #include <math.h>
 #include "dc/pvr.h"
 #include "pc_internal.h"
 
-#define W 640
-#define H 480
+/* BUILD 98: el tamano del fb es variable (640x480 clasico o
+   960x540 panoramico); los arrays van al maximo posible. W/H siguen
+   siendo macros pero ahora expanden a las variables fb_w/fb_h. */
+#define TC_FB_MAXW 1920
+#define TC_FB_MAXH 1080
+static int fb_w = 640, fb_h = 480;
+#define W fb_w
+#define H fb_h
 
-static uint32_t fb_static[W * H];
+static uint32_t fb_static[TC_FB_MAXW * TC_FB_MAXH];
 static uint32_t *fb = fb_static;
-static float zb[W * H];
+static float zb[TC_FB_MAXW * TC_FB_MAXH];
 static int frame_count = 0;
 static float bg_r = 0.114f, bg_g = 0.043f, bg_b = 0.122f;
 
 int tc_frame_count(void) { return frame_count; }
 const uint32_t *tc_framebuffer(void) { return fb; }
 void tc_raster_set_fb(uint32_t *ext) { if (ext) fb = ext; }
+void tc_raster_set_size(int w, int h) {
+    if (w >= 16 && h >= 16 && w <= TC_FB_MAXW && h <= TC_FB_MAXH) { fb_w = w; fb_h = h; }
+}
+int tc_raster_fb_w(void) { return fb_w; }
+int tc_raster_fb_h(void) { return fb_h; }
 
 typedef struct {
     int list, texen, alphaen, bsrc, bdst, dcmp, dwrite, fmt4444, uvflip, bilinear, flat;

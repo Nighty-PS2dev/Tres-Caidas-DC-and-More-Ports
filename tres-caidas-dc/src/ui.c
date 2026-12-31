@@ -27,9 +27,11 @@ void ui_init(void) {
 }
 
 static int ui_quad_on = 1, ui_text_on = 1;
+float ui_off_x = 0.0f;   /* BUILD 99: ver ui.h */
 
 void ui_set_quad_enabled(int e) { ui_quad_on = e; }
 void ui_set_text_enabled(int e) { ui_text_on = e; }
+void ui_set_offset_x(float dx) { ui_off_x = dx; }
 
 /* --- batching de quads (B35, rendimiento): los quads consecutivos se
    acumulan y se envian con UN pvr_prim. El orden del stream no
@@ -46,10 +48,18 @@ void ui_flush(void) {
     }
 }
 
+extern float r_ui_scale, r_ui_ox, r_ui_oy;   /* render.c (BUILD 98) */
+
 static void ui_push(const pvr_vertex_t *q, int nv) {
     if (ui_bn + 1 + nv > UI_BUF_SLOTS) ui_flush();
     memcpy(&ui_buf[ui_bn++], &hdr_ui, sizeof(hdr_ui));
-    memcpy(&ui_buf[ui_bn], q, (size_t)nv * sizeof(pvr_vertex_t));
+    /* BUILD 98: los quads vienen en espacio logico 640x480; se ubican
+       en la vista panoramica (identidad en DC/Android) */
+    for (int j = 0; j < nv; j++) {
+        ui_buf[ui_bn + j] = q[j];
+        ui_buf[ui_bn + j].x = r_ui_ox + (q[j].x + ui_off_x) * r_ui_scale;   /* BUILD 99: + desplazamiento */
+        ui_buf[ui_bn + j].y = r_ui_oy + q[j].y * r_ui_scale;
+    }
     ui_bn += nv;
 }
 
@@ -153,7 +163,7 @@ static void ui_push_strip(const float *pts, int nv, uint32_t argb) {
     pvr_vertex_t q[4];
     if (nv > 4) nv = 4;
     for (int j = 0; j < nv; j++) {
-        q[j].x = pts[j * 2]; q[j].y = pts[j * 2 + 1];
+        q[j].x = pts[j * 2]; q[j].y = pts[j * 2 + 1];   /* el transform va en ui_push (una sola vez) */
         q[j].z = 48.0f; q[j].u = 0; q[j].v = 0;
         q[j].argb = argb; q[j].oargb = 0;
         q[j].flags = (j == nv - 1) ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX;

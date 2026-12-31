@@ -1,0 +1,33 @@
+audio abriendo freq=22050 bytes=2048 dispositivos=1
+audio bloque=1 got=2048 pico=0 write=0
+pad antes=80 despues=80 joy=0,0 xinput lx=0 ly=0 b=0 teclas: 39
+pad antes=80 despues=80 joy=0,0 xinput lx=0 ly=0 b=0 teclas: 39
+audio bloque=41 got=2048 pico=2106 write=0
+pad antes=80 despues=80 joy=0,0 xinput lx=0 ly=0 b=0 teclas: 39
+audio bloque=81 got=2048 pico=3833 write=0
+pad antes=80 despues=80 joy=0,0 xinput lx=0 ly=0 b=0 teclas: 39
+audio bloque=121 got=2048 pico=5163 write=0
+pad antes=80 despues=80 joy=0,0 xinput lx=0 ly=0 b=0 teclas: 39
+pad antes=80 despues=80 joy=0,0 xinput lx=0 ly=0 b=0 teclas: 39
+audio bloque=161 got=2048 pico=5514 write=0
+pad antes=80 despues=80 joy=0,0 xinput lx=0 ly=0 b=0 teclas: 39 68
+pad antes=80 despues=80 joy=0,0 xinput lx=0 ly=0 b=0 teclas: 39
+audio bloque=201 got=2048 pico=5069 write=0
+pad antes=80 despues=80 joy=0,0 xinput lx=0 ly=0 b=0 teclas: 39
+pad antes=a0 despues=a0 joy=0,0 xinput lx=0 ly=0 b=0 teclas: 39 83
+audio bloque=241 got=2048 pico=5006 write=0
+pad antes=a0 despues=a0 joy=0,0 xinput lx=0 ly=0 b=0 teclas: 39 83
+pad antes=90 despues=90 joy=0,0 xinput lx=0 ly=0 b=0 teclas: 39 87
+audio bloque=281 got=2048 pico=4963 write=0
+pad antes=80 despues=80 joy=0,0 xinput lx=0 ly=0 b=0 teclas: 39
+pad antes=80 despues=80 joy=0,0 xinput lx=0 ly=0 b=0 teclas: 39
+pad antes=80 despues=80 joy=0,0 xinput lx=0 ly=0 b=0 teclas: 39
+audio bloque=321 got=2048 pico=5465 write=0
+pad antes=80 despues=80 joy=0,0 xinput lx=0 ly=0 b=0 teclas: 39 174
+pad antes=80 despues=80 joy=0,0 xinput lx=0 ly=0 b=0 teclas: 39
+audio bloque=361 got=2048 pico=4764 write=0
+pad antes=80 despues=80 joy=0,0 xinput lx=0 ly=0 b=0 teclas: 39
+pad antes=80 despues=80 joy=0,0 xinput lx=0 ly=0 b=0 teclas: 39
+audio bloque=401 got=2048 pico=5837 write=0
+pad antes=80 despues=80 joy=0,0 xinput lx=0 ly=0 b=0 teclas: 39
+pad antes=80 despues=80 joy=0,0 xinput lx=0 ly=0 b=0 teclas: 39

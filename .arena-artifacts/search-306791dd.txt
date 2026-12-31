@@ -1,0 +1,76 @@
+tres-caidas-dc/docs/PORT_NOTES.md:441: - Salida: snd_stream PCM 22050 Hz mono int16, callback <=512 samples;
+tres-caidas-dc/docs/PORT_NOTES.md:442: audio_frame() por frame (snd_stream_poll). Host: todo no-op.
+tres-caidas-dc/docs/PORT_NOTES.md:475: 1. **Audio corado/pitido**: el callback de snd_stream recibe y devuelve
+tres-caidas-dc/docs/PORT_NOTES.md:525: el callback de snd_stream llego a pedir 16384 samples de golpe
+tres-caidas-dc/docs/PORT_NOTES.md:1830: snd_stream sobre audsrv/SPU2 con IRX embebido, glifos propios
+tres-caidas-dc/docs/PORT_NOTES.md:1964: `pad_init_once()` corre ANTES de audsrv en snd_stream_init (bind
+tres-caidas-dc/docs/PORT_NOTES.md:1972: `tc_sif_init_once()` al inicio de snd_stream_init (antes de pads y
+tres-caidas-dc/docs/PORT_NOTES.md:2680: - Backend en `pc/`: rasterizador PVR por software (`pc_raster.c`, consume el mismo stream de primitivas: strips, texturas RGB565/ARGB4444, bilinear, listas OP/TR, depth segun header), plataforma Win32
+tres-caidas-dc/docs/PORT_NOTES.md:2712: - **android/native/android_platform.c** (espeja a pc_platform.c): timer CLOCK_MONOTONIC; `maple_dev_status` arma el pad desde el estado tactil JNI (joystick/dpad/botones/gatillos) y llama a `tc_mouse_
+tres-caidas-dc/pc/pc_platform.c:3: * teclado+XInput -> cont_state_t estilo KOS, audio snd_stream
+tres-caidas-dc/pc/pc_platform.c:173: /* --- snd_stream sobre WinMM --- */
+tres-caidas-dc/pc/pc_platform.c:175: snd_stream_cb_t cb;
+tres-caidas-dc/pc/pc_platform.c:206: void snd_stream_init(void) {
+tres-caidas-dc/pc/pc_platform.c:210: snd_stream_hnd_t snd_stream_alloc(snd_stream_cb_t cb, int sample_size) {
+tres-caidas-dc/pc/pc_platform.c:216: int snd_stream_start(snd_stream_hnd_t hnd, int samples_sec, int toggle) {
+tres-caidas-dc/pc/pc_platform.c:251: int snd_stream_queue_go(snd_stream_hnd_t hnd) { (void)hnd; return 0; }
+tres-caidas-dc/pc/pc_platform.c:252: void snd_stream_poll(snd_stream_hnd_t hnd) { (void)hnd; }
+tres-caidas-dc/pc/pc_platform.c:253: void snd_stream_shutdown(void) {
+tres-caidas-dc/pc/pc_platform.c:409: snd_stream_shutdown();
+tres-caidas-dc/pc/shim/dc/sound/stream.h:3: typedef void *snd_stream_hnd_t;
+tres-caidas-dc/pc/shim/dc/sound/stream.h:4: typedef void *(*snd_stream_cb_t)(snd_stream_hnd_t hnd, int smp_req, int *smp_recv);
+tres-caidas-dc/pc/shim/dc/sound/stream.h:6: void snd_stream_init(void);
+tres-caidas-dc/pc/shim/dc/sound/stream.h:7: snd_stream_hnd_t snd_stream_alloc(snd_stream_cb_t cb, int bufsize);
+tres-caidas-dc/pc/shim/dc/sound/stream.h:8: int snd_stream_start(snd_stream_hnd_t hnd, int freq, int stereo);
+tres-caidas-dc/pc/shim/dc/sound/stream.h:9: int snd_stream_queue_go(snd_stream_hnd_t hnd);
+tres-caidas-dc/pc/shim/dc/sound/stream.h:10: void snd_stream_poll(snd_stream_hnd_t hnd);
+tres-caidas-dc/pc/shim/dc/sound/stream.h:11: void snd_stream_shutdown(void);
+tres-caidas-dc/ps2/Makefile:32: # pero servida por nuestro snd_stream (audsrv) en vez de por AICA.
+tres-caidas-dc/ps2/README.md:15: | `snd_stream` (AICA) | audsrv (IOP) sobre SPU2: mismo mezclador PCM 22050 Hz mono de `audio.c`, IRX embebido en el ELF |
+tres-caidas-dc/ps2/README.md:70: ruta de mezcla que en DC, servida por el `snd_stream` de audsrv.
+tres-caidas-dc/src/audio.c:4: * stream PCM 22050 Hz mono a AICA (snd_stream de KOS).
+tres-caidas-dc/src/audio.c:27: typedef void *snd_stream_hnd_t;
+tres-caidas-dc/src/audio.c:342: static void *au_cb(snd_stream_hnd_t hnd, int smp_req, int *smp_recv) {
+tres-caidas-dc/src/audio.c:364: static snd_stream_hnd_t au_hnd;
+tres-caidas-dc/src/audio.c:369: snd_stream_init();
+tres-caidas-dc/src/audio.c:374: au_hnd = snd_stream_alloc(au_cb, 4096);
+tres-caidas-dc/src/audio.c:375: snd_stream_start(au_hnd, AU_HZ, 0);
+tres-caidas-dc/src/audio.c:376: snd_stream_queue_go(au_hnd);
+tres-caidas-dc/src/audio.c:382: snd_stream_shutdown();
+tres-caidas-dc/src/audio.c:437: snd_stream_poll(au_hnd);
+tres-caidas-dc/src/audio.c.b34bak:4: * stream PCM 22050 Hz mono a AICA (snd_stream de KOS).
+tres-caidas-dc/src/audio.c.b34bak:24: typedef void *snd_stream_hnd_t;
+tres-caidas-dc/src/audio.c.b34bak:331: static void *au_cb(snd_stream_hnd_t hnd, int smp_req, int *smp_recv) {
+tres-caidas-dc/src/audio.c.b34bak:353: static snd_stream_hnd_t au_hnd;
+tres-caidas-dc/src/audio.c.b34bak:358: snd_stream_init();
+tres-caidas-dc/src/audio.c.b34bak:363: au_hnd = snd_stream_alloc(au_cb, 4096);
+tres-caidas-dc/src/audio.c.b34bak:364: snd_stream_start(au_hnd, AU_HZ, 0);
+tres-caidas-dc/src/audio.c.b34bak:365: snd_stream_queue_go(au_hnd);
+tres-caidas-dc/src/audio.c.b34bak:371: snd_stream_shutdown();
+tres-caidas-dc/src/audio.c.b34bak:426: snd_stream_poll(au_hnd);
+tres-caidas-dc/src/audio.c.b74bak:4: * stream PCM 22050 Hz mono a AICA (snd_stream de KOS).
+tres-caidas-dc/src/audio.c.b74bak:24: typedef void *snd_stream_hnd_t;
+tres-caidas-dc/src/audio.c.b74bak:331: static void *au_cb(snd_stream_hnd_t hnd, int smp_req, int *smp_recv) {
+tres-caidas-dc/src/audio.c.b74bak:353: static snd_stream_hnd_t au_hnd;
+tres-caidas-dc/src/audio.c.b74bak:358: snd_stream_init();
+tres-caidas-dc/src/audio.c.b74bak:363: au_hnd = snd_stream_alloc(au_cb, 4096);
+tres-caidas-dc/src/audio.c.b74bak:364: snd_stream_start(au_hnd, AU_HZ, 0);
+tres-caidas-dc/src/audio.c.b74bak:365: snd_stream_queue_go(au_hnd);
+tres-caidas-dc/src/audio.c.b74bak:371: snd_stream_shutdown();
+tres-caidas-dc/src/audio.c.b74bak:426: snd_stream_poll(au_hnd);
+tres-caidas-dc/src/audio.c.f9bak:4: * stream PCM 22050 Hz mono a AICA (snd_stream de KOS).
+tres-caidas-dc/src/audio.c.f9bak:24: typedef void *snd_stream_hnd_t;
+tres-caidas-dc/src/audio.c.f9bak:331: static void *au_cb(snd_stream_hnd_t hnd, int smp_req, int *smp_recv) {
+tres-caidas-dc/src/audio.c.f9bak:353: static snd_stream_hnd_t au_hnd;
+tres-caidas-dc/src/audio.c.f9bak:358: snd_stream_init();
+tres-caidas-dc/src/audio.c.f9bak:363: au_hnd = snd_stream_alloc(au_cb, 4096);
+tres-caidas-dc/src/audio.c.f9bak:364: snd_stream_start(au_hnd, AU_HZ, 0);
+tres-caidas-dc/src/audio.c.f9bak:365: snd_stream_queue_go(au_hnd);
+tres-caidas-dc/src/audio.c.f9bak:371: snd_stream_shutdown();
+tres-caidas-dc/src/audio.c.f9bak:426: snd_stream_poll(au_hnd);
+tres-caidas-dc/test/harness_pc.c:21: void snd_stream_init(void) {}
+tres-caidas-dc/test/harness_pc.c:22: snd_stream_hnd_t snd_stream_alloc(snd_stream_cb_t cb, int ss) { (void)cb; (void)ss; return (snd_stream_hnd_t)1; }
+tres-caidas-dc/test/harness_pc.c:23: int snd_stream_start(snd_stream_hnd_t h, int hz, int t) { (void)h; (void)hz; (void)t; return 0; }
+tres-caidas-dc/test/harness_pc.c:24: int snd_stream_queue_go(snd_stream_hnd_t h) { (void)h; return 0; }
+tres-caidas-dc/test/harness_pc.c:25: void snd_stream_poll(snd_stream_hnd_t h) { (void)h; }
+tres-caidas-dc/test/harness_pc.c:26: void snd_stream_shutdown(void) {}

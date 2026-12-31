@@ -1,0 +1,94 @@
+exit code 0
+   pvr_poly_cxt_col(&cxt, PVR_LIST_TR_POLY);
+src\render.c:113:    pvr_poly_compile(&hdr_tr, &cxt);
+src\render.c:117:    pvr_poly_cxt_col(&cxt, PVR_LIST_TR_POLY);
+src\render.c:123:    pvr_poly_compile(&hdr_glow, &cxt);
+src\render.c:126:    pvr_poly_cxt_col(&cxt, PVR_LIST_TR_POLY);
+src\render.c:132:    pvr_poly_compile(&hdr_fx, &cxt);
+src\render.c:135:    pvr_poly_cxt_col(&cxt, PVR_LIST_OP_POLY);
+src\render.c:138:    pvr_poly_compile(&hdr_line, &cxt);
+src\render.c:141:    pvr_poly_cxt_col(&cxt, PVR_LIST_OP_POLY);
+src\render.c:146:    pvr_poly_compile(&hdr_sky, &cxt);
+src\render.c:151:        void *vm = pvr_mem_malloc(WATER_FRAMES * WATER_W * WATER_H * 2);
+src\render.c:153:            pvr_txr_load(water_frames, vm, WATER_FRAMES * WATER_W * WATER_H * 2);
+src\render.c:155:                pvr_poly_cxt_txr(&cxt, PVR_LIST_OP_POLY,
+src\render.c:162:                pvr_poly_compile(&hdr_water[f], &cxt);
+src\render.c:169:        void *vm = pvr_mem_malloc(WATER_FRAMES * WATER_W * WATER_H * 2);
+src\render.c:186:                pvr_poly_cxt_txr(&cxt, PVR_LIST_OP_POLY,
+src\render.c:193:                pvr_poly_compile(&hdr_lava[f], &cxt);
+src\render.c:234:    pvr_vertex_t q[4];
+src\render.c:250:        pvr_prim(op ? &hdr_op : &hdr_glow, sizeof(pvr_poly_hdr_t));
+src\render.c:251:        pvr_prim(q, sizeof(q));
+src\render.c:279:        pvr_vertex_t q[4];
+src\render.c:292:        pvr_prim(&hdr_glow, sizeof(hdr_glow));
+src\render.c:293:        pvr_prim(q, sizeof(q));
+src\render.c:317:static pvr_poly_hdr_t hdr_skybox;
+src\render.c:321:    pvr_ptr_t ptr = pvr_mem_malloc((size_t)tc_skybox_w * tc_skybox_h * 2);
+src\render.c:323:    pvr_txr_load(tc_skybox_tex, ptr, (size_t)tc_skybox_w * tc_skybox_h * 2);
+src\render.c:324:    pvr_poly_cxt_t cxt;
+src\render.c:325:    pvr_poly_cxt_txr(&cxt, PVR_LIST_OP_POLY,
+src\render.c:331:    pvr_poly_compile(&hdr_skybox, &cxt);
+src\render.c:336:static int skybox_pt(pvr_vertex_t *v, float x, float y, float z, float u, float vv, int eol) {
+src\render.c:361:        pvr_vertex_t q[4];
+src\render.c:366:            pvr_prim(&hdr_skybox, sizeof(hdr_skybox));
+src\render.c:367:            pvr_prim(q, sizeof(q));
+src\render.c:370:        pvr_vertex_t t[3];
+src\render.c:374:            pvr_prim(&hdr_skybox, sizeof(hdr_skybox));
+src\render.c:375:            pvr_prim(t, sizeof(t));
+src\render.c:426:        pvr_prim(&hdr_sky, sizeof(hdr_sky));   /* header POR poligono (spec TA) */
+src\render.c:447:        pvr_vertex_t q[4];
+src\render.c:458:        pvr_prim(q, sizeof(q));
+src\render.c:474:const pvr_poly_hdr_t *r_hdr_op(void) { return &hdr_op; }
+src\render.c:514:        pvr_vertex_t q[4];
+src\render.c:521:        pvr_prim(&hdr_op, sizeof(hdr_op));
+src\render.c:522:        pvr_prim(q, sizeof(q));
+src\render.c:530:static void draw_tex_plane(const pvr_poly_hdr_t *hdrs, int fr, uint32_t argb) {
+src\render.c:545:            pvr_vertex_t q[4];
+src\render.c:556:            pvr_prim(&hdrs[fr], sizeof(pvr_poly_hdr_t));
+src\render.c:557:            pvr_prim(q, sizeof(q));
+src\render.c:620:                    pvr_vertex_t q[4];
+src\render.c:631:                    pvr_prim(&hdr_water[fr], sizeof(pvr_poly_hdr_t));
+src\render.c:632:                    pvr_prim(q, sizeof(q));
+src\render.c:652:            pvr_vertex_t q[4];
+src\render.c:663:            pvr_prim(&hdr_water[fr], sizeof(pvr_poly_hdr_t));
+src\render.c:664:            pvr_prim(q, sizeof(q));
+src\render.c:712:                        pvr_vertex_t q[4];
+src\render.c:723:                        pvr_prim(&hdr_lava[fr], sizeof(pvr_poly_hdr_t));
+src\render.c:724:                        pvr_prim(q, sizeof(q));
+src\render.c:735:const pvr_poly_hdr_t *r_hdr_tr(void) { return &hdr_tr; }
+src\render.c:736:const pvr_poly_hdr_t *r_hdr_fx(void) { return &hdr_fx; }
+src\render.c:761:static inline void emit_vert(pvr_vertex_t *v, float cx, float cy, float cz, float w, uint32_t argb) {
+src\render.c:773:    pvr_vertex_t vt;
+src\render.c:942:                        pvr_vertex_t cb[3];
+src\render.c:944:                            pvr_prim(&hdr_op, sizeof(pvr_poly_hdr_t));
+src\render.c:950:                            pvr_prim(cb, sizeof(cb));
+src\render.c:960:            pvr_prim(&hdr_op, sizeof(pvr_poly_hdr_t));
+src\render.c:961:            pvr_vertex_t batch[4];
+src\render.c:978:                pvr_vertex_t z[4];
+src\render.c:982:                pvr_prim(z, sizeof(z));
+src\render.c:984:                pvr_prim(batch, sizeof(pvr_vertex_t) * 3);
+src\render.c:996:    pvr_prim(&hdr_line, sizeof(hdr_line));
+src\render.c:1034:            pvr_vertex_t batch[4];
+src\render.c:1059:            pvr_prim(batch, sizeof(pvr_vertex_t) * 3);
+src\render.c:1067:    pvr_vertex_t vt;
+src\render.c:1081:    pvr_vertex_t batch[4];
+src\render.c:1098:    pvr_prim(&hdr_tr, sizeof(hdr_tr));   /* header por tira (regla de las BUILD 17/19): no depender del header anterior */
+src\render.c:1099:    pvr_prim(batch, sizeof(batch));
+src\render.c:1111:    pvr_vertex_t batch[4], vt;
+src\render.c:1128:    pvr_prim(&hdr_tr, sizeof(hdr_tr));
+src\render.c:1129:    pvr_prim(batch, sizeof(batch));
+src\font.c:18:_Static_assert(sizeof(pvr_poly_hdr_t) == sizeof(pvr_vertex_t), "hdr y vertice: 32 B");
+src\font.c:27:static pvr_ptr_t txr_vram;
+src\font.c:28:static pvr_poly_hdr_t hdr;
+src\font.c:41:        bfont_draw_ex(cell, ATLAS_W, 0xffff, 0, 16, false, c, false, false);
+src\font.c:44:    txr_vram = pvr_mem_malloc(ATLAS_W * ATLAS_H * 2);
+src\font.c:45:    pvr_txr_load(atlas, txr_vram, ATLAS_W * ATLAS_H * 2);
+src\font.c:49:    pvr_poly_cxt_t cxt;
+src\font.c:50:    pvr_poly_cxt_txr(&cxt, PVR_LIST_TR_POLY,
+src\font.c:56:    pvr_poly_compile(&hdr, &cxt);
+src\font.c:62:    pvr_prim(&hdr, sizeof(hdr));
+src\font.c:67:       grandes (antes 5 pvr_prim por glifo). El stream TA es identico:
+src\font.c:69:    static pvr_vertex_t fbuf[1024];
+src\font.c:71:    pvr_vertex_t v;
+src\font.c:94:            pvr_prim(fbuf, (size_t)fn * sizeof(pvr_vertex_t));
+src\font.c:110:    if (fn) pvr_prim(fbuf, (size_t)fn * sizeof(pvr_vertex_t));

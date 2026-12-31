@@ -11,7 +11,6 @@
 #include <dc/pvr.h>
 #include <string.h>
 #include <stdlib.h>
-#include <stdlib.h>
 
 #define PVR_ZK 64.0f
 #define R_NEAR 0.12f   /* near plane del clip CPU */
@@ -21,6 +20,29 @@ static Mat4 s_vp;
 static float s_planes[4][4];   /* planos laterales del frustum (mundo) */
 static V3 s_eye;
 static V3 s_light = { 0.45f, 0.82f, 0.36f };
+/* BUILD 98: vista variable (PC panoramico) + flags de efectos PC.
+   En DC/Android r_vw/r_vh quedan 640x480 y los flags en 0 (identico
+   al comportamiento historico). */
+float r_vw = 640.0f, r_vh = 480.0f;
+float r_ui_scale = 1.0f, r_ui_ox = 0.0f, r_ui_oy = 0.0f;
+int r_water_fancy = 0, r_dyn_shadow = 0, r_skybox_on = 0;
+float r_sun_x = 0.45f, r_sun_z = 0.30f;
+
+void r_set_view(float w, float h) {
+    r_vw = w; r_vh = h;
+    r_ui_scale = h / 480.0f;
+    r_ui_ox = (w - 640.0f * r_ui_scale) * 0.5f;
+    r_ui_oy = 0.0f;
+    if (r_ui_ox < 0.0f) r_ui_ox = 0.0f;
+#if defined(TC_PC) && !defined(TC_ANDROID)
+    /* BUILD 99: en panoramico el espacio logico 640x480 arranca en el
+       borde izquierdo (el ancho visible es r_vw/r_ui_scale); asi las
+       interfaces se anclan a los bordes reales en vez de centrarse
+       con bandas laterales. El mouse y r_project usan este mismo ox. */
+    r_ui_ox = 0.0f;
+#endif
+}
+void r_set_sun(float x, float z) { r_sun_x = x; r_sun_z = z; }
 static pvr_poly_hdr_t hdr_op, hdr_tr;
 static pvr_poly_hdr_t hdr_glow;   /* aditivo: sol de cartel / anillos */
 static pvr_poly_hdr_t hdr_line;   /* contorno (opaco, color plano) */
@@ -58,19 +80,22 @@ static int s_wpos_cap = 0;
 static int s_faces;
 static float (*s_clip)[4];
 static int s_clip_cap = 0;
-static void scratch_ensure(int n) {
+static int scratch_ensure(int n) {
     if (n > s_wpos_cap) {
         int nc = s_wpos_cap ? s_wpos_cap : 512;
         while (nc < n) nc *= 2;
-        s_wpos = (float (*)[3])realloc(s_wpos, (size_t)nc * sizeof(*s_wpos));
-        s_wpos_cap = nc;
+        float (*np)[3] = (float (*)[3])realloc(s_wpos, (size_t)nc * sizeof(*s_wpos));
+        if (!np) return 0;   /* sin memoria: el llamador se saltea la primitiva */
+        s_wpos = np; s_wpos_cap = nc;
     }
     if (n > s_clip_cap) {
         int nc = s_clip_cap ? s_clip_cap : 512;
         while (nc < n) nc *= 2;
-        s_clip = (float (*)[4])realloc(s_clip, (size_t)nc * sizeof(*s_clip));
-        s_clip_cap = nc;
+        float (*np)[4] = (float (*)[4])realloc(s_clip, (size_t)nc * sizeof(*s_clip));
+        if (!np) return 0;
+        s_clip = np; s_clip_cap = nc;
     }
+    return 1;
 }
 
 void r_init(void) {
@@ -238,7 +263,7 @@ void r_draw_beams(float t) {
         };
         for (int k = 0; k < 4; k++) {
             float ph = fmodf(t * 0.09f + (float)k * 0.25f, 1.0f);
-            octagon_ring(320.0f, 252.0f, 40.0f + ph * 420.0f,
+            octagon_ring(r_vw * 0.5f, 252.0f, 40.0f + ph * 420.0f,
                          26.0f * (1.0f - ph) + 5.0f, RC[k],
                          0.030f + 0.001f * (float)k, 0);
         }
@@ -246,7 +271,7 @@ void r_draw_beams(float t) {
     }
     if (sky_mode != 1) return;
     for (int f = 0; f < 4; f++) {
-        float bx = 320.0f + ((float)f - 1.5f) * 62.0f;
+        float bx = r_vw * 0.5f + ((float)f - 1.5f) * 62.0f;
         float an = 0.42f * sinf(t * (0.23f + (float)f * 0.06f) + (float)f * 2.1f)
                  - ((float)f - 1.5f) * 0.45f * 0.35f;
         float dx = sinf(an), dy = cosf(an);
@@ -273,7 +298,7 @@ void r_draw_beams(float t) {
         float on = fmodf(t * 0.22f, 1.0f);
         if (on < 0.98f) {
             float k = (1.0f - on) * 0.30f;
-            octagon_ring(320.0f, 128.0f, 24.0f + on * 220.0f,
+            octagon_ring(r_vw * 0.5f, 128.0f, 24.0f + on * 220.0f,
                          5.0f * (1.0f - on) + 2.0f,
                          0xff000000u
                          | ((unsigned)(255.0f * k) << 16)
@@ -283,7 +308,87 @@ void r_draw_beams(float t) {
     }
 }
 
+/* ================= skybox de Acapulco (BUILD 98, solo PC) =================
+   Cilindro texturizado con la foto del cielo (skybox_data.c), centrado
+   en la pista. Sin z-write: queda detras de todo lo demas. */
+#if defined(TC_PC) && !defined(TC_ANDROID)
+extern const unsigned short tc_skybox_tex[];
+extern const int tc_skybox_w, tc_skybox_h;
+static pvr_poly_hdr_t hdr_skybox;
+static int skybox_ready;
+void r_skybox_init(void) {
+    if (skybox_ready) return;
+    pvr_ptr_t ptr = pvr_mem_malloc((size_t)tc_skybox_w * tc_skybox_h * 2);
+    if (!ptr) return;
+    pvr_txr_load(tc_skybox_tex, ptr, (size_t)tc_skybox_w * tc_skybox_h * 2);
+    pvr_poly_cxt_t cxt;
+    pvr_poly_cxt_txr(&cxt, PVR_LIST_OP_POLY,
+                     PVR_TXRFMT_RGB565 | PVR_TXRFMT_NONTWIDDLED,
+                     tc_skybox_w, tc_skybox_h, ptr, PVR_FILTER_BILINEAR);
+    cxt.gen.culling = PVR_CULLING_NONE;
+    cxt.depth.comparison = PVR_DEPTHCMP_GREATER;
+    cxt.depth.write = PVR_DEPTHWRITE_DISABLE;
+    pvr_poly_compile(&hdr_skybox, &cxt);
+    skybox_ready = 1;
+}
+int r_skybox_ready(void) { return skybox_ready; }
+
+static int skybox_pt(pvr_vertex_t *v, float x, float y, float z, float u, float vv, int eol) {
+    float cx, cy, cz, cw;
+    mat4_point(&s_vp, x, y, z, &cx, &cy, &cz, &cw);
+    if (cw <= 0.05f) return 0;
+    float invw = 1.0f / cw;
+    v->x = r_vw * 0.5f + cx * invw * r_vw * 0.5f;
+    v->y = r_vh * 0.5f - cy * invw * r_vh * 0.5f;
+    float zz = PVR_ZK * invw;
+    v->z = zz < 0.01f ? 0.01f : (zz > 500.0f ? 500.0f : zz);
+    v->u = u; v->v = vv;
+    v->argb = 0xffffffffu; v->oargb = 0;
+    v->flags = eol ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX;
+    return 1;
+}
+
+void r_draw_skybox(float cx, float cz) {
+    if (!skybox_ready) return;
+    const float R = 205.0f, Y0 = -10.0f, Y1 = 95.0f, YTOP = 155.0f;
+    const int SEG = 28;
+    for (int i = 0; i < SEG; i++) {
+        float a0 = (float)i / (float)SEG * 6.2831853f;
+        float a1 = (float)(i + 1) / (float)SEG * 6.2831853f;
+        float x0 = cx + cosf(a0) * R, z0 = cz + sinf(a0) * R;
+        float x1 = cx + cosf(a1) * R, z1 = cz + sinf(a1) * R;
+        float u0 = a0 * 0.477465f, u1 = a1 * 0.477465f;   /* 3 vueltas de foto */
+        pvr_vertex_t q[4];
+        if (skybox_pt(&q[0], x0, Y0, z0, u0, 1.0f, 0) &&
+            skybox_pt(&q[1], x0, Y1, z0, u0, 0.0f, 0) &&
+            skybox_pt(&q[2], x1, Y0, z1, u1, 1.0f, 0) &&
+            skybox_pt(&q[3], x1, Y1, z1, u1, 0.0f, 1)) {
+            pvr_prim(&hdr_skybox, sizeof(hdr_skybox));
+            pvr_prim(q, sizeof(q));
+        }
+        /* tapa superior: abanico al cenit */
+        pvr_vertex_t t[3];
+        if (skybox_pt(&t[0], cx, YTOP, cz, (u0 + u1) * 0.5f, 0.0f, 0) &&
+            skybox_pt(&t[1], x0, Y1, z0, u0, 0.0f, 0) &&
+            skybox_pt(&t[2], x1, Y1, z1, u1, 0.0f, 1)) {
+            pvr_prim(&hdr_skybox, sizeof(hdr_skybox));
+            pvr_prim(t, sizeof(t));
+        }
+    }
+}
+#else
+void r_skybox_init(void) {}
+int r_skybox_ready(void) { return 0; }
+void r_draw_skybox(float cx, float cz) { (void)cx; (void)cz; }
+#endif
+
 void r_draw_sky(void) {
+#if defined(TC_PC) && !defined(TC_ANDROID)
+    if (sky_mode == 9 && r_skybox_on) {   /* carreras: cielo foto en vez del degradado */
+        r_skybox_init();
+        if (skybox_ready) { r_draw_skybox(5.0f, -2.0f); return; }
+    }
+#endif
     float SKY_A[3] = { 1.00f, 0.76f, 0.12f };  /* #ffc213 */
     float SKY_B[3] = { 1.00f, 0.45f, 0.09f };  /* #ff7417 */
     float SKY_C[3] = { 0.89f, 0.07f, 0.40f };  /* #e31266 */
@@ -340,10 +445,10 @@ void r_draw_sky(void) {
            en orden cyclic las 2 triangulaciones dejan una cuña sin
            dibujar - bandas del cielo con hueco) */
         pvr_vertex_t q[4];
-        q[0].x = 0.0f;      q[0].y = 240.0f - y1 * 240.0f;   /* LT */
-        q[1].x = 640.0f;    q[1].y = 240.0f - y1 * 240.0f;   /* RT */
-        q[2].x = 0.0f;      q[2].y = 240.0f - y0 * 240.0f;   /* LB */
-        q[3].x = 640.0f;    q[3].y = 240.0f - y0 * 240.0f;   /* RB */
+        q[0].x = 0.0f;      q[0].y = r_vh * 0.5f - y1 * r_vh * 0.5f;   /* LT */
+        q[1].x = r_vw;    q[1].y = 240.0f - y1 * 240.0f;   /* RT */
+        q[2].x = 0.0f;      q[2].y = r_vh * 0.5f - y0 * r_vh * 0.5f;   /* LB */
+        q[3].x = r_vw;    q[3].y = 240.0f - y0 * 240.0f;   /* RB */
         for (int k = 0; k < 4; k++) {
             q[k].flags = (k == 3) ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX;
             q[k].z = 0.02f;
@@ -359,10 +464,10 @@ void r_draw_sky(void) {
            El flash expansivo y los anillos del charsel son GLOW y van
            en la lista TR (r_draw_beams): un header TR dentro de la
            lista OP corrompe el stream del TA en hardware. */
-        octagon_ring(320.0f, 128.0f, 34.0f, 34.0f, 0xffe8c85a, 0.030f, 1);
-        octagon_ring(320.0f, 128.0f, 62.0f, 14.0f, 0xffc07818, 0.031f, 1);
-        octagon_ring(320.0f, 128.0f, 92.0f, 14.0f, 0xffa03028, 0.032f, 1);
-        octagon_ring(320.0f, 128.0f, 128.0f, 16.0f, 0xff5c1a30, 0.033f, 1);
+        octagon_ring(r_vw * 0.5f, 128.0f, 34.0f, 34.0f, 0xffe8c85a, 0.030f, 1);
+        octagon_ring(r_vw * 0.5f, 128.0f, 62.0f, 14.0f, 0xffc07818, 0.031f, 1);
+        octagon_ring(r_vw * 0.5f, 128.0f, 92.0f, 14.0f, 0xffa03028, 0.032f, 1);
+        octagon_ring(r_vw * 0.5f, 128.0f, 128.0f, 16.0f, 0xff5c1a30, 0.033f, 1);
     }
 }
 
@@ -370,23 +475,23 @@ const pvr_poly_hdr_t *r_hdr_op(void) { return &hdr_op; }
 
 /* proyeccion mundo->pantalla para HUD (tags de nombre sobre la cabeza,
    como s.tags del original): devuelve 0 si el punto esta detras */
-int r_project(float wx, float wy, float wz, float *sx, float *sy) {
-    float cx, cy, cz, cw;
-    mat4_point(&s_vp, wx, wy, wz, &cx, &cy, &cz, &cw);
-    if (cw < 0.05f) return 0;
-    float invw = 1.0f / cw;
-    *sx = 320.0f + cx * invw * 320.0f;
-    *sy = 240.0f - cy * invw * 240.0f;
-    return 1;
-}
 int r_project_ex(float wx, float wy, float wz, float *sx, float *sy, float *iz) {
     float cx, cy, cz, cw;
     mat4_point(&s_vp, wx, wy, wz, &cx, &cy, &cz, &cw);
     if (cw < 0.05f) return 0;
     float invw = 1.0f / cw;
-    *sx = 320.0f + cx * invw * 320.0f;
-    *sy = 240.0f - cy * invw * 240.0f;
-    *iz = invw;
+    *sx = r_vw * 0.5f + cx * invw * r_vw * 0.5f;
+    *sy = r_vh * 0.5f - cy * invw * r_vh * 0.5f;
+    if (iz) *iz = invw;
+    return 1;
+}
+/* BUILD 98: r_project devuelve espacio LOGICO 640x480 (el que usa la
+   UI); r_project_ex queda en pixeles de la vista (usos internos 3D) */
+int r_project(float wx, float wy, float wz, float *sx, float *sy) {
+    float fx, fy;
+    if (!r_project_ex(wx, wy, wz, &fx, &fy, NULL)) return 0;
+    *sx = (fx - r_ui_ox) / r_ui_scale;
+    *sy = (fy - r_ui_oy) / r_ui_scale;
     return 1;
 }
 
@@ -468,6 +573,69 @@ void r_draw_water_rect(float x0, float x1, float z0, float z1, float t,
     int fr = (int)(t * 11.0f) % WATER_FRAMES;
     if (fr < 0) fr += WATER_FRAMES;
     const float Y = -0.28f, CELL = 7.5f;
+#if defined(TC_PC) && !defined(TC_ANDROID)
+    if (r_water_fancy) {
+        /* BUILD 98 (PC): "shader" ligero por vertice sobre el mismo
+           plano texturizado: olas senoidales (desplaza Y), destellos
+           de sol que suben con la pendiente de la ola y bruma de
+           distancia hacia el horizonte. Culling igual que el clasico. */
+        const float SUB = CELL * 0.5f;
+        for (float cx = x0; cx < x1; cx += CELL) {
+            for (float cz = z0; cz < z1; cz += CELL) {
+                float mx = cx + CELL * 0.5f, mz = cz + CELL * 0.5f;
+                float ddx = mx - camx, ddz = mz - camz;
+                float dist2 = ddx * ddx + ddz * ddz;
+                if (dist2 > 320.0f * 320.0f) continue;
+                float dist = sqrtf(dist2);
+                float mist = (dist - 70.0f) / 220.0f;
+                if (mist < 0.0f) mist = 0.0f;
+                if (mist > 0.5f) mist = 0.5f;
+                for (int sz2 = 0; sz2 < 2; sz2++)
+                for (int sx2 = 0; sx2 < 2; sx2++) {
+                    float ex0 = cx + sx2 * SUB, ez0 = cz + sz2 * SUB;
+                    float wx[4] = { ex0, ex0 + SUB, ex0, ex0 + SUB };
+                    float wz[4] = { ez0, ez0, ez0 + SUB, ez0 + SUB };
+                    float sx[4], sy[4], iz[4];
+                    uint32_t col[4];
+                    int ok = 1;
+                    for (int k = 0; k < 4; k++) {
+                        float wv = sinf(wx[k] * 0.33f + t * 2.2f) +
+                                   sinf(wz[k] * 0.29f - t * 1.7f);
+                        float wy = Y + wv * 0.055f;
+                        float sp = sinf(wx[k] * 1.31f - t * 3.9f) *
+                                   sinf(wz[k] * 1.17f + t * 3.1f);
+                        float glint = sp > 0.0f ? sp * sp * sp * sp * sp : 0.0f;
+                        float br = 0.80f + wv * 0.07f + glint * 0.45f;
+                        float rr = br * (0.82f + mist * 0.35f);
+                        float gg = br * (0.90f + mist * 0.22f);
+                        float bb = br * (0.98f + mist * 0.05f);
+                        int R = rr > 1.0f ? 255 : (int)(rr * 255.0f);
+                        int G = gg > 1.0f ? 255 : (int)(gg * 255.0f);
+                        int B = bb > 1.0f ? 255 : (int)(bb * 255.0f);
+                        col[k] = 0xff000000u | ((uint32_t)R << 16) |
+                                 ((uint32_t)G << 8) | (uint32_t)B;
+                        if (!r_project_ex(wx[k], wy, wz[k], &sx[k], &sy[k], &iz[k])) ok = 0;
+                    }
+                    if (!ok) continue;
+                    pvr_vertex_t q[4];
+                    for (int k = 0; k < 4; k++) {
+                        float z = PVR_ZK * iz[k];
+                        q[k].x = sx[k]; q[k].y = sy[k];
+                        q[k].z = z < 0.01f ? 0.01f : (z > 500.0f ? 500.0f : z);
+                        q[k].u = (wx[k] - x0) / 6.0f;
+                        q[k].v = (wz[k] - z0) / 6.0f;
+                        q[k].argb = col[k];
+                        q[k].oargb = 0;
+                        q[k].flags = (k == 3) ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX;
+                    }
+                    pvr_prim(&hdr_water[fr], sizeof(pvr_poly_hdr_t));
+                    pvr_prim(q, sizeof(q));
+                }
+            }
+        }
+        return;
+    }
+#endif
     for (float cx = x0; cx < x1; cx += CELL) {
         for (float cz = z0; cz < z1; cz += CELL) {
             float mx = cx + CELL * 0.5f, mz = cz + CELL * 0.5f;
@@ -502,6 +670,65 @@ void r_draw_lava(float t) {
     if (!lava_ready) return;
     int fr = (int)(t * 4.0f) % WATER_FRAMES;   /* animacion mas lenta que el agua */
     if (fr < 0) fr += WATER_FRAMES;
+#if defined(TC_PC) && !defined(TC_ANDROID)
+    if (r_water_fancy) {
+        /* BUILD 100 (PC): shader de lava como el del agua -- olas
+           grandes de burbujeo por vertice y destellos amarillo-blanco
+           sobre la misma textura animada (misma opcion GRAFICOS) */
+        const float Y = -1.4f, EXT = 19.0f;
+        const int N = 8;
+        float cell = 2.0f * EXT / N;
+        float sub = cell * 0.5f;
+        for (int i = 0; i < N; i++) {
+            for (int j = 0; j < N; j++) {
+                for (int sz2 = 0; sz2 < 2; sz2++) {
+                    for (int sx2 = 0; sx2 < 2; sx2++) {
+                        float ex0 = -EXT + i * cell + sx2 * sub;
+                        float ez0 = -EXT + j * cell + sz2 * sub;
+                        float wx[4] = { ex0, ex0 + sub, ex0, ex0 + sub };
+                        float wz[4] = { ez0, ez0, ez0 + sub, ez0 + sub };
+                        float sxp[4], syp[4], iz[4];
+                        uint32_t col[4];
+                        int ok = 1;
+                        for (int k = 0; k < 4; k++) {
+                            float wv = sinf(wx[k] * 0.42f + t * 2.8f) +
+                                       sinf(wz[k] * 0.37f - t * 2.3f);
+                            float wy = Y + wv * 0.09f;
+                            float sp = sinf(wx[k] * 1.9f - t * 5.1f) *
+                                       sinf(wz[k] * 1.6f + t * 4.3f);
+                            float glint = sp > 0.0f ? sp * sp * sp * sp : 0.0f;
+                            float br = 0.78f + wv * 0.08f + glint * 0.55f;
+                            float rr = br;
+                            float gg = br * (0.63f + glint * 0.34f);
+                            float bb = br * (0.19f + glint * 0.42f);
+                            int R = rr > 1.0f ? 255 : (int)(rr * 255.0f);
+                            int G = gg > 1.0f ? 255 : (int)(gg * 255.0f);
+                            int B = bb > 1.0f ? 255 : (int)(bb * 255.0f);
+                            col[k] = 0xff000000u | ((uint32_t)R << 16) |
+                                     ((uint32_t)G << 8) | (uint32_t)B;
+                            if (!r_project_ex(wx[k], wy, wz[k], &sxp[k], &syp[k], &iz[k])) ok = 0;
+                        }
+                        if (!ok) continue;
+                        pvr_vertex_t q[4];
+                        for (int k = 0; k < 4; k++) {
+                            float z = PVR_ZK * iz[k];
+                            q[k].x = sxp[k]; q[k].y = syp[k];
+                            q[k].z = z < 0.01f ? 0.01f : (z > 500.0f ? 500.0f : z);
+                            q[k].u = (wx[k] + EXT) / 6.0f + 8.0f;
+                            q[k].v = (wz[k] + EXT) / 6.0f + 8.0f;
+                            q[k].argb = col[k];
+                            q[k].oargb = 0;
+                            q[k].flags = (k == 3) ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX;
+                        }
+                        pvr_prim(&hdr_lava[fr], sizeof(pvr_poly_hdr_t));
+                        pvr_prim(q, sizeof(q));
+                    }
+                }
+            }
+        }
+        return;
+    }
+#endif
     draw_tex_plane(hdr_lava, fr, 0xffffa030u);   /* tint naranja */
 }
 
@@ -510,7 +737,7 @@ const pvr_poly_hdr_t *r_hdr_fx(void) { return &hdr_fx; }
 
 void r_set_camera(Camera *cam) {
     Mat4 p, v;
-    mat4_perspective(&p, cam->fovy, 640.0f / 480.0f, R_NEAR, s_far); /* 140 lucha / 280 carreras (BUILD 80) */
+    mat4_perspective(&p, cam->fovy, r_vw / r_vh, R_NEAR, s_far); /* 140 lucha / 280 carreras (BUILD 80) */
     mat4_lookat(&v, cam->eye, cam->center, v3(0, 1, 0));
     mat4_mul(&s_vp, &p, &v);
     s_eye = cam->eye;
@@ -533,8 +760,8 @@ void r_set_camera(Camera *cam) {
 
 static inline void emit_vert(pvr_vertex_t *v, float cx, float cy, float cz, float w, uint32_t argb) {
     float invw = 1.0f / w;
-    v->x = 320.0f + cx * invw * 320.0f;
-    v->y = 240.0f - cy * invw * 240.0f;
+    v->x = r_vw * 0.5f + cx * invw * r_vw * 0.5f;
+    v->y = r_vh * 0.5f - cy * invw * r_vh * 0.5f;
     float z = PVR_ZK * invw;
     v->z = z < 0.01f ? 0.01f : (z > 500.0f ? 500.0f : z);
     v->u = 0.0f; v->v = 0.0f;
@@ -550,7 +777,7 @@ int r_draw_parts(Node *nodes, Part *parts, int nparts) {
         Part *pt = &parts[pi];
         Mesh *m = pt->mesh;
         if (!m) continue;
-        scratch_ensure(m->nv);
+        if (!scratch_ensure(m->nv)) continue;
         int node_faces = 0;
 
         /* OPTIMIZACION (BUILD 58): nodos ocultos por escala 0 (la
@@ -774,7 +1001,7 @@ int r_draw_outline(Node *nodes, Part *parts, int nparts, float scale, uint32_t r
         Part *pt = &parts[pi];
         Mesh *m = pt->mesh;
         if (!m || m->nf < 1) continue;
-        scratch_ensure(m->nv);
+        if (!scratch_ensure(m->nv)) continue;
 
         Mat4 world, mvp;
         mat4_mul(&world, &nodes[pt->node].world, &pt->local);
@@ -816,9 +1043,9 @@ int r_draw_outline(Node *nodes, Part *parts, int nparts, float scale, uint32_t r
                 mat4_point(&mvp, e.x, e.y, e.z, &cx, &cy, &cz, &cw);
                 if (cw < 0.05f) { cx = -1000; cw = 1; cy = cz = 0; }
                 float invw = 1.0f / cw;
-                float sx = 320.0f + cx * invw * 320.0f;
-                float sy = 240.0f - cy * invw * 240.0f;
-                if (sx < -60.0f || sx > 700.0f || sy < -60.0f || sy > 540.0f) {
+                float sx = r_vw * 0.5f + cx * invw * r_vw * 0.5f;
+                float sy = r_vh * 0.5f - cy * invw * r_vh * 0.5f;
+                if (sx < -60.0f || sx > r_vw + 60.0f || sy < -60.0f || sy > r_vh + 60.0f) {
                     cx = -1000; invw = 1; sx = -1000; sy = -1000;
                 }
                 float z = PVR_ZK * invw;
@@ -840,6 +1067,12 @@ void r_draw_shadow(Node *nodes, int node, float half, uint8_t alpha) {
     pvr_vertex_t vt;
     Node *nd = &nodes[node];
     float cx = nd->world.m[3], cy = nd->world.m[7], cz = nd->world.m[11];
+    if (r_dyn_shadow) {   /* BUILD 98 (PC): desplazamiento de sol + culling */
+        float ddx = cx - s_eye.x, ddz = cz - s_eye.z;
+        if (ddx * ddx + ddz * ddz > 180.0f * 180.0f) return;
+        float hgt = 0.55f + (cy > 0.05f ? cy * 0.5f : 0.0f);
+        cx += r_sun_x * hgt; cz += r_sun_z * hgt;
+    }
     float y = cy + 0.012f;
     uint32_t argb = ((uint32_t)alpha << 24);
     float px[4] = { cx - half, cx + half, cx + half, cx - half };
@@ -853,8 +1086,8 @@ void r_draw_shadow(Node *nodes, int node, float half, uint8_t alpha) {
             if (ow < 0.05f) return;
             float invw = 1.0f / ow;
             vt.flags = (i == 3) ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX;
-            vt.x = 320.0f + ox * invw * 320.0f;
-            vt.y = 240.0f - oy * invw * 240.0f;
+            vt.x = r_vw * 0.5f + ox * invw * r_vw * 0.5f;
+            vt.y = r_vh * 0.5f - oy * invw * r_vh * 0.5f;
             float z = PVR_ZK * invw * 1.02f + 0.02f;
             vt.z = z < 0.01f ? 0.01f : z;
             vt.u = 0.0f; vt.v = 0.0f;
@@ -862,5 +1095,36 @@ void r_draw_shadow(Node *nodes, int node, float half, uint8_t alpha) {
             vt.oargb = 0;
             batch[i] = vt;
         }
+    pvr_prim(&hdr_tr, sizeof(hdr_tr));   /* header por tira (regla de las BUILD 17/19): no depender del header anterior */
+    pvr_prim(batch, sizeof(batch));
+}
+
+/* BUILD 98 (PC): mancha de sombra dinamica en un punto del suelo.
+   Sin r_dyn_shadow no hace nada (DC/Android ni la llaman rendir). */
+void r_draw_blob(float x, float y, float z, float half, uint8_t alpha) {
+    if (!r_dyn_shadow || !alpha) return;
+    float ox = x + r_sun_x * 0.45f, oz = z + r_sun_z * 0.45f;
+    float ddx = ox - s_eye.x, ddz = oz - s_eye.z;
+    if (ddx * ddx + ddz * ddz > 180.0f * 180.0f) return;   /* culling propio */
+    float px[4] = { ox - half, ox + half, ox + half, ox - half };
+    float pz[4] = { oz - half, oz - half, oz + half, oz + half };
+    pvr_vertex_t batch[4], vt;
+    for (int i = 0; i < 4; i++) {
+        int zo = i == 2 ? 3 : (i == 3 ? 2 : i);   /* orden Z */
+        float cx2, cy2, cz2, cw;
+        mat4_point(&s_vp, px[zo], y, pz[zo], &cx2, &cy2, &cz2, &cw);
+        if (cw < 0.05f) return;
+        float invw = 1.0f / cw;
+        vt.flags = (i == 3) ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX;
+        vt.x = r_vw * 0.5f + cx2 * invw * r_vw * 0.5f;
+        vt.y = r_vh * 0.5f - cy2 * invw * r_vh * 0.5f;
+        float zz = PVR_ZK * invw * 1.02f + 0.02f;
+        vt.z = zz < 0.01f ? 0.01f : zz;
+        vt.u = 0.0f; vt.v = 0.0f;
+        vt.argb = (uint32_t)alpha << 24;
+        vt.oargb = 0;
+        batch[i] = vt;
+    }
+    pvr_prim(&hdr_tr, sizeof(hdr_tr));
     pvr_prim(batch, sizeof(batch));
 }

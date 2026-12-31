@@ -1,0 +1,2114 @@
+
+=== tres-caidas-dc/pc/pc_platform.c
+1: /*
+2:  * Plataforma PC (Windows): ventana, presentacion 640x480,
+3:  * teclado+XInput -> cont_state_t estilo KOS, audio snd_stream
+4:  * sobre WinMM (22050 Hz mono 8-bit), timer en ms.
+5:  */
+6: #define _WIN32_WINNT 0x0600
+7: #include <windows.h>
+8: #include <mmsystem.h>
+9: /* XInput cargado en runtime (sin lib de import): structs minimos. */
+10: typedef struct { WORD wButtons; BYTE bLeftTrigger, bRightTrigger;
+11:     SHORT sThumbLX, sThumbLY, sThumbRX, sThumbRY; } XINPUT_GAMEPAD_TC;
+12: typedef struct { DWORD dwPacketNumber; XINPUT_GAMEPAD_TC Gamepad; } XINPUT_STATE_TC;
+13: typedef DWORD (WINAPI *PFN_XInputGetState)(DWORD, XINPUT_STATE_TC*);
+14: #define XINPUT_GAMEPAD_DPAD_UP      0x0001
+15: #define XINPUT_GAMEPAD_DPAD_DOWN    0x0002
+16: #define XINPUT_GAMEPAD_DPAD_LEFT    0x0004
+17: #define XINPUT_GAMEPAD_DPAD_RIGHT   0x0008
+18: #define XINPUT_GAMEPAD_START        0x0010
+19: #define XINPUT_GAMEPAD_BACK         0x0020
+20: #define XINPUT_GAMEPAD_A            0x1000
+21: #define XINPUT_GAMEPAD_B            0x2000
+22: #define XINPUT_GAMEPAD_X            0x4000
+23: #define XINPUT_GAMEPAD_Y            0x8000
+24: static PFN_XInputGetState pfnXInputGetState = NULL;
+25: static void tc_load_xinput(void) {
+26:     const char *names[] = { "xinput1_4.dll", "xinput1_3.dll", "xinput9_1_0.dll", NULL };
+27:     for (int i = 0; names[i]; i++) {
+28:         HMODULE m = LoadLibraryA(names[i]);
+29:         if (m) { pfnXInputGetState = (PFN_XInputGetState)GetProcAddress(m, "XInputGetState"); if (pfnXInputGetState) break; }
+30:     }
+31: }
+32: #include <stdint.h>
+33: #include <string.h>
+34: #include <stdlib.h>
+35: #include "dc/maple/controller.h"
+36: #include "dc/maple.h"
+37: #include "dc/sound/stream.h"
+38: #include "dc/video.h"
+39: #include "arch/timer.h"
+40: #include "pc_internal.h"
+41: 
+42: static HWND hwnd = NULL;
+43: static HDC hdc = NULL;
+44: static HBITMAP hbm = NULL;
+45: static BITMAPINFO bmi;
+46: static uint32_t *dib = NULL;
+47: static cont_state_t pad_state;
+48: static volatile int quit_flag = 0;
+49: static struct { uint64_t t0; } tstat;
+50: 
+51: /* --- timer --- */
+52: static LARGE_INTEGER tc_qpc_freq;
+53: uint64_t timer_ms_gettime64(void) {
+54:     /* BUILD 98: QPC (preciso) en vez de GetTickCount64 (cuantizado a
+55:        ~15,6 ms, lo que hacia temblar el dt y el limite de 60 fps) */
+56:     if (tc_qpc_freq.QuadPart == 0) QueryPerformanceFrequency(&tc_qpc_freq);
+57:     if (tc_qpc_freq.QuadPart == 0) return (uint64_t)GetTickCount64();
+58:     LARGE_INTEGER t;
+59:     QueryPerformanceCounter(&t);
+60:     return (uint64_t)(t.QuadPart * 1000 / tc_qpc_freq.QuadPart);
+61: }
+62: 
+63: /* --- video --- */
+64: void vid_set_mode(int mode, int pixel_mode) {
+65:     (void)mode; (void)pixel_mode;
+66: }
+67: 
+68: /* --- maple (mando) --- */
+69: struct tc_maple_device { int id; };
+70: static struct tc_maple_device tc_dev;
+71: static int tc_mdown, tc_mclick, tc_wheel_acc;   /* BUILD 100: declaradas antes de poll_pad (definicion abajo) */
+72: static unsigned tc_keys_idx = 0;
+73: static uint32_t tc_key_state = 0;
+74: 
+75: static uint32_t read_keyboard(void) {
+76:     /* BUILD 94: WASD mueve (menus y gameplay); flechas = alternativo.
+77:        Espacio=A (confirmar/salto), F o J=B (dash), G o K=X (golpe),
+78:        H o L=Y. Enter=A (+Z: JUGAR en el lobby). Q/E siguen siendo los gatillos L/R. */
+79:     uint32_t b = 0;
+80:     SHORT s;
+81:     s = GetAsyncKeyState(VK_LEFT);  if (s & 0x8000) b |= CONT_DPAD_LEFT;
+82:     s = GetAsyncKeyState(VK_RIGHT); if (s & 0x8000) b |= CONT_DPAD_RIGHT;
+83:     s = GetAsyncKeyState(VK_UP);    if (s & 0x8000) b |= CONT_DPAD_UP;
+84:     s = GetAsyncKeyState(VK_DOWN);  if (s & 0x8000) b |= CONT_DPAD_DOWN;
+85:     s = GetAsyncKeyState('W');      if (s & 0x8000) b |= CONT_DPAD_UP;
+86:     s = GetAsyncKeyState('A');      if (s & 0x8000) b |= CONT_DPAD_LEFT;
+87:     s = GetAsyncKeyState('S');      if (s & 0x8000) b |= CONT_DPAD_DOWN;
+88:     s = GetAsyncKeyState('D');      if (s & 0x8000) b |= CONT_DPAD_RIGHT;
+89:     /* BUILD 95: J=golpear (X), K=saltar (A), L=dash (B).
+90:        Alternativos: Espacio=A, F=B, G=X, H=Y. */
+91:     s = GetAsyncKeyState('J');      if (s & 0x8000) b |= CONT_X;
+92:     s = GetAsyncKeyState('K');      if (s & 0x8000) b |= CONT_A;
+93:     s = GetAsyncKeyState('L');      if (s & 0x8000) b |= CONT_B;
+94:     s = GetAsyncKeyState(VK_SPACE); if (s & 0x8000) b |= CONT_A;
+95:     s = GetAsyncKeyState('F');      if (s & 0x8000) b |= CONT_B;
+96:     s = GetAsyncKeyState('G');      if (s & 0x8000) b |= CONT_X;
+97:     s = GetAsyncKeyState('I');      if (s & 0x8000) b |= CONT_Y;
+98:     /* BUILD 96: Enter confirma (A); P = START (pausa / jugar) */
+99:     s = GetAsyncKeyState(VK_RETURN); if (s & 0x8000) b |= CONT_A | CONT_Z;   /* BUILD 99: Enter tambien confirma JUGAR */
+100:     s = GetAsyncKeyState('P');      if (s & 0x8000) b |= CONT_START;
+101:     /* BUILD 98: ESC = salir/pausa (lo procesa main.c en PC) */
+102:     s = GetAsyncKeyState(VK_ESCAPE); if (s & 0x8000) b |= CONT_C;
+103:     return b;
+104: }
+105: 
+106: static void poll_pad(void) {
+107:     memset(&pad_state, 0, sizeof(pad_state));
+108:     /* BUILD 100: minimizado o sin el foco -> controles apagados */
+109:     if (!hwnd || IsIconic(hwnd) || GetForegroundWindow() != hwnd) {
+110:         tc_mdown = 0; tc_mclick = 0; tc_wheel_acc = 0;
+111:         return;
+112:     }
+113:     pad_state.buttons = read_keyboard();
+114:     uint8_t lt = 0, rt = 0;
+115:     SHORT s;
+116:     s = GetAsyncKeyState('Q'); if (s & 0x8000) lt = 255;
+117:     s = GetAsyncKeyState('E'); if (s & 0x8000) rt = 255;
+118:     pad_state.l = lt;
+119:     pad_state.r = rt;
+120:     pad_state.ltrig = lt;
+121:     pad_state.rtrig = rt;
+122:     XINPUT_STATE_TC xs;
+123:     memset(&xs, 0, sizeof(xs));
+124:     if (!pfnXInputGetState) tc_load_xinput();
+125:     if (pfnXInputGetState && pfnXInputGetState(0, &xs) == ERROR_SUCCESS) {
+126:         WORD w = xs.Gamepad.wButtons;
+127:         if (w & XINPUT_GAMEPAD_DPAD_UP) pad_state.buttons |= CONT_DPAD_UP;
+128:         if (w & XINPUT_GAMEPAD_DPAD_DOWN) pad_state.buttons |= CONT_DPAD_DOWN;
+129:         if (w & XINPUT_GAMEPAD_DPAD_LEFT) pad_state.buttons |= CONT_DPAD_LEFT;
+130:         if (w & XINPUT_GAMEPAD_DPAD_RIGHT) pad_state.buttons |= CONT_DPAD_RIGHT;
+131:         if (w & XINPUT_GAMEPAD_A) pad_state.buttons |= CONT_A;
+132:         if (w & XINPUT_GAMEPAD_B) pad_state.buttons |= CONT_B;
+133:         if (w & XINPUT_GAMEPAD_X) pad_state.buttons |= CONT_X;
+134:         if (w & XINPUT_GAMEPAD_Y) pad_state.buttons |= CONT_Y;
+135:         if (w & XINPUT_GAMEPAD_START) pad_state.buttons |= CONT_START;
+136:         if (w & XINPUT_GAMEPAD_BACK) pad_state.buttons |= CONT_C;
+137:         SHORT lx = xs.Gamepad.sThumbLX, ly = xs.Gamepad.sThumbLY;
+138:         const SHORT DZ = 11000;   /* BUILD 100: zona muerta mas grande (sticks con deriva) */
+139:         int jx = 0, jy = 0;
+140:         if (lx > DZ) jx = (lx - DZ) * 127 / (32767 - DZ);
+141:         else if (lx < -DZ) jx = (lx + DZ) * 127 / (32767 - DZ);
+142:         if (ly > DZ) jy = (ly - DZ) * 127 / (32767 - DZ);
+143:         else if (ly < -DZ) jy = (ly + DZ) * 127 / (32767 - DZ);
+144:         /* BUILD 100: clamp antes del cast (el cast int8 desbordaba) */
+145:         if (jx > 127) jx = 127; else if (jx < -127) jx = -127;
+146:         if (jy > 127) jy = 127; else if (jy < -127) jy = -127;
+147:         pad_state.joyx = (int8_t)jx;
+148:         pad_state.joyy = (int8_t)jy;
+149:         if (xs.Gamepad.bLeftTrigger > 30) {
+150:             pad_state.l = xs.Gamepad.bLeftTrigger;
+151:             pad_state.ltrig = xs.Gamepad.bLeftTrigger;
+152:         }
+153:         if (xs.Gamepad.bRightTrigger > 30) {
+154:             pad_state.r = xs.Gamepad.bRightTrigger;
+155:             pad_state.rtrig = xs.Gamepad.bRightTrigger;
+156:         }
+157:     }
+158:     tc_mouse_augment(&pad_state);   /* BUILD 94: mouse en los menus */
+159:     (void)tc_keys_idx; (void)tc_key_state;
+160: }
+161: 
+162: maple_device_t *maple_enum_type(int index, int func) {
+163:     (void)func;
+164:     return (index == 0) ? (maple_device_t *)&tc_dev : NULL;
+165: }
+166: void *maple_dev_status(maple_device_t *dev) {
+167:     (void)dev;
+168:     poll_pad();
+169:     return &pad_state;
+170: }
+171: 
+172: /* --- snd_stream sobre WinMM ---
+173:    Igual que en KOS: el 2o parametro de snd_stream_alloc y los pedidos del
+174:    callback son BYTES (PCM 16 bits mono). Los buffers se rellenan desde
+175:    snd_stream_poll(), en el hilo del juego: la FIFO de audio.c no tiene
+176:    locks y WinMM no permite llamar waveOutWrite desde su callback. */
+177: #define TC_SND_NBUF 4
+178: typedef struct tc_snd {
+179:     snd_stream_cb_t cb;
+180:     int bytes;                    /* por buffer */
+181:     HWAVEOUT hwo;
+182:     WAVEHDR wh[TC_SND_NBUF];
+183:     unsigned char *bufs[TC_SND_NBUF];
+184:     int next;
+185: } tc_snd_t;
+186: 
+187: static tc_snd_t tc_snd_inst;
+188: 
+189: static void tc_snd_fill(tc_snd_t *s, int i) {
+190:     int got = 0;
+191:     void *r = s->cb(s, s->bytes, &got);
+192:     if (!r || got < 0) got = 0;
+193:     if (got > s->bytes) got = s->bytes;
+194:     if (got) memcpy(s->bufs[i], r, (size_t)got);
+195:     memset(s->bufs[i] + got, 0, (size_t)(s->bytes - got));
+196:     waveOutWrite(s->hwo, &s->wh[i], sizeof(WAVEHDR));
+197: }
+198: 
+199: int snd_stream_init(void) {
+200:     memset(&tc_snd_inst, 0, sizeof(tc_snd_inst));
+201:     return 0;
+202: }
+203: 
+204: snd_stream_hnd_t snd_stream_alloc(snd_stream_cb_t cb, int bufsize) {
+205:     tc_snd_inst.cb = cb;
+206:     tc_snd_inst.bytes = (bufsize > 0 ? bufsize : 4096) / 2;
+207:     return &tc_snd_inst;
+208: }
+209: 
+210: int snd_stream_start(snd_stream_hnd_t hnd, int freq, int stereo) {
+211:     tc_snd_t *s = (tc_snd_t *)hnd;
+212:     WAVEFORMATEX wfx;
+213:     memset(&wfx, 0, sizeof(wfx));
+214:     wfx.wFormatTag = WAVE_FORMAT_PCM;
+215:     wfx.nChannels = stereo ? 2 : 1;
+216:     wfx.nSamplesPerSec = (DWORD)freq;
+217:     wfx.wBitsPerSample = 16;
+218:     wfx.nBlockAlign = (WORD)(wfx.nChannels * 2);
+219:     wfx.nAvgBytesPerSec = wfx.nSamplesPerSec * wfx.nBlockAlign;
+220:     if (waveOutOpen(&s->hwo, WAVE_MAPPER, &wfx, 0, 0, CALLBACK_NULL) != MMSYSERR_NOERROR) {
+221:         s->hwo = NULL;
+222:         return -1;
+223:     }
+224:     for (int i = 0; i < TC_SND_NBUF; i++) {
+225:         s->bufs[i] = (unsigned char *)malloc((size_t)s->bytes);
+226:         if (!s->bufs[i]) return -1;
+227:         memset(&s->wh[i], 0, sizeof(s->wh[i]));
+228:         s->wh[i].lpData = (LPSTR)s->bufs[i];
+229:         s->wh[i].dwBufferLength = (DWORD)s->bytes;
+230:         waveOutPrepareHeader(s->hwo, &s->wh[i], sizeof(WAVEHDR));
+231:         tc_snd_fill(s, i);
+232:     }
+233:     s->next = 0;
+234:     return 0;
+235: }
+236: 
+237: int snd_stream_queue_go(snd_stream_hnd_t hnd) { (void)hnd; return 0; }
+238: void snd_stream_poll(snd_stream_hnd_t hnd) {
+239:     tc_snd_t *s = (tc_snd_t *)hnd;
+240:     if (!s || !s->hwo) return;
+241:     for (int i = 0; i < TC_SND_NBUF && (s->wh[s->next].dwFlags & WHDR_DONE); i++) {
+242:         tc_snd_fill(s, s->next);
+243:         s->next = (s->next + 1) % TC_SND_NBUF;
+244:     }
+245: }
+246: void snd_stream_shutdown(void) {
+247:     tc_snd_t *s = &tc_snd_inst;
+248:     if (!s->hwo) return;
+249:     waveOutReset(s->hwo);
+250:     for (int i = 0; i < TC_SND_NBUF; i++) {
+251:         if (s->bufs[i]) waveOutUnprepareHeader(s->hwo, &s->wh[i], sizeof(WAVEHDR));
+252:         free(s->bufs[i]);
+253:         s->bufs[i] = NULL;
+254:     }
+255:     waveOutClose(s->hwo);
+256:     s->hwo = NULL;
+257: }
+258: 
+259: /* --- mouse (BUILD 94): coordenadas cliente -> espacio 640x480 --- */
+260: static int tc_mx = -1, tc_my = -1, tc_mdown = 0, tc_mclick = 0, tc_wheel_acc = 0;
+261: static int tc_client_w = 640, tc_client_h = 480;
+262: static int dib_w = 640, dib_h = 480;   /* BUILD 98: tamano del framebuffer */
+263: extern float r_ui_scale, r_ui_ox, r_ui_oy;   /* render.c */
+264: 
+265: /* rect destino del DIB dentro del cliente (letterbox, misma cuenta en
+312:         SetWindowPos(hwnd, HWND_TOP, 0, 0, 0, 0,
+313:                      SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER);
+314:         tc_fs = 0;
+315:     }
+316: }
+317: 
+318: static LRESULT CALLBACK tc_wndproc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
+319:     if (msg == WM_DESTROY) { quit_flag = 1; PostQuitMessage(0); return 0; }
+320:     if (msg == WM_KEYDOWN) {
+321:         /* BUILD 98: F11 (o Alt+Enter) = pantalla completa, sin repetir */
+322:         if ((wp == VK_F11 ||
+323:              (wp == VK_RETURN && (GetAsyncKeyState(VK_MENU) & 0x8000))) &&
+324:             !(lp & 0x40000000))
+325:             tc_toggle_fullscreen();
+326:         return 0;
+327:     }
+328:     if (msg == WM_ERASEBKGND) return 1;
+329:     if (msg == WM_MOUSEMOVE) {
+330:         tc_mx = (int)(short)LOWORD(lp);
+331:         tc_my = (int)(short)HIWORD(lp);
+332:         return 0;
+333:     }
+395:         AdjustWindowRect(&rc, GetWindowLongPtr(hwnd, GWL_STYLE), FALSE);
+396:         int ww = rc.right - rc.left, wh = rc.bottom - rc.top;
+397:         int sw = GetSystemMetrics(SM_CXSCREEN), sh = GetSystemMetrics(SM_CYSCREEN);
+398:         if (ww > sw) ww = sw;
+399:         if (wh > sh) wh = sh;
+400:         SetWindowPos(hwnd, NULL, 0, 0, ww, wh, SWP_NOMOVE | SWP_NOZORDER);
+401:     }
+402: }
+403: 
+404: void tc_request_quit(void) {
+405:     snd_stream_shutdown();
+406:     ExitProcess(0);
+407: }
+408: 
+409: static void tc_pump_messages(void) {
+410:     MSG msg;
+411:     while (PeekMessage(&msg, NULL, 0, 0, PM_REMOVE)) {
+412:         TranslateMessage(&msg);
+413:         DispatchMessage(&msg);
+414:         if (msg.message == WM_QUIT) quit_flag = 1;
+415:     }
+
+=== tres-caidas-dc/pc/shim/dc/maple/controller.h
+1: /* Shim de <dc/maple/controller.h>: mismos bits que KOS. */
+2: #pragma once
+3: #include <stdint.h>
+4: 
+5: #define CONT_C          (1 << 0)
+6: #define CONT_B          (1 << 1)
+7: #define CONT_A          (1 << 2)
+8: #define CONT_START      (1 << 3)
+9: #define CONT_DPAD_UP    (1 << 4)
+10: #define CONT_DPAD_DOWN  (1 << 5)
+11: #define CONT_DPAD_LEFT  (1 << 6)
+12: #define CONT_DPAD_RIGHT (1 << 7)
+13: #define CONT_Z          (1 << 8)
+14: #define CONT_Y          (1 << 9)
+15: #define CONT_X          (1 << 10)
+16: 
+17: typedef struct cont_state {
+18:     uint32_t buttons;
+19:     int l, r;
+20:     int ltrig, rtrig;
+21:     int joyx, joyy;
+22:     int joy2x, joy2y;
+23: } cont_state_t;
+
+=== tres-caidas-dc/pc/shim/dc/maple.h
+1: #pragma once
+2: #include "dc/maple/controller.h"
+3: 
+4: #define MAPLE_FUNC_CONTROLLER 0x01000000
+5: 
+6: typedef struct tc_maple_device maple_device_t;
+7: maple_device_t *maple_enum_type(int index, int func);
+8: void *maple_dev_status(maple_device_t *dev);
+
+=== tres-caidas-dc/src/main.c
+85: 
+86: static Arena arena;   /* global: el hook de cuerdas lo necesita */
+87: static Tiles tiles;     /* global: start_game elige el mapa (BUILD 62) */
+88: 
+89: static void rope_hook(int u, float x, float z, float nx, float nz, float power) {
+90:     arena_rope_impact(&arena, u, x, z, nx, nz, power);
+91:     audio_sfx(A_ROPE, 0, 0);
+92: }
+93: 
+94: /* ---- estado F4/F5 ---- */
+95: enum { M_LOBBY = 0, M_CHARSEL, M_MODESEL, M_GAME, M_PODIUM, M_LOADING,
+96:        M_SETTINGS, M_TITLE };
+97: 
+284: 
+285: /* impacto de embestida: salpicadura del color del agresor + gelatina
+286:    (la victima se aplasta, el agresor rebota estirado) */
+287: static void power_drop_chair(int vic);   /* power-ups (BUILD 64) */
+288: static void slam_hook(int i, int broke_tile) {
+289:     /* la plancha al caer suena (slam) y si rompe losa, la baldosa */
+290:     audio_sfx(A_SLAM, plys[i].ch, 0);
+291:     if (broke_tile) audio_sfx(A_TILE, plys[i].ch, 0);
+292: }
+293: 
+294: static void hit_hook(int atk_i, int vic_i, float power) {
+295:     /* F9: sin sonido de choque (A_HIT retirado a peticion del usuario).
+296:        Se anota el ultimo agresor (ventana de 5 s, como el original) y,
+297:        en modo cinturon, el golpe roba el cinturon (tope o plancha). */
+298:     plys[vic_i].lastHit = atk_i;
+299:     plys[vic_i].lastHitT = 5.0f;
+300:     if (gm_mode == GM_CINTURON && belt_holder == vic_i && winner == -1) {
+301:         belt_holder = atk_i;
+302:         audio_sfx(A_BELL, atk_i, 0);
+303:     }
+304:     /* la silla se suelta solo ante una embestida de dash (BUILD 64) */
+305:     if (plys[vic_i].sim.chair && plys[atk_i].sim.dashT > 0) {
+306:         plys[vic_i].sim.chair = 0;
+307:         power_drop_chair(vic_i);
+308:     }
+830:     return (int)plys[p].pts;
+831: }
+832: 
+833: static void match_end(int w) {   /* bd(): se acabo la partida */
+834:     winner = w;
+835:     banner_t = 0;
+836:     if (w >= 0) audio_sfx(A_FANFARE, plys[w].ch, 0);
+837: }
+838: 
+839: static void trigger_ko(Ply *P) {   /* KO vertical (el clasico de las 3 caidas) */
+840:     P->ko = 1;
+841:     P->ko_t = 0;
+842:     P->sim.out = 1;
+843:     P->sim.vy = 19.0f;
+844:     fx_ko_burst(P->sim.x, 1.2f, P->sim.z, (int)(P->sim.x * 91 + P->sim.z * 57));
+845:     audio_sfx(A_CAE, P->ch, 0);
+846:     audio_sfx(A_BOOM, P->ch, 0);
+847: }
+848: 
+849: static void belt_reset(void) {   /* vv(): el cinturon vuelve a aparecer */
+850:     belt_holder = -1;
+851:     belt_on = 0;
+852:     belt_in = 0.5f;
+867:             if (P->elim || P->sim.out) continue;
+868:             float dx = P->sim.x - belt_x, dz = P->sim.z - belt_z;
+869:             if (sqrtf(dx * dx + dz * dz) < 0.75f + 0.55f * P->sim.scale &&
+870:                 fabsf(P->sim.y + 0.6f - belt_y) < 1.5f) {
+871:                 belt_on = 0;
+872:                 belt_holder = p;
+873:                 audio_sfx(A_BELL, P->ch, 0);
+874:                 break;
+875:             }
+876:         }
+877:     } else {
+878:         belt_in -= dt;
+879:         if (belt_in <= 0.0f) {
+993:         if (skel_state == 0) {
+994:             if (skel_t >= skel_next) {
+995:                 int k2 = rand() % 4;
+996:                 skel_x = SP[k2][0]; skel_z = SP[k2][1];
+997:                 sim_reset(&skel_sim, skel_x, skel_z);
+998:                 skel_state = 1; skel_t = 0.0f;
+999:                 audio_sfx(A_BOOM, 0, 0);
+1000:             }
+1001:         } else if (skel_state == 1) {
+1002:             float f = skel_t / 1.2f; if (f > 1) f = 1;
+1003:             skel_tomb_y = -1.9f + 1.9f * f;
+1004:             if (skel_t >= 1.2f) { skel_state = 2; skel_t = 0.0f; skel_cd = 1.2f; }
+1005:         } else if (skel_state == 2) {
+1023:             }
+1024:             skel_cd -= dt;
+1025:             if (bi >= 0 && skel_cd <= 0.0f && bd < 5.3f) {
+1026:                 skel_cd = 2.2f;                 /* golpe de esqueleto */
+1027:                 skel_sim.dashT = 0.2f;
+1028:                 fighter_poke(&skel_f, -2.0f);
+1029:                 audio_sfx(A_DASH, 0, 0);
+1030:                 for (int i = 0; i < nply; i++) {
+1031:                     Ply *P = &plys[i];
+1032:                     if (P->elim || P->sim.out) continue;
+1033:                     float dx = P->sim.x - skel_x, dz = P->sim.z - skel_z;
+1034:                     float d = sqrtf(dx * dx + dz * dz);
+1035:                     if (d < 1.9f && d > 0.01f) {
+1041:                         P->sim.stun = 0.35f;
+1042:                         P->lastHit = -1; P->lastHitT = 5.0f;
+1043:                         fighter_poke(P->f, -5.0f);
+1044:                         fx_splat(P->sim.x, P->sim.y + 1.0f, P->sim.z,
+1045:                                  dx / d, dz / d, 0xf5f2ea, 1.0f,
+1046:                                  (int)(P->sim.x * 91 + P->sim.z * 57));
+1047:                         audio_sfx(A_HIT, 1, 0);
+1048:                     }
+1049:                 }
+1050:             }
+1051:             /* contacto con un luchador rapido (dash/plancha): lo tumba */
+1052:             for (int i = 0; i < nply; i++) {
+1053:                 Ply *P = &plys[i];
+1059:                                       P->sim.vz * P->sim.vz);
+1060:                     P->sim.x = skel_x + dx / d * 0.85f;
+1061:                     P->sim.z = skel_z + dz / d * 0.85f;
+1062:                     if (sp2 > 4.5f || P->sim.dashT > 0 || P->sim.slam) {
+1063:                         skel_state = 3; skel_t = 0.0f;
+1064:                         fighter_poke(&skel_f, -5.0f);
+1065:                         audio_sfx(A_BOOM, 0, 0);
+1066:                         fx_splat(skel_x, 1.0f, skel_z, dx / d, dz / d,
+1067:                                  0xf5f2ea, 1.2f, 7);
+1068:                         P->sim.vy = 4.0f;
+1069:                     }
+1070:                 }
+1071:             }
+1224:                 for (int i = 0; i < 2; i++) if (!powers[i].active) {
+1225:                     Tile *tl = &tiles.tiles[pick];
+1226:                     powers[i].active = 1;
+1227:                     powers[i].type = rand() & 1;
+1228:                     powers[i].state = 1; powers[i].t = 0;
+1229:                     powers[i].x = tl->x; powers[i].z = tl->z;
+1230:                     audio_sfx(A_TICK, 0, 0);
+1231:                     break;
+1232:                 }
+1233:             }
+1234:         }
+1235:     }
+1236:     for (int i = 0; i < 2; i++) {
+1258:             nd->pos = v3(pw->x, yy, pw->z);
+1259:             nd->rot = v3(pw->t * 3.0f, pw->t * 9.0f, 0);
+1260:             if (f >= 1.0f) {
+1261:                 pw->state = 3; pw->t = 0;
+1262:                 wn->scl = v3(0, 0, 0);
+1263:                 fx_burst(pw->x, 0.4f, pw->z, FX_PUFF, 10, rand() & 0xffff);
+1264:                 audio_sfx(A_LAND, 0, 0);
+1265:             }
+1266:         } else {                        /* flotando y girando (30 s) */
+1267:             float bob = sinf(pw->t * 2.6f + i * 1.7f) * 0.10f;
+1268:             nd->pos = v3(pw->x, 1.05f + bob, pw->z);
+1269:             nd->rot = v3(0, pw->t * 2.4f + i, 0);
+1270:             if (pw->t > 26.0f) {        /* parpadea antes de expirar */
+1278:                 float dx = P->sim.x - pw->x, dz = P->sim.z - pw->z;
+1279:                 if (dx * dx + dz * dz > 0.90f ||
+1280:                     fabsf(P->sim.y + 0.9f - 1.05f) > 1.25f)
+1281:                     continue;
+1282:                 if (pw->type == 0) {
+1283:                     P->sim.boostT = 7.0f;
+1284:                     audio_sfx(A_JUMP, P->ch, 0);
+1285:                     /* llamarada al recogerlo (BUILD 65) */
+1286:                     fx_burst(P->sim.x, P->sim.y + 0.8f, P->sim.z, FX_BOOM, 18, rand() & 0xffff);
+1287:                     fx_splat(P->sim.x, P->sim.y + 0.4f, P->sim.z, 0.0f, 0.0f, 0xff8a29, 1.8f, rand() & 0xffff);
+1288:                 } else {
+1289:                     if (P->sim.chair) continue;
+1290:                     P->sim.chair = 1;
+1291:                     audio_sfx(A_BELL, P->ch, 0);
+1292:                     fx_burst(P->sim.x, P->sim.y + 0.9f, P->sim.z, FX_STAR, 10, rand() & 0xffff);
+1293:                 }
+1294:                 fighter_poke(P->f, 3.0f);
+1295:                 fx_burst(pw->x, 1.1f, pw->z, FX_PUFF, 10, rand() & 0xffff);
+1296:                 pw->active = 0;
+1297:                 nd->pos = v3(0, -50, 0);
+1367:                 if (d > 6.0f) { met_x *= 6.0f / d; met_z *= 6.0f / d; d = 6.0f; }
+1368:                 if (d < 3.0f) {   /* nunca en el hueco central */
+1369:                     if (d > 0.01f) { met_x *= 3.0f / d; met_z *= 3.0f / d; }
+1370:                     else { met_x = 3.0f; met_z = 0.0f; }
+1371:                 }
+1372:                 met_state = 1; met_t = 0.0f;
+1373:                 audio_sfx(A_TICK, 0, 0);   /* aviso */
+1374:             } else met_t = 0.0f;
+1375:         }
+1376:     } else if (met_state == 1) {
+1377:         float pulse = 2.0f + 0.25f * sinf(met_t * 18.0f);
+1378:         warn_node[0].pos = v3(met_x, 0.05f, met_z);
+1379:         warn_node[0].rot = v3(0, met_t * 2.0f, 0);
+1380:         warn_node[0].scl = v3(1, 1, 1);
+1381:         mat4_compose(&warn_parts[0].local, v3(0, 0, 0), v3(0, 0, 0),
+1382:                      v3(pulse, pulse, pulse));
+1383:         met_node[0].pos.y = -50.0f;
+1384:         if (met_t >= 1.5f) { met_state = 2; met_t = 0.0f; audio_sfx(A_DASH, 0, 0); }
+1385:     } else {
+1386:         float f = met_t / 0.38f; if (f > 1.0f) f = 1.0f;
+1387:         float yy = 13.0f * (1.0f - f * f) + 0.5f;   /* acelerando */
+1388:         met_node[0].pos = v3(met_x + 2.5f * (1.0f - f), yy,
+1389:                              met_z - 1.5f * (1.0f - f));
+1390:         met_node[0].rot = v3(met_t * 20.0f, 0, met_t * 13.0f);
+1393:         fx_burst(met_node[0].pos.x, met_node[0].pos.y + 0.25f, met_node[0].pos.z,
+1394:                  FX_BOOM, 2, rand() & 0xffff);
+1395:         if ((rand() & 3) == 0)
+1396:             fx_splat(met_node[0].pos.x, met_node[0].pos.y + 0.3f, met_node[0].pos.z,
+1397:                      0.0f, 0.0f, 0xff8a29, 0.9f, rand() & 0xffff);
+1398:         if (met_t >= 0.38f) {
+1399:             audio_sfx(A_BOOM, 0, 0);
+1400:             fx_burst(met_x, 0.5f, met_z, FX_BOOM, 44, rand() & 0xffff);
+1401:             fx_burst(met_x, 0.9f, met_z, FX_STAR, 12, rand() & 0xffff);
+1402:             fx_splat(met_x, 0.7f, met_z, 0.6f, 0.8f, 0xff7a18, 2.2f, 11);
+1403:             fx_splat(met_x, 0.4f, met_z, -0.3f, 0.5f, 0xffd8202f, 1.6f, 23);
+1404:             for (int i = 0; i < nply; i++) {
+1405:                 Ply *P = &plys[i];
+1416:                     P->sim.knock = 0.6f; P->sim.stun = 0.4f;
+1417:                     P->lastHit = -1; P->lastHitT = 5.0f;
+1418:                     fighter_poke(P->f, -5.0f);
+1419:                     fx_splat(P->sim.x, P->sim.y + 1.0f, P->sim.z, ux, uz,
+1420:                              0xff7a18, 1.2f,
+1421:                              (int)(P->sim.x * 91 + P->sim.z * 57));
+1422:                     audio_sfx(A_HIT, 1, 0);
+1423:                 }
+1424:             }
+1425:             met_state = 0; met_t = 0.0f; met_next = 4.0f + (rand() % 4);
+1426:             met_node[0].pos.y = -50.0f;
+1427:             warn_node[0].scl = v3(0, 0, 0);
+1428:         }
+1499:             wind_dx = sinf(ang); wind_dz = cosf(ang);
+1500:             for (int i = 0; i < 24; i++) {
+1501:                 wind_reset_streak(i);
+1502:                 wind_s[i] += (rand() % 100) / 7.0f;   /* repartidas */
+1503:             }
+1504:             wind_state = 1; wind_t = 0.0f;
+1505:             audio_sfx(A_DASH, 0, 0);
+1506:         }
+1507:     } else {
+1508:         float sp = (wind_state == 1) ? 11.0f : 17.0f;
+1509:         float px = wind_dz, pz = -wind_dx;
+1510:         for (int i = 0; i < 24; i++) {
+1511:             wind_s[i] += sp * dt;
+1531:             if (wl <= dec || wl < 1e-4f) { wind_vx = wind_vz = 0.0f; }
+1532:             else { float ks = (wl - dec) / wl; wind_vx *= ks; wind_vz *= ks; }
+1533:         }
+1534:         sim_wind_vx = wind_vx; sim_wind_vz = wind_vz;
+1535:         if (wind_state == 1 && wind_t >= 1.2f) {
+1536:             wind_state = 2; wind_t = 0.0f;
+1537:             audio_sfx(A_DASH, 1, 0);
+1538:         } else if (wind_state == 2 && wind_t >= 1.5f) {
+1539:             wind_state = 0; wind_t = 0.0f;
+1540:             wind_next = 8.0f + (rand() % 6);
+1541:         }
+1542:     }
+1543:     rig_update(wind_nodes, 24);
+1551:     if (gm_mode == GM_CARRERAS) r_set_sun(0.14f, -0.10f);
+1552:     else r_set_sun(0.45f, 0.30f);
+1553: #endif
+1554:     if (gm_mode != GM_CARRERAS)
+1555:         for (int p = 0; p < nply; p++) plys[p].sim.yaw = pyaw;
+1556:     mode = M_GAME;
+1557:     audio_sfx(A_BELL, 0, 0);
+1558: }
+1559: 
+1560: /* BUILD 73: al terminar el momento campeon (banner_t >= 3 en GAME) se
+1561:    pasa a M_PODIUM: el ring vuelve entero y todos los luchadores se
+1562:    recolocan para la foto final (ganador al frente festejando, los
+1563:    demas cansados atras; la posesion/animacion va en el update). */
+1908:             fx_splat(V->x, 1.0f, V->z, dx / d, dz / d,
+1909:                      0xff000000u | FIGHTER_MAIN[P->ch], 6.0f, rand() & 0xffff);
+1910:             fighter_poke(plys[q].f, -3.0f);
+1911:         }
+1912:         fx_burst(k->x, 0.4f, k->z, FX_PUFF, 16, rand() & 0xffff);
+1913:         fighter_poke(P->f, -3.0f);
+1914:         audio_sfx(A_BOOM, P->ch, 0);
+1915:     }
+1916:     if (k->shove_cd > 0 || k->spin_t > 0 || k->invuln_t > 0)
+1917:         return;
+1918:     if (in->aim_up && in->act_pressed) {
+1919:         if (k->y <= 0.01f) {
+1920:             k->vy = 8.0f;
+1921:             k->slam_air = 1;
+1922:             k->shove_cd = 0.5f;
+1923:             audio_sfx(A_JUMP, P->ch, 0);
+1924:             /* BUILD 93: bocanada de humo grande y el rival mas
+1925:                cercano (CPU u otro humano) gira 2 s sobre su eje */
+1926:             fx_burst(k->x - sinf(k->yaw) * 1.8f, 0.5f,
+1927:                      k->z - cosf(k->yaw) * 1.8f,
+1928:                      FX_SMOKE, 14, rand() & 0xffff);
+1929:             int bn = -1;
+1938:             }
+1939:             if (bn >= 0) {
+1940:                 KartState *V = &plys[bn].kart;
+1941:                 kart_start_spin(V, 2.0f, 2.0f);
+1942:                 fx_burst(V->x, 0.8f, V->z, FX_SMOKE, 8, rand() & 0xffff);
+1943:                 fighter_poke(plys[bn].f, -2.0f);
+1944:                 audio_sfx(A_BOOM, plys[bn].ch, 0);
+1945:             }
+1946:         }
+1947:         return;
+1948:     }
+1949:     /* empuje lateral por combinacion MANTENIDA: basta sostener
+1950:        L + direccion (con su enfriamiento); sin blanco igual hay
+1970:             fx_splat(V->x, 1.0f, V->z, rx * dir, rz * dir,
+1971:                      0xff000000u | FIGHTER_MAIN[P->ch], 5.0f, rand() & 0xffff);
+1972:             fighter_poke(plys[q].f, -2.5f);
+1973:             hit = 1;
+1974:         }
+1975:         if (hit) {
+1976:             audio_sfx(A_DASH, P->ch, 0);
+1977:             fighter_poke(P->f, 1.5f);
+1978:             kart_apply_impulse(k, -rx * dir, -rz * dir, 1.2f, 0.0f);
+1979:             k->invuln_t = 0.0f;   /* el retroceso no da gracia propia */
+1980:         } else {
+1981:             audio_sfx(A_DASH, P->ch, 0);
+1982:             fighter_poke(P->f, 1.0f);
+1983:             kart_apply_impulse(k, -rx * dir, -rz * dir, 1.0f, 0.0f);
+1984:             k->invuln_t = 0.0f;
+1985:             fx_burst(k->x + rx * dir * 1.3f, 0.5f, k->z + rz * dir * 1.3f,
+1986:                      FX_PUFF, 6, rand() & 0xffff);
+1987:         }
+1995:     {
+1996:         static int cd_prev = 99;
+1997:         if (race_clock < 0) {
+1998:             ai_prev_hop[0] = ai_prev_hop[1] = ai_prev_hop[2] = 0;
+1999:             int n = (int)(-race_clock) + 1;
+2000:             if (n > 3) n = 3;
+2001:             if (n != cd_prev) { cd_prev = n; audio_sfx(A_TICK, 0, 0); }
+2002:         }
+2003:         if (race_clock - dt < 0 && race_clock >= 0) {
+2004:             audio_sfx(A_BELL, 0, 0);
+2005:             cd_prev = 99;
+2006:         }
+2007:     }
+2008:     if (race_hit_cd > 0) race_hit_cd -= dt;
+2009:     if (race_msg_t > 0) race_msg_t -= dt;
+2010: 
+2072:         }
+2073:         if (race_clock < 0) { in.throttle = 0; in.brake = 0; in.hop_pressed = 0; k->vx = 0; k->vz = 0; k->vy = 0; }
+2074:         if (winner >= 0) { in.throttle = 0; in.brake = 0; }
+2075:         float prev_y = k->y;
+2076:         int was_spin = k->spin_t > 0.0f;
+2077:         kart_update(k, &in, dt);
+2078:         if (!was_spin && k->spin_t > 0.0f) audio_sfx(A_BOOM, P->ch, 0);
+2079:         race_kart_action(p, &in, prev_y);
+2080:         P->sim.x = k->x; P->sim.y = k->y; P->sim.z = k->z;
+2081:         P->sim.yaw = k->yaw; P->sim.vx = k->vx; P->sim.vz = k->vz;
+2082:         kart_pose_fighter(P, dt, winner == p);
+2083:         if (k->lap > race_prev_lap[p]) {
+2084:             race_prev_lap[p] = k->lap;
+2085:             if (winner < 0 && p == kart_focus() && k->lap < gm_goal()) {
+2086:                 race_msg_t = 1.8f;
+2087:                 audio_sfx(A_TICK, 0, 0);
+2088:             }
+2089:         }
+2090:         if (winner < 0 && k->lap >= gm_goal()) {
+2091:             k->finished = 1;
+2092:             k->finish_t = race_clock;
+2093:             match_end(p);
+2097:         for (int b = a + 1; b < nply; b++) {
+2098:             float imp = kart_collide(&plys[a].kart, &plys[b].kart);
+2099:             if (imp > 2.5f) {
+2100:                 fighter_poke(plys[a].f, -2.0f);
+2101:                 fighter_poke(plys[b].f, -2.0f);
+2102:                 if (race_hit_cd <= 0) {
+2103:                     audio_sfx(A_BOOM, 0, 0);
+2104:                     race_hit_cd = 0.25f;
+2105:                 }
+2106:             }
+2107:         }
+2108:     if (winner >= 0) {
+2109:         banner_t += dt;
+2190:                 if (click) st->buttons |= CONT_B;   /* volver a la pausa */
+2191:             } else {
+2192:                 if (tc_m_pend == 10) {
+2193:                     if (pause_sel == tc_m_pend_val) { st->buttons |= CONT_A; tc_m_pend = 0; }
+2194:                     else if (tc_m_pulse())
+2195:                         st->buttons |= tc_m_ring(pause_sel, tc_m_pend_val, 3,
+2196:                                                   CONT_DPAD_UP, CONT_DPAD_DOWN);
+2197:                 }
+2198:                 if (click) {
+2199:                     float bx = 160.0f + ui_extra() * 0.5f;
+2200:                     for (int k = 0; k < 3; k++) {
+2201:                         if (!tc_m_in(mx, my, bx, 158.0f + k * 56.0f, 320, 46)) continue;
+2202:                         if (pause_sel == k) st->buttons |= CONT_A;
+2226:         if (click && tc_m_icon(mx, my, 3)) bits |= CONT_Y;
+2227:         if (click && tc_m_in(mx, my, 16, 368, 220, 28)) bits |= CONT_Y; /* linea AJUSTES */
+2228:         if (tc_m_pend == 8) {
+2229:             if (ctrls[0].cur != tc_m_pend_val) {
+2230:                 if (pulse)
+2231:                     bits |= tc_m_ring(ctrls[0].cur, tc_m_pend_val, 3,
+2232:                                       CONT_DPAD_UP, CONT_DPAD_DOWN);
+2233:             } else {
+2234:                 bits |= tc_m_pend_sub == 1 ? CONT_DPAD_LEFT
+2235:                       : tc_m_pend_sub == 2 ? CONT_DPAD_RIGHT : CONT_A;
+2236:                 tc_m_pend = 0;
+2237:             }
+2238:         }
+2239:         {
+2240:             float jl_x2 = 492.0f + ui_extra();   /* BUILD 99: misma geometria que el dibujo */
+2241:             float card_w2 = (jl_x2 - 8.0f - 16.0f - 16.0f) / 3.0f;
+2279:                     bits |= tc_m_ring(vest_tab, tc_m_pend_val, 7, CONT_X, CONT_Y);
+2280:             }
+2281:             if (tc_m_pend == 5) {
+2282:                 if (vest_part_sel == tc_m_pend_val) { bits |= CONT_A; tc_m_pend = 0; }
+2283:                 else if (pulse)
+2284:                     bits |= tc_m_grid(vest_part_sel, tc_m_pend_val, KART_PART_COUNT, 1, 1,
+2285:                                       CONT_DPAD_LEFT, CONT_DPAD_RIGHT,
+2286:                                       CONT_DPAD_UP, CONT_DPAD_DOWN);
+2287:             }
+2288:             /* celdas de la pestana activa */
+2289:             struct tc_cell { float x, y, w, h; int i; } cells[16];
+2290:             int nc = 0, curval = 0, gn = 1, gcols = 1, gstep = 1;
+2291:             if (vest_tab == 0) {
+2292:                 curval = slots[sl].ch; gn = 8; gcols = 2; gstep = 2;
+2342:                 }
+2343:             }
+2344:             if (tc_m_pend == 9) {
+2345:                 if (vest_tab != tc_m_pend_tab || curval == tc_m_pend_val) tc_m_pend = 0;
+2346:                 else if (pulse)
+2347:                     bits |= tc_m_grid(curval, tc_m_pend_val, gn, gcols, gstep,
+2348:                                       CONT_DPAD_LEFT, CONT_DPAD_RIGHT,
+2349:                                       CONT_DPAD_UP, CONT_DPAD_DOWN);
+2350:             }
+2351:             /* tarjeta del luchador = VOLVER (sale del vestidor);
+2352:                icono play = volver; boton PESTANA = pestana siguiente */
+2353:             if (click && tc_m_in(mx, my, 16, 372, 284, 80)) bits |= CONT_B;
+2354:             if (click && tc_m_icon(mx, my, 0)) bits |= CONT_B;
+2355:             if (click && tc_m_in(px, my, 420, 398, 196, 24)) bits |= CONT_Y;
+2358:         int mxe = mx - (int)(ui_extra() * 0.5f);   /* BUILD 99: bloque centrado */
+2359:         if (click && tc_m_icon(mx, my, 3)) bits |= CONT_Y;
+2360:         if (rival_stage) {
+2361:             if (tc_m_pend == 2) {
+2362:                 if (rival_sel == tc_m_pend_val) { bits |= CONT_A; tc_m_pend = 0; }
+2363:                 else if (pulse)
+2364:                     bits |= tc_m_pend_val ? CONT_DPAD_RIGHT : CONT_DPAD_LEFT;
+2365:             }
+2366:             for (int k = 0; k < 2; k++) {
+2367:                 float bx = k == 0 ? 156.0f : 324.0f;
+2368:                 if (!tc_m_in(mxe, my, bx, 206, 160, 64)) continue;
+2369:                 if (click) {
+2370:                     if (rival_sel == k) bits |= CONT_A;
+2388:             }
+2389:             if (tc_m_pend == 7) {
+2390:                 if (ms_row != tc_m_pend_tab) tc_m_pend = 0;
+2391:                 else if (gm_opt[ms_row] == tc_m_pend_val) tc_m_pend = 0;
+2392:                 else if (pulse)
+2393:                     bits |= tc_m_ring(gm_opt[ms_row], tc_m_pend_val, no,
+2394:                                       CONT_DPAD_UP, CONT_DPAD_DOWN);
+2395:             }
+2396:             if (tc_m_pend == 1) {
+2397: #ifdef TC_ANDROID
+2398:                 /* BUILD 97: el tap solo elige; el 2do tap en el modo arranca vs CPU */
+2399:                 if (ms_row == tc_m_pend_val) tc_m_pend = 0;
+2400: #else
+2401:                 if (ms_row == tc_m_pend_val) { bits |= CONT_A; tc_m_pend = 0; }
+2402: #endif
+2403:                 else if (pulse)
+2404:                     bits |= tc_m_ring(ms_row, tc_m_pend_val, 6,
+2405:                                       CONT_DPAD_LEFT, CONT_DPAD_RIGHT);
+2406:             }
+2407:             for (int i = 0; i < 6; i++) {
+2408:                 float x, w;
+2409:                 mode_panel_rect(i, &x, &w);
+2410:                 if (!tc_m_in(mxe, my, x, 45, w + 12, 367)) continue;
+2411:                 if (click && !ondot) {
+2431:         if (set_page == 1) {
+2432:             /* BUILD 98 (PC): mouse en la pagina de graficos (pend 12) */
+2433:             if (tc_m_pend == 12) {
+2434:                 if (gfx_sel == tc_m_pend_val) { tc_m_pend = 0; }
+2435:                 else if (pulse)
+2436:                     bits |= tc_m_ring(gfx_sel, tc_m_pend_val, 6,
+2437:                                       CONT_DPAD_UP, CONT_DPAD_DOWN);
+2438:             }
+2439:             for (int r = 0; r < 5; r++) {
+2440:                 float ry = 166.0f + r * 46.0f;
+2441:                 if (!tc_m_in(mxe, my, 28, ry, 584, 38)) continue;
+2442:                 if (click) {
+2443:                     if (gfx_sel != r) { tc_m_pend = 12; tc_m_pend_val = r; }
+2444:                     else if (mxe < 200) bits |= CONT_DPAD_LEFT;
+2445:                     else if (mxe > 440) bits |= CONT_DPAD_RIGHT;
+2446:                     else bits |= CONT_A;
+2447:                 }
+2448:             }
+2449:             if (tc_m_in(mxe, my, 512, 438, 112, 36)) {
+2450:                 if (click) {
+2451:                     if (gfx_sel == 5) bits |= CONT_A;
+2453:                 }
+2454:             }
+2455:         } else
+2456: #endif
+2457:         {
+2458:         if (set_view == 1) {
+2459:             if (pulse && tc_m_wheel_extra > 0) { bits |= CONT_DPAD_DOWN; tc_m_wheel_extra--; }
+2460:             else if (pulse && tc_m_wheel_extra < 0) { bits |= CONT_DPAD_UP; tc_m_wheel_extra++; }
+2461:             if (click && tc_m_in(mxe, my, 16, 124, 608, 304))
+2462:                 bits |= (my < 276 ? CONT_DPAD_UP : CONT_DPAD_DOWN);
+2463:         }
+2464:         if (tc_m_pend == 3) {
+2465:             if (set_sel == tc_m_pend_val) { bits |= CONT_A; tc_m_pend = 0; }
+2466:             else if (pulse)
+2467:                 bits |= tc_m_ring(set_sel, tc_m_pend_val, SET_N,
+2468:                                   CONT_DPAD_LEFT, CONT_DPAD_RIGHT);
+2469:         }
+2470: #if defined(TC_PC) && !defined(TC_ANDROID)
+2471:         for (int k = 0; k < 5; k++) {
+2472:             float bx3 = 12.0f + k * 124.0f;
+2473:             if (!tc_m_in(mxe, my, bx3, 54, 118, 62)) continue;
+2474:             if (click) {
+2496:     } else if (mode == M_PODIUM) {
+2497:         float byy = 168.0f + (40.0f + nply * 32.0f + 8.0f) + 14.0f;
+2498:         if (tc_m_pend == 4) {
+2499:             if (podium_sel == tc_m_pend_val) { bits |= CONT_A; tc_m_pend = 0; }
+2500:             else if (pulse)
+2501:                 bits |= tc_m_ring(podium_sel, tc_m_pend_val, 3,
+2502:                                   CONT_DPAD_UP, CONT_DPAD_DOWN);
+2503:         }
+2504:         for (int k = 0; k < 3; k++) {
+2505:             if (!tc_m_in(mx, my, 297.0f + ui_extra() * 0.5f, byy + k * 46.0f, 306, 36)) continue;   /* BUILD 99 */
+2506:             if (click) {
+2507:                 if (podium_sel == k) bits |= CONT_A;
+2508:                 else { tc_m_pend = 4; tc_m_pend_val = k; }
+2520: int tc_game_main(int argc, char **argv) {
+2521: #else
+2522: int main(int argc, char **argv) {
+2523: #endif
+2524:     (void)argc; (void)argv;
+2525: 
+2526:     maple_device_t *cont;
+2527:     cont_state_t *st;
+2528:     int finished = 0;
+2529:     TCLOG("[TC] >> main: primer timer_ms_gettime64\n");
+2530:     uint64_t last_ms = timer_ms_gettime64();
+2531:     TCLOG("[TC] << timer de main ok; >> pvr_init\n");
+2532:     uint64_t fps_t0 = last_ms;
+2546:     /* BUILD 98: agua/sombras/cielo/tamano segun los ajustes de graficos */
+2547:     r_water_fancy = gfx_water;
+2548:     r_dyn_shadow = gfx_shadows;
+2549:     r_skybox_on = gfx_skybox;
+2550:     gfx_apply_video();
+2551: #endif
+2552:     TCLOG("[TC] << font_init ok; >> audio_init\n");
+2553:     TCSTAGE(4);   /* AMARILLO: r_init+font_init ok (audio_init pintara AZUL) */
+2554:     audio_init();
+2555:     TCLOG("[TC] << audio_init ok; >> fx_init/ui_init\n");
+2556:     fx_init();
+2557:     ui_init();
+2558:     TCLOG("[TC] << fx/ui_init ok; >> audio_music\n");
+2559:     audio_music(1, 98.0f);
+2560:     TCLOG("[TC] << audio_music ok; >> arena_build\n");          /* el tema del juego (QE del original) */
+2561:     sim_hit_hook = hit_hook;
+2562:     sim_slam_hook = slam_hook;
+2563: 
+2564:     arena_build(&arena);
+2565:     TCLOG("[TC] << arena_build ok; >> tiles_build\n");
+2566:     sim_rope_hook = rope_hook;
+2647: 
+2648:     TCSTAGE(14);   /* LIMA: esqueleto/rocas/viento listos, arranca el loop */
+2649:     while (!finished) {
+2650: #ifdef TC_PS2
+2651:         { static int tc_iter1; if (!tc_iter1) { tc_iter1 = 1; tc_stage(15); } }
+2652: #endif
+2653:         audio_frame();
+2654: #ifdef TC_PS2
+2655:         { static int tc_af1; tc_af1++;
+2656:           if (tc_af1 == 1) tc_stage(20);        /* 1 BARRA (ya existente) */
+2657:           else if (tc_af1 == 2) tc_stage(24); } /* 5 BARRAS: iter2 tras audio_frame */
+2658: #endif
+2659:         uint64_t now = timer_ms_gettime64();
+2660:         float frame_dt = (now - last_ms) / 1000.0f;
+2661:         last_ms = now;
+2662:         if (frame_dt > 0.1f) frame_dt = 0.1f;
+2663:         if (frame_dt <= 0.0f) frame_dt = FIXED_DT;
+2670:         /* --- input de los 3 mandos --- */
+2671:         int in_jump[3] = { 0, 0, 0 }, in_dash[3] = { 0, 0, 0 };
+2672:         int dbg_joy = 0; uint32_t dbg_btn = 0;   /* BUILD 100: lectura de entrada P1 */
+2673:         int in_punch[3] = { 0, 0, 0 };
+2674:         static float in_ix[3] = { 0, 0, 0 }, in_iz[3] = { 0, 0, 0 };   /* persistentes: la IA mantiene rumbo entre ticks */
+2675:         for (int c = 0; c < 3; c++) {
+2676:             cont = maple_enum_type(c, MAPLE_FUNC_CONTROLLER);
+2677:             uint32_t btn = 0;
+2678:             st = NULL;
+2679:             if (cont != NULL) {
+2680:                 st = (cont_state_t *)maple_dev_status(cont);
+2681:                 if (st != NULL) btn = st->buttons;
+2682:             }
+2683:             ctrls[c].connected = (cont != NULL && st != NULL);
+2684:             /* el stick (o las flechas del teclado en Flycast, que mapean
+2685:                al stick) tambien mueve los menus (BUILD 69) */
+2686:             uint32_t sbtn = btn;
+2687:             if (st != NULL) {
+2688:                 if (st->joyx > 22) sbtn |= CONT_DPAD_RIGHT;   /* BUILD 100: umbral con la zona muerta nueva del stick */
+2689:                 else if (st->joyx < -22) sbtn |= CONT_DPAD_LEFT;
+2690:                 if (st->joyy > 40) sbtn |= CONT_DPAD_DOWN;
+2691:                 else if (st->joyy < -40) sbtn |= CONT_DPAD_UP;
+2692:             }
+2693:             if (c == 0) { dbg_btn = btn; dbg_joy = st ? (int)st->joyx : 0; }   /* BUILD 100 */
+2694:             uint32_t press = sbtn & ~prev_btn[c];
+2695:             static int prev_trig_r[3] = { 0, 0, 0 }, prev_trig_l[3] = { 0, 0, 0 };
+2696: 
+2697: #if defined(TC_PC) && !defined(TC_ANDROID)
+2698:             /* BUILD 98 (PC): ESC en menus/titulo/lobby pregunta si salir;
+2699:                en partida actua como START (lo toman los sitios de pausa) */
+2700:             if (c == 0 && ctrls[c].connected) {
+2701:                 if (quit_ask) {
+2702:                     if (press & CONT_A) tc_request_quit();
+2703:                     if (press & (CONT_B | CONT_C)) { quit_ask = 0; audio_sfx(A_TICK, 0, 0); }
+2704:                     prev_btn[c] = sbtn;
+2705:                     continue;
+2706:                 }
+2707:                 if ((press & CONT_C) && mode != M_GAME) {
+2708:                     quit_ask = 1;
+2709:                     audio_sfx(A_TICK, 0, 0);
+2710:                     prev_btn[c] = sbtn;
+2711:                     continue;
+2712:                 }
+2713:             }
+2714: #endif
+2715: 
+2716:             if (mode == M_TITLE) {
+2717:                 /* BUILD 95/96: pantalla de titulo con el juego en
+2718:                    grande; START/A entra al lobby; sin pulsar nada,
+2719:                    a los 10 s arranca la pelea demo (solo CPU) */
+2720:                 if (press & (CONT_A | CONT_START)) {
+2721:                     mode = M_LOBBY;
+2722:                     audio_sfx(A_JOIN, 0, 0);
+2723:                 } else if (c == 0) {
+2724:                     title_t += frame_dt;
+2725:                     if (title_t > 10.0f) start_attract();
+2726:                 }
+2727:                 prev_btn[c] = sbtn;
+2728:                 continue;
+2730:                 if (!ctrls[c].connected) {
+2731:                     for (int i = 0; i < 3; i++)
+2732:                         if (slots[i].claimed == c) slots[i].claimed = -1;
+2733:                     prev_btn[c] = sbtn;
+2734:                     continue;
+2735:                 }
+2736:                 if (press & CONT_DPAD_UP)
+2737:                     { ctrls[c].cur = (ctrls[c].cur + 2) % 3; audio_sfx(A_TICK, 0, 0); }
+2738:                 if (press & CONT_DPAD_DOWN)
+2739:                     { ctrls[c].cur = (ctrls[c].cur + 1) % 3; audio_sfx(A_TICK, 0, 0); }
+2740:                 if (press & (CONT_DPAD_LEFT | CONT_DPAD_RIGHT)) {
+2741:                     /* IZQ/DER: cambiar el luchador del slot bajo el cursor
+2742:                        (si es tuyo o esta libre); el podio se actualiza */
+2743:                     int dir = (press & CONT_DPAD_RIGHT) ? 1 : -1;
+2744:                     int sc = ctrls[c].cur;
+2745:                     if (slots[sc].claimed == -1 ||
+2746:                         slots[sc].claimed == c) {
+2747:                         slots[sc].ch = vest_ch_move(slots[sc].ch, dir, sc);
+2748:                         if (slots[sc].claimed == c)
+2749:                             fighter_build_ext(&fs[slots[sc].ch],
+2750:                                               slots[sc].ch, slots[sc].skin);
+2751:                         audio_sfx(A_TICK, 0, 0);
+2752:                     }
+2753:                 }
+2754: #if defined(TC_PC) && !defined(TC_ANDROID)
+2755:                 /* BUILD 99: Enter en el lobby arranca la partida (JUGAR),
+2756:                    no abre el vestidor; si no hay slot reclamado, A manda */
+2757:                 int enter_play = (press & CONT_Z) && slot_of(c) >= 0;
+2768:                         slots[s].claimed = c;
+2769:                         editor_ctrl = c;
+2770:                         editor_slot = s;
+2771:                         vest_tab = 0;
+2772:                         vest_rot_off = 0.0f;
+2773:                         mode = M_CHARSEL;
+2774:                         audio_sfx(A_JOIN, s, 0);
+2775:                     }
+2776:                 }
+2777:                 if (press & CONT_B) {
+2778:                     int s = ctrls[c].cur;
+2779:                     if (slots[s].claimed == c) slots[s].claimed = -1;
+2780:                 }
+2782:                     /* BUILD 75: Y abre los ajustes (icono de engrane) */
+2783:                     set_return = M_LOBBY;
+2784:                     set_sel = 0;
+2785:                     set_view = 0;
+2786:                     set_page = 0;
+2787:                     mode = M_SETTINGS;
+2788:                     audio_sfx(A_JOIN, 0, 0);
+2789:                 }
+2790:                 if ((press & CONT_START) || enter_play) {
+2791:                     /* B37: el titular (tu P1 en pantalla) es SIEMPRE tu
+2792:                        primera casilla reclamada (la de mas a la izquierda),
+2793:                        no la del cursor: con el cursor, al pulsar START tras
+2794:                        editar la casilla 3, el jugador 1 recibia el
+2825:                     int rt2 = st ? st->rtrig : 0, lt2 = st ? st->ltrig : 0;
+2826:                     #endif
+2827:                     vest_rot_off += ((float)(rt2 - lt2) / 255.0f) * 2.0f * frame_dt;
+2828:                 }
+2829:                 /* rejilla por pestana: IZQ/DER +-1, ARR/ABA +-filas */
+2830:                 int moved = 0;
+2831:                 if (press & CONT_DPAD_LEFT) moved = -1;
+2832:                 if (press & CONT_DPAD_RIGHT) moved = 1;
+2833:                 if (press & CONT_DPAD_UP)
+2834:                     moved = (vest_tab == 0 || vest_tab == 3) ? -2
+2835:                           : (vest_tab == 4) ? -3 : (vest_tab >= 5) ? -1 : -3;
+2836:                 if (press & CONT_DPAD_DOWN)
+2837:                     moved = (vest_tab == 0 || vest_tab == 3) ? 2
+2838:                           : (vest_tab == 4) ? 3 : (vest_tab >= 5) ? 1 : 3;
+2839:                 if (moved) {
+2840:                     if (vest_tab == 0)
+2841:                         slots[s].ch = vest_ch_move(slots[s].ch, moved, s);
+2842:                     else if (vest_tab == 1)
+2856:                         vest_apply_paint(s);
+2857:                     } else if (vest_tab == 6) {
+2858:                         vest_part_sel = (vest_part_sel + moved + KART_PART_COUNT) % KART_PART_COUNT;
+2859:                         if (slots[s].car == 0 && vest_part_sel == 4)
+2860:                             vest_part_sel += (moved > 0) ? 1 : -1;
+2861:                     }
+2862:                     audio_sfx(A_TICK, 0, 0);
+2863:                 }
+2864:                 if (press & CONT_X) {
+2865:                     vest_tab = (vest_tab + 6) % 7;
+2866:                     audio_sfx(A_TICK, 0, 0);
+2867:                 }
+2868:                 if (press & CONT_Y) {
+2869:                     vest_tab = (vest_tab + 1) % 7;
+2870:                     audio_sfx(A_TICK, 0, 0);
+2871:                 }
+2872:                 if (press & CONT_A && vest_tab == 6) {
+2873:                     /* PIEZAS: A activa/desactiva la pieza apuntada (B86) */
+2874:                     slots[s].paint_parts ^= (1 << vest_part_sel);
+2875:                     /* un solo aleron a la vez (BUILD 90) */
+2876:                     if (slots[s].paint_parts & 1) slots[s].paint_parts &= ~2;
+2877:                     if (slots[s].paint_parts & 2) slots[s].paint_parts &= ~1;
+2878:                     if (slots[s].paint_parts & 4) slots[s].paint_parts &= ~8;
+2879:                     if (slots[s].paint_parts & 8) slots[s].paint_parts &= ~4;
+2880:                     vest_apply_paint(s);
+2881:                     audio_sfx(A_TICK, 0, 0);
+2882:                 } else if (press & CONT_A) {
+2883:                     /* BUILD 94(DC)/95(PC): A confirma la eleccion SIN
+2884:                        salir del vestidor: se puede seguir editando
+2885:                        (pestanas, traje, auto...) sin volver a entrar.
+2886:                        Para salir: boton VOLVER (B) o START. */
+2887:                     audio_sfx(A_TICK, 0, 0);
+2888:                 } else if (press & (CONT_START | CONT_B)) {
+2889:                     fighter_build_ext(&fs[slots[s].ch], slots[s].ch, slots[s].skin);
+2890:                     ctrls[c].cur = s;
+2891:                     editor_ctrl = -1;
+2892:                     editor_slot = -1;
+2893:                     mode = M_LOBBY;
+2910:                     /* BUILD 75: ajustes sin perder el modo apuntado */
+2911:                     set_return = M_MODESEL;
+2912:                     set_sel = 0;
+2913:                     set_view = 0;
+2914:                     set_page = 0;
+2915:                     mode = M_SETTINGS;
+2916:                     audio_sfx(A_JOIN, 0, 0);
+2917:                 } else if (rival_stage) {
+2918:                     /* paso 2 (BUILD 68): contra la maquina o contra amigos */
+2919:                     if (press & (CONT_DPAD_LEFT | CONT_DPAD_RIGHT)) {
+2920:                         rival_sel ^= 1;
+2921:                         audio_sfx(A_TICK, 0, 0);
+2922:                     }
+2923:                     if (press & CONT_A || press & CONT_START) {
+2924:                         mode_vs_ai = (rival_sel == 0);
+2925:                         rival_stage = 0;
+2926:                         gm_mode = ms_row;
+2927:                         start_game(mode_vs_ai);
+2928:                     } else if (press & CONT_B) {
+2929:                         rival_stage = 0;
+2930:                     }
+2931:                 } else {
+2932:                     if (press & (CONT_DPAD_LEFT | CONT_DPAD_RIGHT)) {
+2933:                         ms_row = (ms_row + ((press & CONT_DPAD_RIGHT) ? 1 : 5)) % 6;
+2934:                         audio_sfx(A_TICK, 0, 0);
+2935:                     }
+2936:                     if (press & (CONT_DPAD_UP | CONT_DPAD_DOWN)) {
+2937:                         int no = GM_NOPTS[ms_row];
+2938:                         if (no > 0) {
+2939:                             int dir = (press & CONT_DPAD_DOWN) ? 1 : -1;
+2940:                             gm_opt[ms_row] = (gm_opt[ms_row] + dir + no) % no;
+2941:                             audio_sfx(A_TICK, 0, 0);
+2942:                         }
+2943:                     }
+2944:                     if (press & (CONT_A | CONT_START)) {
+2945:                         /* BUILD 93: CARRERAS tambien elige rival
+2946:                            (VS CPU llena la grilla de 3; VS OP suma
+2947:                            solo 1 CPU si hay un solo humano) */
+2948:                         rival_sel = mode_vs_ai ? 0 : 1;
+2949:                         rival_stage = 1;
+2950:                         audio_sfx(A_JOIN, 0, 0);
+2951:                     }
+2952:                     if (press & CONT_B) mode = M_LOBBY;
+2953:                 }
+2954:             } else if (mode == M_SETTINGS && ctrls[c].connected) {
+2955:                 /* BUILD 75: ajustes - cualquier mando navega;
+2956:                    A/START activa; B vuelve a la pantalla anterior.
+2957:                    BUILD 98: pagina GRAFICOS (solo PC). */
+2958: #if defined(TC_PC) && !defined(TC_ANDROID)
+2959:                 if (set_page == 1) {
+2960:                     if (press & CONT_DPAD_UP) {
+2961:                         gfx_sel = (gfx_sel + 5) % 6;
+2962:                         audio_sfx(A_TICK, 0, 0);
+2963:                     } else if (press & CONT_DPAD_DOWN) {
+2964:                         gfx_sel = (gfx_sel + 1) % 6;
+2965:                         audio_sfx(A_TICK, 0, 0);
+2966:                     }
+2967:                     if (press & CONT_DPAD_LEFT) { gfx_cycle(gfx_sel, -1); audio_sfx(A_TICK, 0, 0); }
+2968:                     else if (press & CONT_DPAD_RIGHT) { gfx_cycle(gfx_sel, 1); audio_sfx(A_TICK, 0, 0); }
+2969:                     if (press & (CONT_A | CONT_START)) {
+2970:                         if (gfx_sel == 5) set_page = 0;
+2971:                         else { gfx_cycle(gfx_sel, 1); audio_sfx(A_TICK, 0, 0); }
+2972:                     } else if (press & CONT_B) {
+2973:                         set_page = 0;
+2974:                     }
+2975:                     prev_btn[c] = sbtn;
+2976:                 } else
+2977: #endif
+2978:                 {
+2979:                 if (set_view == 1 && (press & CONT_DPAD_UP)) {
+2980:                     if (set_help_scroll > 0) {
+2981:                         set_help_scroll--;
+2982:                         audio_sfx(A_TICK, 0, 0);
+2983:                     }
+2984:                 } else if (press & (CONT_DPAD_LEFT | CONT_DPAD_UP)) {
+2985:                     set_sel = (set_sel + SET_N - 1) % SET_N;
+2986:                     audio_sfx(A_TICK, 0, 0);
+2987:                 }
+2988:                 if (set_view == 1 && (press & CONT_DPAD_DOWN)) {
+2989:                     if (set_help_scroll < 5) {
+2990:                         set_help_scroll++;
+2991:                         audio_sfx(A_TICK, 0, 0);
+2992:                     }
+2993:                 } else if (press & (CONT_DPAD_RIGHT | CONT_DPAD_DOWN)) {
+2994:                     set_sel = (set_sel + 1) % SET_N;
+2995:                     audio_sfx(A_TICK, 0, 0);
+2996:                 }
+2997:                 if (press & (CONT_A | CONT_START)) {
+2998:                     if (set_sel == 0) {                  /* SONIDO */
+2999:                         audio_set_sfx(!audio_sfx_on());
+3000:                         if (audio_sfx_on()) audio_sfx(A_TICK, 0, 0);
+3001:                     } else if (set_sel == 1) {           /* MUSICA */
+3002:                         audio_music(audio_music_on() ? 0 : 1, 98.0f);
+3003:                         audio_sfx(A_TICK, 0, 0);
+3004: #if defined(TC_PC) && !defined(TC_ANDROID)
+3005:                     } else if (set_sel == 2) {           /* GRAFICOS */
+3006:                         set_page = 1;
+3007:                         gfx_sel = 0;
+3008:                         audio_sfx(A_TICK, 0, 0);
+3009: #endif
+3010:                     } else if (set_sel == SET_CTL) {     /* CONTROLES */
+3011:                         set_view = 0;
+3012:                         audio_sfx(A_TICK, 0, 0);
+3013:                     } else if (set_sel == SET_HOW) {     /* COMO SE JUEGA */
+3014:                         set_view = 1;
+3015:                         set_help_scroll = 0;
+3016:                         audio_sfx(A_TICK, 0, 0);
+3017:                     } else {                             /* VOLVER */
+3018:                         mode = set_return;
+3019:                     }
+3020:                 } else if (press & CONT_B) {
+3021:                     mode = set_return;
+3022:                 }
+3023:                 prev_btn[c] = sbtn;
+3024:                 }
+3025:             } else if (mode == M_PODIUM && ctrls[c].connected) {
+3026:                 /* podio final (BUILD 73): cualquier mando elige; A/START
+3027:                    confirma (revancha / cambiar modo / cambiar luchador) */
+3028:                 if (press & CONT_DPAD_UP) {
+3029:                     podium_sel = (podium_sel + 2) % 3;
+3030:                     audio_sfx(A_TICK, 0, 0);
+3031:                 }
+3032:                 if (press & CONT_DPAD_DOWN) {
+3033:                     podium_sel = (podium_sel + 1) % 3;
+3034:                     audio_sfx(A_TICK, 0, 0);
+3035:                 }
+3036:                 if (press & (CONT_A | CONT_START)) {
+3037:                     audio_sfx(A_JOIN, 0, 0);
+3038:                     if (podium_sel == 0) {
+3039:                         start_game(mode_vs_ai);       /* revancha */
+3040:                     } else if (podium_sel == 1) {     /* cambiar modo */
+3041:                         ms_row = gm_mode;
+3042:                         ms_sel_f = (float)gm_mode;
+3043:                         modo_camx = MODE_CAMX[gm_mode];
+3095:                     /* menu de pausa (BUILD 73): titulo grande + 3 botones
+3096:                        (Seguir luchando / Como se juega / Salir al menu);
+3097:                        D-pad elige, A confirma; B/START reanuda directo. */
+3098:                     if (pause_help) {
+3099:                         if (press & (CONT_A | CONT_B | CONT_START | ESC_BITS)) {
+3100:                             pause_help = 0;
+3101:                             audio_sfx(A_TICK, 0, 0);
+3102:                         }
+3103:                     } else {
+3104:                         if (press & CONT_DPAD_UP) {
+3105:                             pause_sel = (pause_sel + 2) % 3;
+3106:                             audio_sfx(A_TICK, 0, 0);
+3107:                         }
+3108:                         if (press & CONT_DPAD_DOWN) {
+3109:                             pause_sel = (pause_sel + 1) % 3;
+3110:                             audio_sfx(A_TICK, 0, 0);
+3111:                         }
+3112:                         if (press & CONT_A) {
+3113:                             if (pause_sel == 0) {
+3114:                                 paused = 0;           /* Seguir luchando */
+3115:                             } else if (pause_sel == 1) {
+3116:                                 pause_help = 1;       /* Como se juega */
+3117:                                 audio_sfx(A_TICK, 0, 0);
+3118:                             } else {                  /* Salir al menu */
+3119:                                 paused = 0;
+3120:                                 pause_help = 0;
+3121:                                 mode = M_LOBBY;
+3122:                                 tiles_reset(&tiles);
+3123:                                 banner_t = 0;
+3132:                 /* START abre la pausa para CUALQUIER jugador conectado,
+3133:                    aunque este eliminado (B35), en todos los modos. */
+3134:                 if ((press & (CONT_START | ESC_BITS)) && winner == -1) {
+3135:                     paused = 1;
+3136:                     pause_sel = 0;
+3137:                     pause_help = 0;
+3138:                     audio_sfx(A_TICK, 0, 0);
+3139:                     prev_btn[c] = sbtn;
+3140:                     continue;
+3141:                 }
+3142:                 for (int p = 0; p < nply; p++) {
+3143:                     if (plys[p].ctrl != c || plys[p].elim) continue;
+3144:                     in_ix[p] = in_iz[p] = 0.0f;
+3145:                     if (gm_mode == GM_CARRERAS) {
+3146:                         /* BUILD 79: A acelera, B frena, R (gatillo der.)
+3147:                            salto/derrape, L (gatillo izq.) accion */
+3148:                         KartInput *ki = &kart_in[p];
+3149:                         memset(ki, 0, sizeof(*ki));
+3150:                         ki->steer = ((btn & CONT_DPAD_RIGHT) ? 1.0f : 0.0f)
+3151:                                   - ((btn & CONT_DPAD_LEFT) ? 1.0f : 0.0f);
+3152:                         if (st != NULL && fabsf(st->joyx) > 15)
+3153:                             ki->steer = st->joyx / 126.0f;
+3154:                         ki->steer = -ki->steer;   /* BUILD 88: izq/der */
+3155:                         ki->throttle = (btn & CONT_A) ? 1.0f : 0.0f;
+3156:                         ki->brake = (btn & CONT_B) ? 1.0f : 0.0f;
+3157:                         #ifdef TC_PS2
+3158:                         int rt = st ? st->r : 0, lt = st ? st->l : 0;
+3159:                         #else
+3165:                         prev_trig_r[c] = ki->hop_held;
+3166:                         ki->act_held = (lt > 50) || (btn & CONT_X);
+3167:                         /* respaldo teclado: X = L si el gatillo no llega */
+3168:                         /* L+direccion: vale soltar L o apretar la
+3169:                            direccion con L ya mantenido (BUILD 80) */
+3170:                         ki->act_pressed = ((ki->act_held && !prev_trig_l[c]) ||
+3171:                             (ki->act_held && (press & (CONT_DPAD_LEFT |
+3172:                                                       CONT_DPAD_RIGHT |
+3173:                                                       CONT_DPAD_UP)))) ? 1 : 0;
+3174:                         prev_trig_l[c] = ki->act_held;
+3175:                         ki->aim_left = (sbtn & CONT_DPAD_LEFT) != 0;
+3176:                         ki->aim_right = (sbtn & CONT_DPAD_RIGHT) != 0;
+3177:                         ki->aim_up = (sbtn & CONT_DPAD_UP) != 0;
+3178:                         ki->aim_down = (sbtn & CONT_DPAD_DOWN) != 0;
+3179:                     }   /* humano: parte de cero cada frame */
+3180:                     if ((btn & CONT_A) && !(prev_btn[c] & CONT_A)) {
+3181:                         in_jump[p] = 1;
+3182:                         if (gm_mode != GM_CARRERAS) audio_sfx(A_JUMP, plys[p].ch, 0);
+3183:                     }
+3184:                     if ((btn & CONT_B) && !(prev_btn[c] & CONT_B)) {
+3185:                         in_dash[p] = 1;
+3186:                         if (gm_mode != GM_CARRERAS) audio_sfx(A_DASH, plys[p].ch, 0);
+3187:                     }
+3188:                     if ((btn & CONT_X) && !(prev_btn[c] & CONT_X))
+3189:                         in_punch[p] = 1;   /* golpe X (BUILD 62) */
+3190:                     if (btn & CONT_DPAD_LEFT)  in_ix[p] -= 1;
+3191:                     if (btn & CONT_DPAD_RIGHT) in_ix[p] += 1;
+3192:                     if (btn & CONT_DPAD_UP)    in_iz[p] -= 1;
+3193:                     if (btn & CONT_DPAD_DOWN)  in_iz[p] += 1;
+3194:                     if (st->joyx > 40 || st->joyx < -40) in_ix[p] += st->joyx / 126.0f;
+3195:                     if (st->joyy > 40 || st->joyy < -40) in_iz[p] += st->joyy / 126.0f;
+3196:                 }
+3197:             }
+3198:             prev_btn[c] = sbtn;
+3199:         }
+3200: 
+3221:                     arena_set_rope_drop(&arena, rope_drop_anim);
+3222:                     sim_ropes_on = (cur_map != 1 && rope_drop_anim < 0.35f);
+3223:                     if (!phase_down && match_elapsed >= 30.0f) {
+3224:                         phase_down = 1;
+3225:                         phase_next = match_elapsed + 10.0f;
+3226:                         banner_phase_t = 2.6f;
+3227:                         audio_sfx(A_BELL, 0, 0);
+3228:                     }
+3229:                     if (phase_down && match_elapsed >= phase_next) {
+3230:                         int bi;
+3231:                         phase_next += 10.0f;
+3232:                         bi = tiles_phase_break(&tiles);
+3233:                         if (bi >= 0) {
+3234:                             fx_burst(tiles.tiles[bi].x, 0.3f,
+3235:                                      tiles.tiles[bi].z, FX_PUFF, 10,
+3236:                                      rand() & 0xffff);
+3237:                             audio_sfx(A_CRACK, 0, 0);
+3238:                         }
+3239:                     }
+3240:                     if (banner_phase_t > 0.0f) banner_phase_t -= frame_dt;
+3241:                 } else {
+3242:                     sim_ropes_on = (cur_map != 1);
+3243:                 }
+3251:                 P->sim.yaw += 7.0f * frame_dt;
+3252:                 if ((int)(P->ko_t * 12.0f) & 1) fighter_poke(P->f, -3.0f);
+3253:                 if (P->ko_t > 0.9f) {
+3254:                     P->ko = 0;
+3255:                     P->elim = 1;
+3256:                     P->sim.active = 0;
+3257:                     audio_sfx(A_FALL, P->ch, 0);
+3258:                 }
+3259:             }
+3260:             ai_tick++;
+3261:             for (int p = 0; p < nply; p++)
+3262:                 if (plys[p].ctrl < 0 && !plys[p].elim && !frozen) {
+3263:                     int j0 = in_jump[p], d0 = in_dash[p];
+3264:                     if ((ai_tick + p) % 3 == 0)   /* 20 Hz con dt x3 (BUILD 66) */
+3265:                         ai_input(&plys[p], frame_dt * 3.0f, &in_ix[p], &in_iz[p],
+3266:                                  &in_jump[p], &in_dash[p], &in_punch[p]);
+3267:                     if (in_jump[p] && !j0) audio_sfx(A_JUMP, plys[p].ch, 0);
+3268:                     if (in_dash[p] && !d0) audio_sfx(A_DASH, plys[p].ch, 0);
+3269:                 }
+3270:             for (int p = 0; p < nply; p++) {
+3271:                 Ply *P = &plys[p];
+3272:                 if (P->elim || P->ko || frozen) continue;
+3273:                 float ix = in_ix[p], iz = in_iz[p];
+3274:                 if (P->ctrl >= 0) {
+3342:                     T->knock = kind == 3 ? 0.65f : kind == 2 ? 0.58f : kind == 1 ? 0.50f : 0.45f;
+3343:                     T->ioIv = 0.75f;
+3344:                     T->grounded = 0;
+3345:                     S->punchDone = 1;
+3346:                     sim_hit_hook(p, q, pw);
+3347:                     A->golpes++;                    /* BUILD 73: golpe X */
+3348:                     audio_sfx(A_HIT, A->ch, 0);
+3349:                     break;
+3350:                 }
+3351:             }
+3352:             tiles_update(&tiles, frame_dt);
+3353:             arena_update(&arena, frame_dt);
+3354:             if (!paused) {   /* la pausa congela los peligros del mapa */
+3376:                 if (P->sim.slam && !P->prev_slam_on) P->planchas++;
+3377:                 P->prev_slam_on = P->sim.slam;
+3378:                 /* baldosa de hielo pisada (mapa nevado): se agrieta */
+3379:                 if (!P->elim && !P->sim.out && P->sim.grounded) {
+3380:                     int ti = tiles_at(&tiles, P->sim.x, P->sim.z);
+3381:                     if (ti >= 0 && tiles_ice_touch(&tiles, ti))
+3382:                         audio_sfx(A_CRACK, P->ch, 0);
+3383:                 }
+3384:                 if (P->elim) continue;
+3385:                 if (P->sim.dashT > 0 && !P->stretch) {
+3386:                     fighter_poke(P->f, 3.2f);
+3387:                     P->stretch = 1;
+3388:                 }
+3409:             /* --- estado de partida segun el modo (F9) --- */
+3410:             if (winner == -1 && !paused) {
+3411:                 if (gm_mode == GM_TIEMPO && !golden_point) {
+3412:                     match_clock -= frame_dt;
+3413:                     if (match_clock <= 0.0f) {
+3414:                         match_clock = 0;
+3415:                         audio_sfx(A_BELL, 0, 0);   /* suena la campana */
+3416:                         int w = leader_by_pts();
+3417:                         if (w >= 0) match_end(w);
+3418:                         else golden_point = 1;   /* empate: vale el proximo punto */
+3419:                     }
+3420:                 } else if (gm_mode == GM_INFINITO) {
+3421:                     match_clock += frame_dt;
+3440:                     for (int p = 0; p < nply; p++)
+3441:                         if (plys[p].elim) ec++; else last = p;
+3442:                     if (ec == nply - 1 && last >= 0) {
+3443:                         round_winner = last;
+3444:                         plys[last].wins++;
+3445:                         if (plys[last].wins >= gm_goal()) match_end(last);
+3446:                         else { round_over_t = 2.4f; audio_sfx(A_BELL, 0, 0); }
+3447:                     } else if (ec == nply) {
+3448:                         /* todos eliminados a la vez: elegir uno al azar
+3449:                            entre los eliminados define al ganador */
+3450:                         int cand[3], nc = 0;
+3451:                         for (int p2 = 0; p2 < nply; p2++)
+3452:                             if (plys[p2].elim) cand[nc++] = p2;
+3453:                         if (nc > 0) {
+3454:                             int w2 = cand[rand() % nc];
+3455:                             round_winner = w2;
+3456:                             plys[w2].wins++;
+3457:                             if (plys[w2].wins >= gm_goal()) match_end(w2);
+3458:                             else { round_over_t = 2.4f; audio_sfx(A_BELL, 0, 0); }
+3459:                         }
+3460:                     }
+3461:                 }
+3462:             }
+3463:             if (gm_mode == GM_VIDAS && winner == -1 && alive_left <= 1) {
+3464:                 if (alive_left == 1) {
+3798:                        : ((mode == M_GAME || mode == M_PODIUM || mode == M_LOADING) && cur_map == 1) ? 3
+3799:                        : ((mode == M_GAME || mode == M_PODIUM || mode == M_LOADING) && cur_map == 2) ? 4
+3800:                        : ((mode == M_GAME || mode == M_PODIUM || mode == M_LOADING) && cur_map == 3) ? 5
+3801:                        : ((mode == M_GAME || mode == M_PODIUM || mode == M_LOADING) && cur_map == 4) ? 6
+3802:                        : ((mode == M_GAME || mode == M_PODIUM || mode == M_LOADING) && cur_map == 5) ? 7
+3803:                        : ((mode == M_GAME || mode == M_PODIUM || mode == M_LOADING) && cur_map == 6) ? 8 : 0)));
+3804:         audio_crowd(((mode == M_GAME || mode == M_PODIUM || mode == M_LOADING) && gm_mode != GM_CARRERAS) ? 0.8f : 0.0f);
+3805: 
+3806:         fx_update(frame_dt);
+3807: 
+3808:         uint64_t cpu_t0 = timer_ms_gettime64();
+3809:         pvr_wait_ready();
+3810:         r_budget_begin(gm_mode == GM_CARRERAS ? 120000 : 30000);   /* BUILD 81: Acapulco dibuja mas */
+4637: #if defined(TC_PC) && !defined(TC_ANDROID)
+4638:             {
+4639:                 /* BUILD 98 (PC): 5 tarjetas (entra GRAFICOS), mas angostas */
+4640:                 const char *ct[5] = { "SONIDO", "MUSICA", "GRAFICOS",
+4641:                                       "CONTROLES", "COMO JUGAR" };
+4642:                 const char *cs[5];
+4643:                 cs[0] = audio_sfx_on() ? "Encendido" : "Apagado";
+4644:                 cs[1] = audio_music_on() ? "Encendida" : "Apagada";
+4645:                 cs[2] = "Ver";
+4646:                 cs[3] = "Ver";
+4647:                 cs[4] = "Ver";
+4648:                 for (int k = 0; k < 5; k++) {
+4649:                     float bx3 = 12.0f + (float)k * 124.0f;
+4650:                     int sel = (k == set_sel);
+4656:             }
+4657: #else
+4658:             {
+4659:                 const char *ct[4] = { "SONIDO", "MUSICA", "CONTROLES",
+4660:                                       "COMO JUGAR" };
+4661:                 const char *cs[4];
+4662:                 cs[0] = audio_sfx_on() ? "Encendido" : "Apagado";
+4663:                 cs[1] = audio_music_on() ? "Encendida" : "Apagada";
+4664:                 cs[2] = "Ver";
+4665:                 cs[3] = "Ver";
+4666:                 for (int k = 0; k < 4; k++) {
+4667:                     float bx3 = 16.0f + (float)k * 156.0f;
+4668:                     int sel = (k == set_sel);
+4669:                     ui_panel(bx3, 54, 148, 62,
+5343:             fps_t0 = now;
+5344:         }
+5345:     }
+5346: 
+5347:     for (int i = 0; i < 8; i++) fighter_free(&fs[i]);
+5348:     fighter_free(&pv);
+5349:     audio_shutdown();
+5350:     pvr_shutdown();
+5351:     return 0;
+5352: }
+
+=== tres-caidas-dc/src/audio.c
+1: /*
+2:  * AUDIO — port del sistema procedural del original (WebAudio hi()/Qt/Yn
+3:  * y el secuenciador QE/Tm). Todo se sintetiza en SH4 y sale por un
+4:  * stream PCM 22050 Hz mono a AICA (snd_stream de KOS).
+5:  *
+6:  *   - MUSICA: secuenciador de 8 compases x 8 pasos verbatim: percusion
+7:  *     (bandpass noise + sub), bajo triangle jE[], acordes square JE[],
+8:  *     melodía sawtooth KE[] (+12 en la 3a repeticion), swing .94/1.06.
+9:  *   - SFX verbatim: jump/dash/hit/slam/land/rope/crack/tile/bell/
+10:  *     fanfare/join/tick/cae/boom/fall — con el pitch ba[] por luchador.
+11:  *   - AMBIENTE: cama de ruido bandpass 520 Hz (el publico), mas fuerte
+12:  *     en partida (py(n) del original).
+13:  *
+14:  * En host (test/dump) todo es no-op.
+15:  */
+16: #include "audio.h"
+17: 
+18: #if (defined(__DREAMCAST__) || defined(TC_PC)) && !defined(AU_NO)
+19: #if defined(__DREAMCAST__)
+20: #include <kos.h>
+21: #endif
+22: #include <stdint.h>
+23: #include <dc/sound/stream.h>
+24: #define AU_ON 1
+25: #else
+26: #define AU_ON 0
+27: typedef void *snd_stream_hnd_t;
+28: #endif
+29: 
+30: #include <math.h>
+31: #include <string.h>
+32: #include <stdlib.h>
+33: 
+34: #ifndef M_PI
+35: #define M_PI 3.14159265358979323846
+36: #endif
+37: 
+38: #define AU_HZ 22050
+39: #define AU_MAXV 48
+40: 
+41: /* ---- voz Qt: osc con rampa exponencial de freq y decay exponencial ---- */
+42: typedef struct {
+43:     int on;
+44:     int type;           /* 0 sine, 1 square, 2 triangle, 3 sawtooth, 4 noise */
+45:     float f0, f1;       /* Hz */
+46:     float t, dur;       /* segundos transcurridos / total */
+47:     float delay;        /* retardo antes de sonar (fanfarria melodica) */
+48:     float gain;
+49:     float flt_f0, flt_f1, flt_q;  /* para noise (bandpass) */
+50:     /* estado */
+51:     float ph;
+52:     float bp_l, bp_b;   /* state-variable filter */
+53:     float det;          /* segunda voz detune (par de osciladores) */
+54: } AuV;
+55: static AuV V[AU_MAXV];
+56: 
+57: static float bed_t;              /* fase del publico */
+58: static float bed_l, bed_b;       /* SVF del publico */
+59: static float bed_gain = 0.03f;   /* py(n) */
+60: static int music_on = 1;
+61: static float bpm = 98.0f;
+62: 
+63: /* ---- tablas del secuenciador (verbatim del bundle) ---- */
+64: static const float BA[8] = { 1.22f, 0.84f, 1.0f, 1.32f, 0.72f, 1.5f, 0.88f, 1.12f };  /* roster de 8: Coyote y Mariachi con tono propio */
+65: static const int JE[8][3] = {
+66:     { 57, 60, 64 }, { 57, 60, 64 }, { 62, 65, 69 }, { 57, 60, 64 },
+67:     { 64, 68, 71 }, { 64, 68, 71 }, { 57, 60, 64 }, { 56, 59, 64 }
+74:     { 76, 0, 72, 0, 0, 0, 0, 0 },
+75:     { 71, 0, 0, 74, 0, 72, 0, 71 },
+76:     { 68, 0, 71, 0, 76, 0, 0, 0 },
+77:     { 72, 0, 0, 71, 0, 69, 0, 72 },
+78:     { 71, 0, 68, 0, 64, 0, 0, 0 }
+79: };
+80: 
+81: /* midi -> Hz (Zi con hy=0) */
+82: static float midi(int n) { return 440.0f * powf(2.0f, (n - 69) / 12.0f); }
+83: 
+84: /* oscillator per sample (phase accumulator) */
+85: static inline float osc(AuV *v, float f) {
+86:     v->ph += f / (float)AU_HZ;
+87:     if (v->ph >= 1.0f) v->ph -= 1.0f;
+88:     float p = v->ph;
+89:     switch (v->type) {
+90:     case 0: return sinf(p * 2.0f * (float)M_PI);
+91:     case 1: return p < 0.5f ? 1.0f : -1.0f;
+92:     case 2: return 4.0f * (p < 0.25f ? p : (p < 0.75f ? 0.5f - p : p - 1.0f));
+93:     default: return 2.0f * p - 1.0f;    /* sawtooth */
+94:     }
+95: }
+96: 
+97: /* envelope del original: attack linear .004, decay exponencial a 1e-4 */
+98: static inline float env(AuV *v) {
+99:     if (v->t < 0.004f) return v->gain * (v->t / 0.004f);
+100:     float k = (v->t - 0.004f) / (v->dur > 0.004f ? v->dur : 0.004f);
+101:     if (k > 1.0f) k = 1.0f;
+102:     return v->gain * powf(1e-4f / (v->gain > 1e-4f ? v->gain : 1e-4f), k);
+103: }
+104: 
+105: static AuV *voice_new(int type, float f0, float f1, float dur, float gain) {
+106:     for (int i = 0; i < AU_MAXV; i++) {
+107:         AuV *v = &V[i];
+108:         if (v->on) continue;
+109:         memset(v, 0, sizeof(AuV));
+110:         v->on = 1;
+111:         v->type = type;
+112:         v->f0 = f0; v->f1 = f1;
+113:         v->t = 0; v->dur = dur > 0.01f ? dur : 0.01f;
+114:         v->gain = gain;
+115:         return v;
+116:     }
+117:     return 0;
+118: }
+181:             qt(3, midi(a + l), midi(a + l), n * 1.2f, 0.12f, 1.007f);
+182:         }
+183:     }
+184: 
+185:     seq_step++;
+186: }
+187: 
+188: 
+189: /* ---- reproductor de musica ADPCM (music.mp3 del repo, ver music_data.c) ----
+190:    IMA ADPCM por bloques de 512 samples (header int16 predictor + uint8
+191:    indice, luego 256 bytes de nibbles, low primero). Debil (weak): en
+192:    host no se enlaza music_data.o y el simbolo es NULL -> silencio. */
+193: #if AU_ON
+194: extern const unsigned char music_adpcm[];   /* fuerte: retiene la seccion */
+195: #else
+196: extern const unsigned char music_adpcm[] __attribute__((weak));
+197: #endif
+198: #define MUS_TOTAL 3036591
+199: static const short mus_step_tab[89] = {
+200:     7,8,9,10,11,12,13,14,16,17,19,21,23,25,28,31,34,37,41,45,50,55,60,66,
+201:     73,80,88,97,107,118,130,143,157,173,190,209,230,253,279,307,337,371,
+202:     408,449,494,544,598,658,724,796,876,963,1060,1166,1282,1411,1552,1707,
+203:     1878,2066,2272,2499,2749,3024,3327,3660,4026,4428,4871,5358,5894,6484,
+204:     7132,7845,8630,9493,10442,11487,12635,13899,15289,16818,18500,20350,
+205:     22385,24623,27086,29799,32767
+241:     float out = mus_pred / 32768.0f * 0.35f;   /* B35: volumen a la mitad (peticion del usuario) */
+242:     /* fundido de 0.25 s en los extremos del loop (sin clic al repetir) */
+243:     int rem = MUS_TOTAL - mus_total_pos;
+244:     int f = mus_total_pos < rem ? mus_total_pos : rem;
+245:     if (f < 5512) out *= (float)f / 5512.0f;
+246:     if (f < 0) out = 0.0f;
+247:     mus_total_pos++;
+248:     return out;
+249: }
+250: 
+251: /* llena n samples del mix */
+252: __attribute__((unused)) static void audio_mix(int n, int16_t *out) {
+253:     float dt = 1.0f / (float)AU_HZ;
+254:     float step_smp = (60.0f / bpm / 2.0f) * (float)AU_HZ;
+255:     for (int i = 0; i < n; i++) {
+256:         float s = 0;
+257: 
+258:         /* secuenciador por muestra (timing exacto, con swing) */
+259:         if (music_on) {
+260:             seq_acc -= 1.0f;
+261:             if (seq_acc < -step_smp * 8.0f) seq_acc = step_smp;  /* resync */
+262:             while (seq_acc <= 0)
+263:                 { seq_schedule(); seq_acc += step_smp * ((seq_step & 1) ? 0.94f : 1.06f); }
+264:         }
+265: 
+266:         /* --- publico: noise bandpass 520 Hz, gain lento --- */
+269:         {
+270:             float F = 2.0f * sinf((float)M_PI * 520.0f * dt);
+271:             float lo = bed_l + F * bed_b;
+272:             bed_b += F * (bn * 0.5f - bed_l - 0.72f * bed_b);
+273:             bed_l = lo;
+274:             s += bed_b * bed_gain * 3.0f * (mus_on ? 1.0f : 0.0f);  /* B75 */
+275:         }
+276: 
+277:         /* --- musica del repo (ADPCM en loop) --- */
+278:         s += mus_next();
+279: 
+280:         /* --- voces --- */
+281:         for (int vi = 0; vi < AU_MAXV; vi++) {
+282:             AuV *v = &V[vi];
+283:             if (!v->on) continue;
+284:             if (v->delay > 0.0f) { v->delay -= dt; continue; }   /* aun no arranca */
+285:             float g = env(v);
+286:             if (v->type == 4) {
+287:                 /* noise: SVF bandpass con Fc rampa exponencial */
+288:                 float fr = v->f0 * powf(v->f1 / v->f0, fminf(v->t / v->dur, 1.0f));
+289:                 if (fr > 9000.0f) fr = 9000.0f;
+290:                 float F = 2.0f * sinf((float)M_PI * fr * dt);
+291:                 float nz = ((float)((rand() >> 9) % 8192) / 4096.0f - 1.0f);
+292:                 float lo = v->bp_l + F * v->bp_b;
+293:                 v->bp_b += F * (nz - v->bp_l - v->flt_q * v->bp_b);
+304:         }
+305: 
+306:         int x = (int)(s * 20000.0f);
+307:         if (x > 32767) x = 32767;
+308:         if (x < -32768) x = -32768;
+309:         out[i] = (int16_t)x;
+310:     }
+311: }
+312: 
+313: /* ---- FIFO de salida: mezclar REPARTIDO y entregar SIEMPRE lleno ----
+314:    El callback del driver puede pedir hasta buffer/2 BYTES de golpe:
+315:    mezclar eso en una llamada cuesta ~20 ms de SH4 y el frame se
+316:    congela (los "micro-congelamientos" de B24/B25). Ahora audio_frame()
+317:    produce poquito por frame y el callback SOLO copia de la FIFO. Si
+318:    falta (frame trabado), rellena con silencio y devuelve el pedido
+319:    COMPLETO: si devolviera menos, la cabeza de lectura de AICA entra
+320:    en bytes viejos del ring y los loopea = el pitido. */
+321: #define AU_FIFO 4096                 /* samples de colchon (~0.19 s) */
+322: #define AU_HIGH 1536                 /* nivel objetivo del colchon */
+323: #define AU_STEP 2048                 /* tope de mezcla por frame */
+324: #define AU_CBMAX 2048                /* samples maximos por callback */
+325: static int16_t au_fifo[AU_FIFO];
+326: static int au_r, au_w, au_n;
+327: static int16_t au_out[AU_CBMAX] __attribute__((aligned(32)));
+328: __attribute__((unused)) static int16_t au_step_buf[AU_STEP];
+329: 
+330: static void au_push(const int16_t *s, int n) {
+331:     for (int i = 0; i < n; i++) {
+332:         au_fifo[au_w] = s[i];
+333:         if (++au_w == AU_FIFO) au_w = 0;
+334:     }
+335:     au_n += n;
+336:     if (au_n > AU_FIFO) {            /* overflow: descartar lo viejo */
+337:         au_r = au_w;
+338:         au_n = AU_FIFO;
+339:     }
+340: }
+341: 
+342: static void *au_cb(snd_stream_hnd_t hnd, int smp_req, int *smp_recv) {
+343:     (void)hnd;
+344:     int want = smp_req / 2;          /* BYTES -> samples */
+345:     if (want > AU_CBMAX) want = AU_CBMAX;
+346:     int got = 0;
+347:     while (got < want && au_n > 0) {
+348:         int n = want - got;
+349:         if (n > AU_FIFO - au_r) n = AU_FIFO - au_r;
+350:         if (n > au_n) n = au_n;
+351:         memcpy(au_out + got, au_fifo + au_r, (size_t)n * 2);
+352:         au_r += n;
+353:         if (au_r == AU_FIFO) au_r = 0;
+354:         au_n -= n;
+355:         got += n;
+356:     }
+357:     if (got < want)                  /* underrun: SILencio, no basura */
+358:         memset(au_out + got, 0, (size_t)(want - got) * 2);
+359:     *smp_recv = want * 2;            /* SIEMPRE el pedido completo */
+360:     return au_out;
+361: }
+362: 
+363: #if AU_ON
+364: static snd_stream_hnd_t au_hnd;
+365: #endif
+366: 
+367: void audio_init(void) {
+368: #if AU_ON
+369:     snd_stream_init();
+370:     /* ring de 4096 B = 2048 samples (~93 ms): el driver pide <=1024
+371:        samples por callback (la FIFO los cubre) y la latencia total
+372:        queda ~160 ms; un ring grande NO aumenta la estabilidad, solo
+373:        la latencia y el tamano de las Rafagas de mezcla */
+374:     au_hnd = snd_stream_alloc(au_cb, 4096);
+375:     snd_stream_start(au_hnd, AU_HZ, 0);
+376:     snd_stream_queue_go(au_hnd);
+377: #endif
+378: }
+379: 
+380: void audio_shutdown(void) {
+381: #if AU_ON
+382:     snd_stream_shutdown();
+383: #endif
+384: }
+385: 
+386: /* autotest del secuenciador (host): ~10 s de musica programada por
+387:    bloques; verifica voces finitas, seq_acc acotado y samples enteros.
+388:    Devuelve 0 = OK. */
+389: int audio_selftest(void) {
+390:     int16_t buf[256];
+391:     seq_step = 0;
+392:     seq_acc = 0;
+393:     au_r = au_w = au_n = 0;
+394:     for (int v = 0; v < AU_MAXV; v++) V[v].t = V[v].dur = 0;
+395:     for (int blk = 0; blk < 3457; blk++) {       /* 3457*256/22050 ~ 40 s */
+396:         audio_mix(256, buf);          /* producir un bloque */
+397:         au_push(buf, 256);            /* ...a la FIFO */
+398:         int rec = 0;                  /* drenar como el driver: 256 B */
+399:         au_cb(0, 256, &rec);
+400:         if (rec != 256) return 5;     /* el callback SIEMPRE llena */
+401:         if (au_n < 0 || au_n > AU_FIFO) return 6;
+402:         if (seq_acc < 0 || seq_acc > 1e9f) return 1;
+403:         if (seq_step > 100000) return 2;
+404:         for (int v = 0; v < AU_MAXV; v++) {
+405:             if (V[v].t < V[v].dur) {
+406:                 if (!isfinite(V[v].f0) || !isfinite(V[v].f1) ||
+407:                     !isfinite(V[v].t) || !isfinite(V[v].dur) ||
+408:                     !isfinite(V[v].gain))
+409:                     return 3;
+410:             }
+411:         }
+412:     }
+413:     if (seq_step < 100) return 4;    /* ~40 s a 98 bpm ~ 131 corcheas */
+414:     {   /* drenado total: pedido se recorta a AU_CBMAX y SIEMPRE llena */
+415:         int rec = 0, guard = 0;
+416:         do {
+417:             au_cb(0, 4096, &rec);
+418:             if (rec != 4096) return 7;
+419:         } while (au_n > 0 && ++guard < 16);
+420:         if (au_n != 0) return 8;
+421:         au_cb(0, 4096, &rec);        /* underrun: silencio PERO lleno */
+422:         if (rec != 4096) return 9;
+423:     }
+424:     return 0;
+425: }
+426: 
+427: void audio_frame(void) {
+428: #if AU_ON
+429:     /* producir audio para mantener el colchon (tope AU_STEP por frame:
+430:        ~2 ms de SH4 peor caso, repartido — nunca una rafaga grande) */
+431:     int need = AU_HIGH - au_n;
+432:     if (need > 0) {
+433:         if (need > AU_STEP) need = AU_STEP;
+434:         audio_mix(need, au_step_buf);
+435:         au_push(au_step_buf, need);
+436:     }
+437:     snd_stream_poll(au_hnd);
+438: #endif
+439: }
+440: 
+441: /* musica on/off (Tm): siempre corre en el port; la dejamos continua */
+442: void audio_music(int on, float tempo) {
+443:     (void)tempo;
+444:     mus_on = on ? 1 : 0;    /* suena la musica del repo (ADPCM) */
+445:     music_on = 0;           /* el secuenciador sintetico queda apagado */
+446:     seq_acc = 1e9f;
+447: }
+448: 
+449: /* py(n): el publico sube en partida */
+
+=== ARCHIVOS PS2
+       682  tres-caidas-ps2\Makefile
+       352  tres-caidas-ps2\ps2log.txt
+   3064472  tres-caidas-ps2\tres-caidas-ps2.elf
+     50276  tres-caidas-ps2\src\arena.c
+      1662  tres-caidas-ps2\src\arena.h
+    108144  tres-caidas-ps2\src\arena.o
+     18983  tres-caidas-ps2\src\audio.c
+       911  tres-caidas-ps2\src\audio.h
+     42712  tres-caidas-ps2\src\audio.o
+     73169  tres-caidas-ps2\src\fighter.c
+      3538  tres-caidas-ps2\src\fighter.h
+    197712  tres-caidas-ps2\src\fighter.o
+      1831  tres-caidas-ps2\src\font.c
+       674  tres-caidas-ps2\src\font.h
+    534104  tres-caidas-ps2\src\font.o
+   1728684  tres-caidas-ps2\src\font_atlas.h
+       758  tres-caidas-ps2\src\fx.c
+      1493  tres-caidas-ps2\src\fx.h
+      4848  tres-caidas-ps2\src\fx.o
+    168025  tres-caidas-ps2\src\main.c
+    404392  tres-caidas-ps2\src\main.o
+      2816  tres-caidas-ps2\src\math3d.c
+      1612  tres-caidas-ps2\src\math3d.h
+     11540  tres-caidas-ps2\src\math3d.o
+     15402  tres-caidas-ps2\src\mesh.c
+      2903  tres-caidas-ps2\src\mesh.h
+     38376  tres-caidas-ps2\src\mesh.o
+       799  tres-caidas-ps2\src\music_data.c
+     31832  tres-caidas-ps2\src\render.c
+      1884  tres-caidas-ps2\src\render.h
+     60500  tres-caidas-ps2\src\render.o
+       531  tres-caidas-ps2\src\rig.c
+       377  tres-caidas-ps2\src\rig.h
+      5144  tres-caidas-ps2\src\rig.o
+     11154  tres-caidas-ps2\src\sim.c
+      2776  tres-caidas-ps2\src\sim.h
+     21852  tres-caidas-ps2\src\sim.o
+     13973  tres-caidas-ps2\src\tiles.c
+      2914  tres-caidas-ps2\src\tiles.h
+     25384  tres-caidas-ps2\src\tiles.o
+      4318  tres-caidas-ps2\src\ui.c
+      3205  tres-caidas-ps2\src\ui.h
+     37400  tres-caidas-ps2\src\ui.o
+   2314489  tres-caidas-ps2\src\water_data.c
+      1932  tres-caidas-dc/ps2\fonttest.png
+      2615  tres-caidas-dc/ps2\Makefile
+       986  tres-caidas-dc/ps2\make_iso.py
+      3798  tres-caidas-dc/ps2\README.md
+   2669172  tres-caidas-dc/ps2\tres-caidas-ps2-BUILD78.elf
+   2721792  tres-caidas-dc/ps2\tres-caidas-ps2-BUILD78.iso
+   2669172  tres-caidas-dc/ps2\tres-caidas-ps2.elf
+   2721792  tres-caidas-dc/ps2\tres-caidas-ps2.iso
+     50276  tres-caidas-dc/src\arena.c
+      8481  tres-caidas-dc/src\arena.c.b49bak
+     10641  tres-caidas-dc/src\arena.c.b50bak
+     17791  tres-caidas-dc/src\arena.c.b51bak
+     22889  tres-caidas-dc/src\arena.c.b52bak
+     31433  tres-caidas-dc/src\arena.c.b53bak
+     39709  tres-caidas-dc/src\arena.c.b54bak
+     43211  tres-caidas-dc/src\arena.c.b55bak
+     49436  tres-caidas-dc/src\arena.c.b69bak
+      1662  tres-caidas-dc/src\arena.h
+      1237  tres-caidas-dc/src\arena.h.b49bak
+      1253  tres-caidas-dc/src\arena.h.b50bak
+      1490  tres-caidas-dc/src\arena.h.b51bak
+      1465  tres-caidas-dc/src\arena.h.b52bak
+      1458  tres-caidas-dc/src\arena.h.b53bak
+      1466  tres-caidas-dc/src\arena.h.b54bak
+      1463  tres-caidas-dc/src\arena.h.b55bak
+      1474  tres-caidas-dc/src\arena.h.b69bak
+    192200  tres-caidas-dc/src\arena.o
+     19587  tres-caidas-dc/src\audio.c
+     18615  tres-caidas-dc/src\audio.c.b34bak
+     18671  tres-caidas-dc/src\audio.c.b74bak
+     18963  tres-caidas-dc/src\audio.c.f9bak
+       911  tres-caidas-dc/src\audio.h
+       776  tres-caidas-dc/src\audio.h.b74bak
+       911  tres-caidas-dc/src\audio.h.f9bak
+     69496  tres-caidas-dc/src\audio.o
+     77198  tres-caidas-dc/src\fighter.c
+     36813  tres-caidas-dc/src\fighter.c.b37bak
+     38611  tres-caidas-dc/src\fighter.c.b38bak
+     41219  tres-caidas-dc/src\fighter.c.b39bak
+     44327  tres-caidas-dc/src\fighter.c.b40bak
+     47840  tres-caidas-dc/src\fighter.c.b41bak
+     49916  tres-caidas-dc/src\fighter.c.b42bak
+     52391  tres-caidas-dc/src\fighter.c.b43bak
+     52784  tres-caidas-dc/src\fighter.c.b44bak
+     52031  tres-caidas-dc/src\fighter.c.b45bak
+     51653  tres-caidas-dc/src\fighter.c.b46bak
+     51245  tres-caidas-dc/src\fighter.c.b47bak
+     51148  tres-caidas-dc/src\fighter.c.b48bak
+     51168  tres-caidas-dc/src\fighter.c.b61bak
+     65243  tres-caidas-dc/src\fighter.c.b62bak
+     66344  tres-caidas-dc/src\fighter.c.b63bak
+     69598  tres-caidas-dc/src\fighter.c.b71bak
+     69562  tres-caidas-dc/src\fighter.c.b72bak
+     73169  tres-caidas-dc/src\fighter.c.b78bak
+     77050  tres-caidas-dc/src\fighter.c.b91bak
+     77040  tres-caidas-dc/src\fighter.c.b92bak
+      3863  tres-caidas-dc/src\fighter.h
+      2870  tres-caidas-dc/src\fighter.h.b61bak
+      3221  tres-caidas-dc/src\fighter.h.b63bak
+      3383  tres-caidas-dc/src\fighter.h.b71bak
+      3381  tres-caidas-dc/src\fighter.h.b72bak
+      3538  tres-caidas-dc/src\fighter.h.b78bak
+      3863  tres-caidas-dc/src\fighter.h.b91bak
+    343532  tres-caidas-dc/src\fighter.o
+      4584  tres-caidas-dc/src\font.c
+      3595  tres-caidas-dc/src\font.c.b31bak
+      3595  tres-caidas-dc/src\font.c.b32bak
+      3681  tres-caidas-dc/src\font.c.b34bak
+      3929  tres-caidas-dc/src\font.c.b72bak
+       674  tres-caidas-dc/src\font.h
+       492  tres-caidas-dc/src\font.h.b72bak
+     21108  tres-caidas-dc/src\font.o
+      7702  tres-caidas-dc/src\fx.c
+      6248  tres-caidas-dc/src\fx.c.b32bak
+      6325  tres-caidas-dc/src\fx.c.b34bak
+      6700  tres-caidas-dc/src\fx.c.b57bak
+      6698  tres-caidas-dc/src\fx.c.b65bak
+      1514  tres-caidas-dc/src\fx.h
+      1445  tres-caidas-dc/src\fx.h.b65bak
+     34404  tres-caidas-dc/src\fx.o
+    121066  tres-caidas-dc/src\kart.c
+     39218  tres-caidas-dc/src\kart.c.b79bak
+     51941  tres-caidas-dc/src\kart.c.b80bak
+     53715  tres-caidas-dc/src\kart.c.b81bak
+     63223  tres-caidas-dc/src\kart.c.b82bak
+     74317  tres-caidas-dc/src\kart.c.b83bak
+     75586  tres-caidas-dc/src\kart.c.b84bak
+     79677  tres-caidas-dc/src\kart.c.b85bak
+     95294  tres-caidas-dc/src\kart.c.b86bak
+     98836  tres-caidas-dc/src\kart.c.b87bak
+    100339  tres-caidas-dc/src\kart.c.b88bak
+    103930  tres-caidas-dc/src\kart.c.b89bak
+    106832  tres-caidas-dc/src\kart.c.b90bak
+    110720  tres-caidas-dc/src\kart.c.b91bak
+    112618  tres-caidas-dc/src\kart.c.b92bak
+      8268  tres-caidas-dc/src\kart.h
+      5392  tres-caidas-dc/src\kart.h.b79bak
+      5732  tres-caidas-dc/src\kart.h.b80bak
+      5732  tres-caidas-dc/src\kart.h.b81bak
+      5745  tres-caidas-dc/src\kart.h.b82bak
+      5814  tres-caidas-dc/src\kart.h.b83bak
+      5814  tres-caidas-dc/src\kart.h.b84bak
+      5814  tres-caidas-dc/src\kart.h.b85bak
+      7320  tres-caidas-dc/src\kart.h.b86bak
+      7320  tres-caidas-dc/src\kart.h.b87bak
+      7389  tres-caidas-dc/src\kart.h.b88bak
+      7456  tres-caidas-dc/src\kart.h.b89bak
+      7456  tres-caidas-dc/src\kart.h.b90bak
+      7456  tres-caidas-dc/src\kart.h.b91bak
+      7456  tres-caidas-dc/src\kart.h.b92bak
+    412760  tres-caidas-dc/src\kart.o
+    255311  tres-caidas-dc/src\main.c
+     31603  tres-caidas-dc/src\main.c.b30bak
+     31603  tres-caidas-dc/src\main.c.b31bak
+     31975  tres-caidas-dc/src\main.c.b32bak
+     31603  tres-caidas-dc/src\main.c.b33bak
+     48007  tres-caidas-dc/src\main.c.b34bak
+     48360  tres-caidas-dc/src\main.c.b35bak
+     49224  tres-caidas-dc/src\main.c.b43bak
+     49227  tres-caidas-dc/src\main.c.b49bak
+     49539  tres-caidas-dc/src\main.c.b50bak
+     50100  tres-caidas-dc/src\main.c.b51bak
+     50317  tres-caidas-dc/src\main.c.b52bak
+     50389  tres-caidas-dc/src\main.c.b53bak
+     57531  tres-caidas-dc/src\main.c.b54bak
+     64458  tres-caidas-dc/src\main.c.b55bak
+     64493  tres-caidas-dc/src\main.c.b56bak
+     64602  tres-caidas-dc/src\main.c.b57bak
+     65683  tres-caidas-dc/src\main.c.b58bak
+     67191  tres-caidas-dc/src\main.c.b59bak
+     70955  tres-caidas-dc/src\main.c.b60bak
+     72114  tres-caidas-dc/src\main.c.b61bak
+     75127  tres-caidas-dc/src\main.c.b62bak
+     75129  tres-caidas-dc/src\main.c.b63bak
+     85221  tres-caidas-dc/src\main.c.b64bak
+     86140  tres-caidas-dc/src\main.c.b65bak
+     86701  tres-caidas-dc/src\main.c.b66bak
+    111719  tres-caidas-dc/src\main.c.b67bak
+    124213  tres-caidas-dc/src\main.c.b68bak
+    122882  tres-caidas-dc/src\main.c.b69bak
+    125318  tres-caidas-dc/src\main.c.b70bak
+    125843  tres-caidas-dc/src\main.c.b71bak
+    143829  tres-caidas-dc/src\main.c.b73bak
+    149231  tres-caidas-dc/src\main.c.b74bak
+    156691  tres-caidas-dc/src\main.c.b75bak
+    165607  tres-caidas-dc/src\main.c.b78bak
+    186023  tres-caidas-dc/src\main.c.b79bak
+    189211  tres-caidas-dc/src\main.c.b80bak
+    189598  tres-caidas-dc/src\main.c.b81bak
+    189593  tres-caidas-dc/src\main.c.b82bak
+    189961  tres-caidas-dc/src\main.c.b83bak
+    190186  tres-caidas-dc/src\main.c.b84bak
+    190424  tres-caidas-dc/src\main.c.b85bak
+    200122  tres-caidas-dc/src\main.c.b86bak
+    203944  tres-caidas-dc/src\main.c.b87bak
+    204266  tres-caidas-dc/src\main.c.b88bak
+    204386  tres-caidas-dc/src\main.c.b89bak
+    205205  tres-caidas-dc/src\main.c.b90bak
+    206512  tres-caidas-dc/src\main.c.b91bak
+    208618  tres-caidas-dc/src\main.c.b92bak
+     31603  tres-caidas-dc/src\main.c.f8bak
+    163537  tres-caidas-dc/src\main.c.f9bak
+    554296  tres-caidas-dc/src\main.o
+      2816  tres-caidas-dc/src\math3d.c
+      1612  tres-caidas-dc/src\math3d.h
+     18668  tres-caidas-dc/src\math3d.o
+     16248  tres-caidas-dc/src\mesh.c
+     14535  tres-caidas-dc/src\mesh.c.b57bak
+     15762  tres-caidas-dc/src\mesh.c.b83bak
+     15762  tres-caidas-dc/src\mesh.c.b84bak
+     15762  tres-caidas-dc/src\mesh.c.b85bak
+      3023  tres-caidas-dc/src\mesh.h
+      2829  tres-caidas-dc/src\mesh.h.b57bak
+     65892  tres-caidas-dc/src\mesh.o
+       799  tres-caidas-dc/src\music_data.c
+   1543848  tres-caidas-dc/src\music_data.o
+     51723  tres-caidas-dc/src\render.c
+     23121  tres-caidas-dc/src\render.c.b32bak
+     23256  tres-caidas-dc/src\render.c.b33bak
+     24918  tres-caidas-dc/src\render.c.b50bak
+     25115  tres-caidas-dc/src\render.c.b51bak
+     28200  tres-caidas-dc/src\render.c.b52bak
+     28452  tres-caidas-dc/src\render.c.b53bak
+     28708  tres-caidas-dc/src\render.c.b54bak
+     31140  tres-caidas-dc/src\render.c.b55bak
+     31394  tres-caidas-dc/src\render.c.b57bak
+     32232  tres-caidas-dc/src\render.c.b58bak
+     34232  tres-caidas-dc/src\render.c.b65bak
+     35686  tres-caidas-dc/src\render.c.b67bak
+     35413  tres-caidas-dc/src\render.c.b78bak
+     35738  tres-caidas-dc/src\render.c.b79bak
+     35861  tres-caidas-dc/src\render.c.b80bak
+     35861  tres-caidas-dc/src\render.c.b81bak
+     37516  tres-caidas-dc/src\render.c.b82bak
+     38297  tres-caidas-dc/src\render.c.b83bak
+     38297  tres-caidas-dc/src\render.c.b84bak
+     38842  tres-caidas-dc/src\render.c.b85bak
+     38842  tres-caidas-dc/src\render.c.b90bak
+     38842  tres-caidas-dc/src\render.c.b92bak
+      3152  tres-caidas-dc/src\render.h
+      1451  tres-caidas-dc/src\render.h.b33bak
+      1598  tres-caidas-dc/src\render.h.b51bak
+      1698  tres-caidas-dc/src\render.h.b54bak
+      1784  tres-caidas-dc/src\render.h.b67bak
+      2019  tres-caidas-dc/src\render.h.b78bak
+      2019  tres-caidas-dc/src\render.h.b79bak
+      2108  tres-caidas-dc/src\render.h.b80bak
+      2108  tres-caidas-dc/src\render.h.b81bak
+      2228  tres-caidas-dc/src\render.h.b82bak
+      2228  tres-caidas-dc/src\render.h.b83bak
+      2228  tres-caidas-dc/src\render.h.b84bak
+      2286  tres-caidas-dc/src\render.h.b85bak
+      2286  tres-caidas-dc/src\render.h.b90bak
+    126984  tres-caidas-dc/src\render.o
+       531  tres-caidas-dc/src\rig.c
+       377  tres-caidas-dc/src\rig.h
+      6324  tres-caidas-dc/src\rig.o
+     11530  tres-caidas-dc/src\sim.c
+     10256  tres-caidas-dc/src\sim.c.b60bak
+     10605  tres-caidas-dc/src\sim.c.b61bak
+     10685  tres-caidas-dc/src\sim.c.b63bak
+     10724  tres-caidas-dc/src\sim.c.b69bak
+     11154  tres-caidas-dc/src\sim.c.f9bak
+      2905  tres-caidas-dc/src\sim.h
+      2165  tres-caidas-dc/src\sim.h.b60bak
+      2404  tres-caidas-dc/src\sim.h.b61bak
+      2534  tres-caidas-dc/src\sim.h.b63bak
+      2634  tres-caidas-dc/src\sim.h.b69bak
+     31764  tres-caidas-dc/src\sim.o
+    926051  tres-caidas-dc/src\skybox_data.c
+     14013  tres-caidas-dc/src\tiles.c
+      9239  tres-caidas-dc/src\tiles.c.b50bak
+     10208  tres-caidas-dc/src\tiles.c.b51bak
+     10487  tres-caidas-dc/src\tiles.c.b53bak
+     10976  tres-caidas-dc/src\tiles.c.b54bak
+     11384  tres-caidas-dc/src\tiles.c.b55bak
+     11594  tres-caidas-dc/src\tiles.c.b59bak
+     12756  tres-caidas-dc/src\tiles.c.b69bak
+     13973  tres-caidas-dc/src\tiles.c.f9bak
+      2914  tres-caidas-dc/src\tiles.h
+      1800  tres-caidas-dc/src\tiles.h.b50bak
+      2061  tres-caidas-dc/src\tiles.h.b51bak
+      2067  tres-caidas-dc/src\tiles.h.b53bak
+      2111  tres-caidas-dc/src\tiles.h.b54bak
+      2134  tres-caidas-dc/src\tiles.h.b55bak
+      2108  tres-caidas-dc/src\tiles.h.b59bak
+      2325  tres-caidas-dc/src\tiles.h.b69bak
+     40788  tres-caidas-dc/src\tiles.o
+      8173  tres-caidas-dc/src\ui.c
+      4071  tres-caidas-dc/src\ui.c.b31bak
+      4519  tres-caidas-dc/src\ui.c.b32bak
+      4792  tres-caidas-dc/src\ui.c.b34bak
+      5543  tres-caidas-dc/src\ui.c.b66bak
+      7372  tres-caidas-dc/src\ui.c.b72bak
+      3358  tres-caidas-dc/src\ui.h
+      2280  tres-caidas-dc/src\ui.h.b34bak
+      2347  tres-caidas-dc/src\ui.h.b66bak
+      3060  tres-caidas-dc/src\ui.h.b72bak
+     56204  tres-caidas-dc/src\ui.o
+   2314489  tres-caidas-dc/src\water_data.c
+    657296  tres-caidas-dc/src\water_data.o

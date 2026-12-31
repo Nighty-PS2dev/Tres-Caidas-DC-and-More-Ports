@@ -1,0 +1,147 @@
+exit code 0
+ * b, 90, 0.13f, 0.1f, 0);
+470:        break;
+471:    case A_HIT:
+472:        qt(0, 190, 48, 0.2f, 0.9f * intensity, 0);
+473:        nzv(1, 3600, 300, 0.8f, 0.11f, 0.8f * intensity);
+474:        qt(1, 320, 70, 0.07f, 0.18f * intensity, 0);
+475:        break;
+476:    case A_SLAM:
+477:        qt(0, 130, 34, 0.42f, 1.0f, 0);
+478:        nzv(1, 1500, 120, 0.7f, 0.26f, 0.9f);
+479:        break;
+480:    case A_LAND:
+481:        nzv(1, 500, 120, 0.7f, 0.08f, fminf(0.4f, intensity * 0.03f));
+482:        break;
+483:    case A_ROPE:
+484:        qt(2, 140, 255, 0.3f, 0.5f, 0);
+485:        qt(0, 280, 130, 0.35f, 0.25f, 0);
+486:        break;
+487:    case A_CRACK:
+488:        nzv(2, 2500, 900, 1.0f, 0.09f, 0.3f);
+489:        nzv(0, 900, 300, 2.0f, 0.13f, 0.3f);
+490:        break;
+491:    case A_TILE:
+492:        nzv(0, 700, 160, 1.2f, 0.24f, 0.16f);
+493:        break;
+494:    case A_FALL:
+495:        qt(2, 780 * b, 130, 0.75f, 0.24f, 0);
+496:        break;
+497:    case A_BELL:
+498:        for (int e = 0; e < 1; e++)
+499:            for (int k = 0; k < 5; k++) {
+1:/*
+2: * Texto sobre PVR: el patron correcto (como el ejemplo 2ndmix de KOS) es
+3: * dibujar quads texturados dentro de una lista, no escribir en vram_s.
+4: *
+5: * Atlas: 256x512 ARGB4444 no-twiddled, celdas de 16x32 px, glifo 12x24
+6: * arriba-izquierda de cada celda. 16 columnas x 16 filas = 256 celdas,
+7: * horneamos Latin-1 completo (0x20..0xFF = 224 glifos).
+8: *
+9: * Los glifos se hornean en blanco (0xFFFF en ARGB4444); el color de texto
+10: * se aplica con el color de vertice (tintado por hardware).
+11: */
+12:#include "font.h"
+13:extern float r_ui_scale, r_ui_ox, r_ui_oy;   /* render.c (BUILD 98) */
+14:extern float ui_off_x;                      /* ui.c (BUILD 99) */
+15:#include <dc/pvr.h>
+16:#include <dc/biosfont.h>
+17:#include <string.h>
+18:_Static_assert(sizeof(pvr_poly_hdr_t) == sizeof(pvr_vertex_t), "hdr y vertice: 32 B");
+19:
+20:#define ATLAS_W 256
+21:#define ATLAS_H 512
+22:#define CELL_W  16
+23:#define CELL_H  32
+24:#define GLYPH_W 12
+25:#define GLYPH_H 24
+26:
+27:static pvr_ptr_t txr_vram;
+28:static pvr_poly_hdr_t hdr;
+29:static uint16_t atlas[ATLAS_W * ATLAS_H]; /* 256 KB en RAM, solo en el bake */
+30:
+31:void font_init(void) {
+32:    memset(atlas, 0, sizeof(atlas));
+33:
+34:    for (uint32_t c = 0x20; c < 0x100; c++) {
+35:        uint32_t idx = c - 0x20;
+36:        int col = (int)(idx & 15);
+37:        int row = (int)(idx >> 4);
+38:        uint16_t *cell = atlas + (uint32_t)row * CELL_H * ATLAS_W
+39:                               + (uint32_t)col * CELL_W;
+40:        /* fg 0xFFFF = blanco opaco en ARGB4444; fondo queda transparente */
+41:        bfont_draw_ex(cell, ATLAS_W, 0xffff, 0, 16, false, c, false, false);
+42:    }
+43:
+44:    txr_vram = pvr_mem_malloc(ATLAS_W * ATLAS_H * 2);
+45:    pvr_txr_load(atlas, txr_vram, ATLAS_W * ATLAS_H * 2);
+46:
+47:    /* Lista translucida (patron del ejemplo 2ndmix de KOS: su fuente va por
+48:       TR con ARGB4444). PT nunca se usa en los ejemplos en C de KOS. */
+49:    pvr_poly_cxt_t cxt;
+50:    pvr_poly_cxt_txr(&cxt, PVR_LIST_TR_POLY,
+51:                     PVR_TXRFMT_ARGB4444 | PVR_TXRFMT_NONTWIDDLED,
+52:                     ATLAS_W, ATLAS_H, txr_vram, PVR_FILTER_NONE);
+53:    cxt.gen.culling = PVR_CULLING_NONE;
+54:    cxt.depth.comparison = PVR_DEPTHCMP_ALWAYS;
+55:    cxt.depth.write = PVR_DEPTHWRITE_DISABLE;
+56:    pvr_poly_compile(&hdr, &cxt);
+57:}
+58:
+59:/* Emite el header del atlas a la lista TR ya abierta (NO abre lista:
+60:   una lista se abre UNA vez por frame). */
+61:void font_begin(void) {
+62:    pvr_prim(&hdr, sizeof(hdr));
+63:}
+64:
+65:void font_text_s(float x, float y, uint32_t argb, const char *s, float scale) {
+66:    /* B35: los glifos se acumulan en un buffer y se envian en bloques
+67:       grandes (antes 5 pvr_prim por glifo). El stream TA es identico:
+68:       header + strip por glifo, todo dentro del buffer. */
+69:    static pvr_vertex_t fbuf[1024];
+70:    int fn = 0;
+71:    pvr_vertex_t v;
+72:    memset(&v, 0, sizeof(v));
+73:    v.z = 48.0f;
+74:    v.oargb = 0;
+75:    v.argb = argb;
+76:
+77:    for (const char *p = s; *p; p++, x += FONT_ADV_PX * scale) {   /* BUILD 95/96: el avance tambien escala */
+78:        uint8_t c = (uint8_t)*p;
+79:        if (c < 0x20 || c > 0xff) c = '?';
+80:        uint32_t idx = c - 0x20;
+81:        /* UVs NORMALIZADOS (0..1), como el ejemplo texture_render de KOS */
+82:        float u0 = (float)((idx & 15) * CELL_W) / (float)ATLAS_W;
+83:        float v0 = (float)((idx >> 4) * CELL_H) / (float)ATLAS_H;
+84:        float du = (float)GLYPH_W / (float)ATLAS_W;
+85:        float dv = (float)GLYPH_H / (float)ATLAS_H;
+86:        float x0 = x, x1 = x + GLYPH_W * scale;
+87:        float y0 = y, y1 = y + GLYPH_H * scale;
+88:        /* BUILD 98: el texto viene en espacio logico 640x480; se ubica
+89:           en la vista (panoramico PC) escalando desde el centro */
+90:        x0 = r_ui_ox + (x0 + ui_off_x) * r_ui_scale; x1 = r_ui_ox + (x1 + ui_off_x) * r_ui_scale;   /* BUILD 99 */
+91:        y0 = r_ui_oy + y0 * r_ui_scale; y1 = r_ui_oy + y1 * r_ui_scale;
+92:
+93:        if (fn + 5 > 1024) {
+94:            pvr_prim(fbuf, (size_t)fn * sizeof(pvr_vertex_t));
+95:            fn = 0;
+96:        }
+97:        memcpy(&fbuf[fn++], &hdr, sizeof(hdr));   /* header POR glifo */
+98:        /* strip orden Z (TL -> TR -> BL -> BR, diagonal v1-v2) */
+99:        v.flags = PVR_CMD_VERTEX;
+100:        v.x = x0; v.y = y0; v.u = u0;      v.v = v0;
+101:        fbuf[fn++] = v;
+102:        v.x = x1; v.y = y0; v.u = u0 + du; v.v = v0;
+103:        fbuf[fn++] = v;
+104:        v.x = x0; v.y = y1; v.u = u0;      v.v = v0 + dv;
+105:        fbuf[fn++] = v;
+106:        v.flags = PVR_CMD_VERTEX_EOL;
+107:        v.x = x1; v.y = y1; v.u = u0 + du; v.v = v0 + dv;
+108:        fbuf[fn++] = v;
+109:    }
+110:    if (fn) pvr_prim(fbuf, (size_t)fn * sizeof(pvr_vertex_t));
+111:}
+112:
+113:void font_text(float x, float y, uint32_t argb, const char *s) {
+114:    font_text_s(x, y, argb, s, 1.0f);
+115:}

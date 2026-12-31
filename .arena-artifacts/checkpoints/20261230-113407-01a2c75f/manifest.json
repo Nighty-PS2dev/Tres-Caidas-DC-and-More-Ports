@@ -1,0 +1,18 @@
+{
+ "id": "20261230-113407-01a2c75f",
+ "lane": "a",
+ "chat_id": "01a2c75d-01a3-7930-975c-82dbd378ea2a",
+ "created": 1798641325,
+ "entries": [
+  {
+   "abs": "C:\\Users\\Usuario\\Documents\\Tres Caidas DC Source Code\\tmpbuild\\inspect_audio.py",
+   "existed": false,
+   "store": null
+  },
+  {
+   "abs": "C:\\Users\\Usuario\\Documents\\Tres Caidas DC Source Code\\tmpbuild\\test_wsl.sh",
+   "existed": false,
+   "store": null
+  }
+ ]
+}

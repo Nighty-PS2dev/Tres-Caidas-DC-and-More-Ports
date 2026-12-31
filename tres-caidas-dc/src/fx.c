@@ -55,9 +55,10 @@ static const int *fx_palette(int type, int *n) {
                                    0xff8b35d9, 0xff17a34f };
     static const int BOOM[3]   = { 0xfff79a14, 0xffd8202f, 0xfffff0c0 };
     static const int SMOKE[3]  = { 0xffd9d9d9, 0xffb4b4b4, 0xff8f8f8f };
+    static const int PUFF[1]   = { 0xffffffff };   /* antes: literal compuesto local que moria al salir (color basura) */
     switch (type) {
     case FX_STAR:  *n = 3; return STAR;
-    case FX_PUFF:  *n = 1; return (const int[]) { 0xffffffff };
+    case FX_PUFF:  *n = 1; return PUFF;
     case FX_BOOM:  *n = 3; return BOOM;
     case FX_DROP:  *n = 2; return DROP;
     case FX_SMOKE: *n = 3; return SMOKE;
@@ -105,7 +106,8 @@ void fx_ko_burst(float x, float y, float z, int seed) {
 
 void fx_splat(float x, float y, float z, float nx, float nz,
               uint32_t rgb, float power, int seed) {
-    int n = 14 + (int)(power * 10.0f);
+    int n = 12 + (int)(power * 2.0f);
+    if (n > 56) n = 56;   /* el pool entero es 220: un golpe no lo puede vaciar */
     for (int k = 0; k < n; k++) {
         float a, b, c;
         rnd(seed, k, &a, &b, &c);

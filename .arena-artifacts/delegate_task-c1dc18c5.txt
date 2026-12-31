@@ -1,0 +1,75 @@
+[sub-agent chat: 01a2c75d-01a3-7930-975c-82dbd378ea2a]
+### Resumen del análisis y estado del proyecto "Tres Caídas" (PC / Dreamcast)
+
+Se realizó una inspección y diagnóstico exhaustivo de la base de código tanto para el port de PC como para las dependencias de Dreamcast (KallistiOS) y las pruebas (`harness_pc`, `test_host`).
+
+---
+
+### 1. Errores y discrepancias críticas detectadas
+
+#### A. Audio (`src/audio.c` vs `pc/pc_platform.c`)
+- **Problema de semántica en `snd_stream_alloc`**:
+  - En KallistiOS, `snd_stream_alloc(cb, bufsize)` toma como segundo parámetro el tamaño del buffer en bytes (`bufsize = 4096`).
+  - En `pc/pc_platform.c:210`, la función está declarada como `snd_stream_alloc(snd_stream_cb_t cb, int sample_size)`. Trata el argumento como el tamaño en bytes por muestra (`sample_size = 4096`), lo que provoca:
+    - Configuración errónea de formato PCM: `wBitsPerSample = 4096 * 8 = 32768` bits y `nBlockAlign = 4096` en `snd_stream_start`.
+    - Asignaciones excesivas: `malloc(2048 * s->sample_size)` intenta reservar 8 MB por búfer.
+    - Llamada de `waveOutOpen` con parámetros PCM inválidos.
+  - **Convención de unidades en callback**:
+    - `audio.c:344`: `want = smp_req / 2; /* BYTES -> samples */` y `*smp_recv = want * 2; /* BYTES */`. En KOS se transmiten bytes; en `pc_platform.c:236` el callback se invocaba asumiendo muestras/bytes desalineados por el factor `sample_size`.
+    - **Solución requerida**: En `pc_platform.c`, fijar el formato PCM estricto a 16 bits mono (2 bytes por muestra) y tratar el parámetro de `snd_stream_alloc` como `bufsize` (tamaño de búfer en bytes).
+
+#### B. Fallo de volcado PPM en Windows (`test/harness_pc.c`)
+- **Ubicación**: `test/harness_pc.c:84-89` (`dump_ppm`).
+- **Efecto**: Intenta escribir en `/tmp/hpc_*.ppm`. En entornos Windows nativos (sin subsistema Unix montado en la raíz `C:\tmp`), `fopen` falla retornando `NULL`. La siguiente llamada `fprintf(f, ...)` desreferencia un puntero nulo y termina en excepción (Access Violation / SIGSEGV).
+- **Solución**: Abrir en ruta relativa `./hpc_*.ppm` o en `tmpbuild/hpc_*.ppm`, comprobando `if (!f) return;` para evitar desreferencias de puntero nulo.
+
+#### C. Incompatibilidad de stubs de prueba (`test/run_host.sh` / `test/stub/dc/pvr.h`)
+- **Ubicación**: `test/stub/dc/pvr.h`.
+- **Efecto**: Al compilar con GCC bajo WSL (`test/run_host.sh`), la compilación falla con:
+  - `error: ‘struct <anonymous>’ has no member named ‘uv_flip’`
+  - `error: ‘PVR_UVFLIP_UV’ undeclared`
+- **Causa**: `src/render.c:160, 191` utiliza `cxt.txr.uv_flip = PVR_UVFLIP_UV;`, miembro y constante que existen en `pc/shim/dc/pvr.h` pero no fueron añadidos al stub `test/stub/dc/pvr.h`.
+
+#### D. Advertencias y bugs en código Dreamcast y PC (`tmpbuild/obj_pc/avisos.txt`)
+- `src/main.c:3152`: Uso de `fabsf(st->joyx) > 15` con argumento entero (`int8_t` / `int`). Debe ser `abs(st->joyx)`.
+- `src/main.c:83`: Elementos excedentes en la inicialización de `pvr_params` (`pvr_init_params_t`).
+- `src/audio.c:213`: `if (!mus_on || !music_adpcm)` dispara `-Waddress` porque `music_adpcm` está declarado como un array global fuerte cuando `AU_ON` está activo, por lo que nunca evalúa a falso.
+- `src/font.c:79`: `if (c < 0x20 || c > 0xff)` genera `-Wtype-limits` por rango tautológico sobre tipo de 8 bits.
+- `pc/pc_platform.c:29`: Cast incompatible de función `FARPROC` a `PFN_XInputGetState`.
+- `pc/pc_platform.c:48`: Declaración de variable estática no utilizada `tc_dummy`.
+
+---
+
+### 2. Oportunidades clave de optimización en el Rasterizador Software (`pc/pc_raster.c`)
+
+1. **Multithreading por bandas horizontales (Scanline Bands)**:
+   - El rasterizador actual procesa todos los triángulos secuencialmente en el hilo principal.
+   - Dado que el framebuffer es de dimensiones fijas por modo (`640x480` o `960x540`), dividir el rasterizado en bandas horizontales (por ejemplo, 4 hilos asignados a cortes de altura $Y$) o paralelizar el bucle de scanlines con `pthreads` / `CreateThread` reduce el tiempo de CPU por fotograma drásticamente.
+2. **Limpieza rápida de Depth Buffer y Framebuffer (`zb` / `fb`)**:
+   - Actualmente `zb` se borra píxel a píxel con floats en bucles individuales. Emplear vectorización / asignación por bloques de 64 bits o enteros `uint32_t` acelera el overhead al inicio de cada escena.
+3. **Eliminación de divisiones por píxel en cálculo UV y Gouraud**:
+   - En scanlines horizontales, la interpolación afín/lineal de $1/w$, $u/w$, $v/w$ solo requiere paso diferencial constante `du = (u1 - u0) / span`, minimizando divisiones dentro de las ramas de muestreo bilinear y nearest.
+
+---
+
+### Archivos involucrados
+
+- `tres-caidas-dc/src/audio.c` (líneas 213, 344, 359, 374)
+- `tres-caidas-dc/src/main.c` (líneas 83, 3152)
+- `tres-caidas-dc/src/font.c` (línea 79)
+- `tres-caidas-dc/pc/pc_platform.c` (líneas 29, 48, 205-240)
+- `tres-caidas-dc/pc/pc_raster.c` (bucle de scanline y gestión de framebuffers)
+- `tres-caidas-dc/test/harness_pc.c` (líneas 84-90)
+- `tres-caidas-dc/test/stub/dc/pvr.h` (definición de `pvr_poly_cxt_t` y modos de UV flip)
+
+---
+
+### Cuestiones abiertas / Siguientes pasos recomendados
+
+1. **Aplicar corrección en `pc_platform.c` y `harness_pc.c`**:
+   - Corregir el manejo de `sample_size` a 2 bytes (16 bits) para que el audio en PC funcione sin corromper la memoria de WinMM.
+   - Ajustar las rutas en `harness_pc.c` para que la suite de test termine limpiamente sin fallo de escritura en `/tmp`.
+2. **Actualizar `test/stub/dc/pvr.h`**:
+   - Agregar `uv_flip` y los enums correspondientes para que `run_host.sh` ejecute las pruebas con AddressSanitizer/UBSan bajo WSL de forma transparente.
+3. **Implementación de multithreading en `pc_raster.c`**:
+   - Integrar división por bandas de pantalla mediante un thread pool estático ligero para acelerar el port de PC y la base compartida con Android.

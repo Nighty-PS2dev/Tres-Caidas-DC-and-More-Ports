@@ -1,0 +1,169 @@
+exit code 0
+:1553:#endif
+src\main.c:2123:#ifdef TC_PC
+src\main.c:2214:#if defined(TC_PC) && !defined(TC_ANDROID)
+src\main.c:2219:#endif
+src\main.c:2397:#ifdef TC_ANDROID
+src\main.c:2400:#else
+src\main.c:2402:#endif
+src\main.c:2412:#ifdef TC_ANDROID
+src\main.c:2417:#else
+src\main.c:2420:#endif
+src\main.c:2430:#if defined(TC_PC) && !defined(TC_ANDROID)
+src\main.c:2456:#endif
+src\main.c:2470:#if defined(TC_PC) && !defined(TC_ANDROID)
+src\main.c:2479:#else
+src\main.c:2488:#endif
+src\main.c:2517:#endif
+src\main.c:2519:#if defined(TC_PC)
+src\main.c:2520:int tc_game_main(int argc, char **argv) {
+src\main.c:2521:#else
+src\main.c:2522:int main(int argc, char **argv) {
+src\main.c:2523:#endif
+src\main.c:2529:    TCLOG("[TC] >> main: primer timer_ms_gettime64\n");
+src\main.c:2531:    TCLOG("[TC] << timer de main ok; >> pvr_init\n");
+src\main.c:2540:    TCLOG("[TC] << pvr_init de main ok\n");
+src\main.c:2543:    TCLOG("[TC] << r_init ok; >> font_init\n");
+src\main.c:2545:#if defined(TC_PC) && !defined(TC_ANDROID)
+src\main.c:2551:#endif
+src\main.c:2552:    TCLOG("[TC] << font_init ok; >> audio_init\n");
+src\main.c:2555:    TCLOG("[TC] << audio_init ok; >> fx_init/ui_init\n");
+src\main.c:2558:    TCLOG("[TC] << fx/ui_init ok; >> audio_music\n");
+src\main.c:2560:    TCLOG("[TC] << audio_music ok; >> arena_build\n");          /* el tema del juego (QE del original) */
+src\main.c:2565:    TCLOG("[TC] << arena_build ok; >> tiles_build\n");
+src\main.c:2569:    TCLOG("[TC] << tiles_build ok; >> fighter_build x8\n");
+src\main.c:2573:    TCLOG("[TC] << fighters ok; >> powers/menu props\n");
+src\main.c:2577:    TCLOG("[TC] << props ok; >> primer frame del juego\n");
+src\main.c:2650:#ifdef TC_PS2
+src\main.c:2652:#endif
+src\main.c:2654:#ifdef TC_PS2
+src\main.c:2658:#endif
+src\main.c:2697:#if defined(TC_PC) && !defined(TC_ANDROID)
+src\main.c:2714:#endif
+src\main.c:2754:#if defined(TC_PC) && !defined(TC_ANDROID)
+src\main.c:2758:#else
+src\main.c:2760:#endif
+src\main.c:2822:                    #ifdef TC_PS2
+src\main.c:2824:                    #else
+src\main.c:2826:                    #endif
+src\main.c:2958:#if defined(TC_PC) && !defined(TC_ANDROID)
+src\main.c:2977:#endif
+src\main.c:3004:#if defined(TC_PC) && !defined(TC_ANDROID)
+src\main.c:3009:#endif
+src\main.c:3157:                        #ifdef TC_PS2
+src\main.c:3159:                        #else
+src\main.c:3161:                        #endif
+src\main.c:3811:#ifdef TC_PS2
+src\main.c:3815:#endif
+src\main.c:3983:#ifdef TC_ANDROID
+src\main.c:3987:#else
+src\main.c:3989:#endif
+src\main.c:4015:            #ifdef TC_ANDROID
+src\main.c:4019:#else
+src\main.c:4021:#endif
+src\main.c:4024:            #ifdef TC_ANDROID
+src\main.c:4028:#else
+src\main.c:4030:#endif
+src\main.c:4031:            #ifdef TC_ANDROID
+src\main.c:4035:#else
+src\main.c:4037:#endif
+src\main.c:4074:                #ifdef TC_ANDROID
+src\main.c:4078:#else
+src\main.c:4080:#endif
+src\main.c:4358:                #ifdef TC_PS2
+src\main.c:4360:#else
+src\main.c:4361:            #ifdef TC_ANDROID
+src\main.c:4365:#else
+src\main.c:4367:#endif
+src\main.c:4368:#endif
+src\main.c:4369:                #ifdef TC_PS2
+src\main.c:4371:#else
+src\main.c:4372:            #ifdef TC_ANDROID
+src\main.c:4381:#else
+src\main.c:4383:#endif
+src\main.c:4384:#endif
+src\main.c:4607:                #if defined(TC_PC) && !defined(TC_ANDROID)
+src\main.c:4609:#else
+src\main.c:4611:#endif
+src\main.c:4637:#if defined(TC_PC) && !defined(TC_ANDROID)
+src\main.c:4657:#else
+src\main.c:4675:#endif
+src\main.c:4677:#if defined(TC_PC) && !defined(TC_ANDROID)
+src\main.c:4710:#endif
+src\main.c:4714:                        #if defined(TC_PC) && !defined(TC_ANDROID)
+src\main.c:4716:#else
+src\main.c:4718:#endif
+src\main.c:4733:                    #if defined(TC_PC) && !defined(TC_ANDROID)
+src\main.c:4735:#else
+src\main.c:4737:#endif
+src\main.c:4738:                    #if defined(TC_PC) && !defined(TC_ANDROID)
+src\main.c:4740:#else
+src\main.c:4742:#endif
+src\main.c:4743:                    #if defined(TC_PC) && !defined(TC_ANDROID)
+src\main.c:4745:#else
+src\main.c:4747:#endif
+src\main.c:4748:                    #if defined(TC_PC) && !defined(TC_ANDROID)
+src\main.c:4750:#else
+src\main.c:4752:#endif
+src\main.c:4762:                    #if defined(TC_PC) && !defined(TC_ANDROID)
+src\main.c:4764:#else
+src\main.c:4766:#endif
+src\main.c:4767:                    #if defined(TC_PC) && !defined(TC_ANDROID)
+src\main.c:4769:#else
+src\main.c:4771:#endif
+src\main.c:4772:                    #if defined(TC_PC) && !defined(TC_ANDROID)
+src\main.c:4774:#else
+src\main.c:4776:#endif
+src\main.c:4777:                    #if defined(TC_PC) && !defined(TC_ANDROID)
+src\main.c:4779:#else
+src\main.c:4781:#endif
+src\main.c:4782:                    #if defined(TC_PC) && !defined(TC_ANDROID)
+src\main.c:4784:#else
+src\main.c:4786:#endif
+src\main.c:4788:                #if defined(TC_PC) && !defined(TC_ANDROID)
+src\main.c:4790:#else
+src\main.c:4792:#endif
+src\main.c:4826:                            #if defined(TC_PC) && !defined(TC_ANDROID)
+src\main.c:4828:#else
+src\main.c:4830:#endif
+src\main.c:4848:#ifdef TC_ANDROID
+src\main.c:4852:#else
+src\main.c:4854:#endif
+src\main.c:4902:            #ifdef TC_PS2
+src\main.c:4904:#else
+src\main.c:4906:#endif
+src\main.c:5101:#if defined(TC_PC) && !defined(TC_ANDROID)
+src\main.c:5106:#else
+src\main.c:5111:#endif
+src\main.c:5305:#if defined(TC_PC) && !defined(TC_ANDROID)
+src\main.c:5316:#endif
+src\main.c:5321:#if defined(TC_PC) && !defined(TC_ANDROID)
+src\main.c:5337:#endif
+src\audio.c:18:#if (defined(__DREAMCAST__) || defined(TC_PC)) && !defined(AU_NO)
+src\audio.c:19:#if defined(__DREAMCAST__)
+src\audio.c:21:#endif
+src\audio.c:25:#else
+src\audio.c:28:#endif
+src\audio.c:34:#ifndef M_PI
+src\audio.c:36:#endif
+src\audio.c:193:#if AU_ON
+src\audio.c:195:#else
+src\audio.c:197:#endif
+src\audio.c:363:#if AU_ON
+src\audio.c:365:#endif
+src\audio.c:368:#if AU_ON
+src\audio.c:377:#endif
+src\audio.c:381:#if AU_ON
+src\audio.c:383:#endif
+src\audio.c:428:#if AU_ON
+src\audio.c:438:#endif
+[STDERR]
+test\stub\dc\pvr.h
+
+
+
+test\stub\dc\biosfont.h
+
+
+
+pc\pc_main.c

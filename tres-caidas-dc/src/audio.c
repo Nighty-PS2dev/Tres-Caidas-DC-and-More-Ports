@@ -44,6 +44,7 @@ typedef struct {
     int type;           /* 0 sine, 1 square, 2 triangle, 3 sawtooth, 4 noise */
     float f0, f1;       /* Hz */
     float t, dur;       /* segundos transcurridos / total */
+    float delay;        /* retardo antes de sonar (fanfarria melodica) */
     float gain;
     float flt_f0, flt_f1, flt_q;  /* para noise (bandpass) */
     /* estado */
@@ -60,7 +61,7 @@ static int music_on = 1;
 static float bpm = 98.0f;
 
 /* ---- tablas del secuenciador (verbatim del bundle) ---- */
-static const float BA[6] = { 1.22f, 0.84f, 1.0f, 1.32f, 0.72f, 1.5f };
+static const float BA[8] = { 1.22f, 0.84f, 1.0f, 1.32f, 0.72f, 1.5f, 0.88f, 1.12f };  /* roster de 8: Coyote y Mariachi con tono propio */
 static const int JE[8][3] = {
     { 57, 60, 64 }, { 57, 60, 64 }, { 62, 65, 69 }, { 57, 60, 64 },
     { 64, 68, 71 }, { 64, 68, 71 }, { 57, 60, 64 }, { 56, 59, 64 }
@@ -120,6 +121,12 @@ static AuV *voice_new(int type, float f0, float f1, float dur, float gain) {
 static void qt(int type, float f0, float f1, float dur, float gain, float det) {
     AuV *v = voice_new(type, f0, f1, dur, gain);
     if (v) v->det = det;
+}
+
+/* qt con retardo de arranque (para melodias nota a nota) */
+static void qt_at(int type, float f0, float f1, float dur, float gain, float det, float delay) {
+    AuV *v = voice_new(type, f0, f1, dur, gain);
+    if (v) { v->det = det; v->delay = delay; }
 }
 
 /* Yn(): ruido filtrado (bandpass/lowpass/highpass por Q y tipo) */
@@ -274,6 +281,7 @@ __attribute__((unused)) static void audio_mix(int n, int16_t *out) {
         for (int vi = 0; vi < AU_MAXV; vi++) {
             AuV *v = &V[vi];
             if (!v->on) continue;
+            if (v->delay > 0.0f) { v->delay -= dt; continue; }   /* aun no arranca */
             float g = env(v);
             if (v->type == 4) {
                 /* noise: SVF bandpass con Fc rampa exponencial */
@@ -453,7 +461,7 @@ int audio_music_on(void) { return mus_on; }
 /* ---- SFX (ZE verbatim; idx = luchador para el pitch ba[]) ---- */
 void audio_sfx(int sfx, int idx, float intensity) {
     if (!sfx_enabled) return;
-    float b = BA[idx >= 0 && idx < 6 ? idx : 2];
+    float b = BA[idx >= 0 && idx < 8 ? idx : 2];
     switch (sfx) {
     case A_JUMP:  qt(2, 250 * b, 520 * b, 0.14f, 0.28f, 0); break;
     case A_DASH:
@@ -520,8 +528,8 @@ void audio_sfx(int sfx, int idx, float intensity) {
         static const float tm[8] = { 0, .14f, .28f, .42f, .7f, .98f, 1.12f, 1.4f };
         for (int k = 0; k < 8; k++) {
             float dd = tm[k] == 1.4f ? 0.9f : 0.16f;
-            qt(3, nt[k], nt[k], dd, 0.09f, 1.005f);
-            qt(3, nt[k] * 0.5f, nt[k] * 0.5f, dd, 0.06f, 0);
+            qt_at(3, nt[k], nt[k], dd, 0.09f, 1.005f, tm[k]);        /* melodia: cada nota en su tiempo */
+            qt_at(3, nt[k] * 0.5f, nt[k] * 0.5f, dd, 0.06f, 0, tm[k]);
         }
         break;
     }

@@ -160,7 +160,7 @@ float kart_track_yaw_at(float s);
 /* idem + limites del circuito (minimapa) */
 void kart_track_bounds(float *minx, float *maxx, float *minz, float *maxz);
 /* dibuja el escenario completo; cam = ojo de camara (LOD/culling) */
-void kart_draw_track(float camx, float camy, float camz);
+void kart_draw_track(float camx, float camy, float camz, float dt);
 int kart_crates_flying(void);   /* cajas rotas/volando (BUILD 83) */
 void kart_crates_reset(void);     /* cajas enteras otra vez (B88) */
 void kart_set_shadow_floor(float y); /* piso de la sombra (B89) */

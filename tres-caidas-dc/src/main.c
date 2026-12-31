@@ -53,12 +53,14 @@
 
 /* Numero de build visible en el HUD: PS2 lleva su propia cuenta
    (esta entrega es la 78 de PS2); Dreamcast sigue la suya. */
-#ifdef TC_PC
-#define BUILD_TXT "BUILD 96"
+#ifdef TC_ANDROID
+#define BUILD_TXT "BUILD 99"
+#elif defined(TC_PC)
+#define BUILD_TXT "BUILD 100"
 #elif defined(TC_PS2)
 #define BUILD_TXT "BUILD 78"
 #else
-#define BUILD_TXT "BUILD 95"
+#define BUILD_TXT "BUILD 97"
 #endif
 
 /* Log de arranque solo en PS2 (visible en PCSX2 por SIO; ver tc_log en
@@ -111,6 +113,9 @@ static Ctrl ctrls[3];
 
 static int mode = M_TITLE;   /* BUILD 95/96: arranca en la pantalla de titulo */
 static int attract;          /* pelea demo CPU de fondo (sin interfaz) */
+/* Plataforma Android: el overlay tactil consulta estos (BUILD 97) */
+int tc_get_mode(void) { return mode; }
+int tc_get_attract(void) { return attract; }
 static float title_t;        /* segundos en el titulo antes de la demo */
 static int editor_ctrl = -1;
 static int editor_slot = -1;      /* casilla en edicion (CHARSEL): la elegida al entrar */
@@ -179,6 +184,12 @@ static int gm_goal(void) {
 static float match_clock;       /* tiempo: cuenta atras; infinito: hacia arriba */
 static int golden_point;        /* contrarreloj empatado al 0:00: vale el proximo punto */
 static int paused;              /* pausa de partida (START, BUILD 62) */
+static int quit_ask;            /* BUILD 98 (PC): confirmar salida con ESC */
+#if defined(TC_PC) && !defined(TC_ANDROID)
+#define ESC_BITS CONT_C         /* en PC, ESC/BACK actua como START en pausa */
+#else
+#define ESC_BITS 0
+#endif
 static int pause_sel;           /* 0 seguir, 1 como se juega, 2 salir (B73) */
 static int pause_help = 0;      /* en pausa: pantalla "Como se juega" */
 static int podium_sel = 0;      /* podio: 0 revancha, 1 cambiar modo, 2 luchador */
@@ -188,6 +199,47 @@ static float load_t = 0.0f;       /* reloj de la pantalla de carga (B74) */
 #define LOAD_TIME 2.8f            /* duracion de la carga del escenario */
 /* ajustes (BUILD 75) */
 static int set_sel = 0;         /* 0 sonido 1 musica 2 controles 3 como 4 volver */
+static int set_page = 0;        /* BUILD 98: 0 ajustes / 1 graficos (solo PC) */
+static int gfx_sel = 0;
+#if defined(TC_PC) && !defined(TC_ANDROID)
+#define SET_N 6                 /* 5 tarjetas + Volver */
+#define SET_CTL 3
+#define SET_HOW 4
+#else
+#define SET_N 5
+#define SET_CTL 2
+#define SET_HOW 3
+#endif
+#if defined(TC_PC) && !defined(TC_ANDROID)
+/* BUILD 98 (solo PC): opciones de graficos y su aplicacion en vivo */
+static int gfx_water = 1, gfx_shadows = 1, gfx_skybox = 1, gfx_wide = 1, gfx_res = 0;   /* BUILD 99: default liviano */
+static const int gfx_res43[4][2] = { {640,480}, {800,600}, {1024,768}, {1280,960} };
+static const int gfx_res169[4][2] = { {854,480}, {960,540}, {1280,720}, {1920,1080} };   /* BUILD 99 */
+static void gfx_apply_video(void) {
+    int fw = gfx_wide ? 854 : 640, fh = 480;   /* BUILD 99: fb 854x480 (antes 960x540) */
+    const int (*res)[2] = gfx_wide ? gfx_res169 : gfx_res43;
+    if (gfx_res < 0) gfx_res = 0;
+    if (gfx_res > 3) gfx_res = 3;
+    tc_raster_set_size(fw, fh);
+    r_set_view((float)fw, (float)fh);
+    tc_platform_set_video(fw, fh, res[gfx_res][0], res[gfx_res][1]);
+}
+static void gfx_cycle(int row, int dir) {
+    switch (row) {
+    case 0: gfx_water = !gfx_water; r_water_fancy = gfx_water; break;
+    case 1: gfx_shadows = !gfx_shadows; r_dyn_shadow = gfx_shadows; break;
+    case 2: gfx_skybox = !gfx_skybox; r_skybox_on = gfx_skybox; break;
+    case 3: gfx_wide = !gfx_wide; gfx_apply_video(); break;
+    case 4:
+        gfx_res += dir;
+        if (gfx_res < 0) gfx_res = 3;
+        if (gfx_res > 3) gfx_res = 0;
+        gfx_apply_video();
+        break;
+    default: break;
+    }
+}
+#endif
 static int set_view = 0;        /* panel inferior: 0 controles, 1 como se juega */
 static int set_help_scroll = 0; /* renglones bajados en "Como se juega" (B87) */
 static int set_return = 0;      /* pantalla al salir de ajustes */
@@ -233,6 +285,12 @@ static void vest_apply_paint(int s) {
 /* impacto de embestida: salpicadura del color del agresor + gelatina
    (la victima se aplasta, el agresor rebota estirado) */
 static void power_drop_chair(int vic);   /* power-ups (BUILD 64) */
+static void slam_hook(int i, int broke_tile) {
+    /* la plancha al caer suena (slam) y si rompe losa, la baldosa */
+    audio_sfx(A_SLAM, plys[i].ch, 0);
+    if (broke_tile) audio_sfx(A_TILE, plys[i].ch, 0);
+}
+
 static void hit_hook(int atk_i, int vic_i, float power) {
     /* F9: sin sonido de choque (A_HIT retirado a peticion del usuario).
        Se anota el ultimo agresor (ventana de 5 s, como el original) y,
@@ -290,6 +348,22 @@ static int vest_part_scroll = 0;    /* ventana visible de la lista de piezas */
 static float vest_rot_off = 0.0f;   /* giro manual L/R del vestidor (B87) */
 static float vest_tab_slide = 0.0f; /* desplazamiento de la fila de pestanas */
 static const uint32_t SLOT_COL[3] = { 0xffe31266u, 0xff17a34fu, 0xff2a7de1u };
+#if defined(TC_PC) && !defined(TC_ANDROID)
+/* BUILD 99: ancho util de la UI en espacio logico (640 en 4:3;
+   mas en panoramico). Las interfaces se anclan a los bordes reales
+   en vez de quedar centradas con bandas laterales. En DC/Android
+   todo vale 640/0 (identico a siempre). */
+static float ui_w(void) {
+    float w = r_vw / (r_ui_scale > 0.0f ? r_ui_scale : 1.0f);
+    return w > 640.0f ? w : 640.0f;
+}
+static float ui_extra(void) { return ui_w() - 640.0f; }
+static float ui_cx(void) { return ui_w() * 0.5f; }
+#else
+static float ui_w(void) { return 640.0f; }
+static float ui_extra(void) { return 0.0f; }
+static float ui_cx(void) { return 320.0f; }
+#endif
 static const char *FIGHTER_ABBR[8] = { "AJO", "NOP", "TEC", "CAT",
                                        "JAG", "TLA", "COY", "MAR" };
 static const char *SKIN_ABBR[11] = { "ORIG.", "RAYO", "DONA", "SARAPE",
@@ -357,6 +431,19 @@ static void tbold(float x, float y, uint32_t c, const char *s) {
     ui_text(x, y - 1.0f, c, s); ui_text(x, y + 1.0f, c, s);
     ui_text(x, y, c, s);
 }
+/* BUILD 98: logo del titulo como la version HTML (burbuja con contorno
+   blanco grueso y sombra dura desplazada), dibujado con la fuente del
+   juego: sombra negra, contorno blanco en 8 direcciones, color encima */
+static void logo_text(float x, float y, const char *s, float scale, uint32_t col) {
+    float o = scale * 0.55f, sh = scale * 0.95f;
+    ui_text_s(x + sh, y + sh, 0xff14101c, s, scale);
+    for (int i = -1; i <= 1; i++)
+        for (int j = -1; j <= 1; j++) {
+            if (!i && !j) continue;
+            ui_text_s(x + i * o, y + j * o, 0xffffffff, s, scale);
+        }
+    ui_text_s(x, y, col, s, scale);
+}
 static void tcenb(float cx, float y, uint32_t c, const char *s) {
     tbold(cx - (float)strlen(s) * 6.0f, y, c, s);
 }
@@ -408,11 +495,11 @@ static void top_bar(int active, const char *title) {
        iconos de tienda/correo/ajustes y las pildoras de monedas/corona
        se quitaron porque no hay tales sistemas en el juego */
     const uint32_t bar = 0xff1d0b1fu;
-    ui_quad(0, 0, 640, 42, bar);
-    ui_quad(0, 42, 640, 45, 0xffffc213);
+    ui_quad(0, 0, ui_w(), 42, bar);   /* BUILD 99: barra a todo el ancho */
+    ui_quad(0, 42, ui_w(), 45, 0xffffc213);
     ui_text(14, 9, 0xffffffff, title);
     for (int i = 0; i < 4; i++) {
-        float x = 262.0f + i * 40.0f, y = 6.0f, cx = x + 18.0f, cy = 21.0f;
+        float x = 262.0f + ui_extra() + i * 40.0f, y = 6.0f, cx = x + 18.0f, cy = 21.0f;   /* BUILD 99: iconos a la derecha */
         uint32_t fill = (i == active) ? 0xffe31266u : 0xff2496d8u;
         uint32_t ic = 0xffffffffu;
         rrect(x, y, 36, 30, fill, 0xffffffffu, bar);
@@ -1459,6 +1546,11 @@ static void azotea_update(float dt) {
 /* BUILD 74: la pantalla de carga termina y empieza la lucha (campana) */
 static void begin_match(void) {
     float pyaw = 0.7f + sinf(load_t * 0.35f) * 0.18f;
+#if defined(TC_PC) && !defined(TC_ANDROID)
+    /* BUILD 98: en Acapulco el sol va de mediodia (sombras cortas) */
+    if (gm_mode == GM_CARRERAS) r_set_sun(0.14f, -0.10f);
+    else r_set_sun(0.45f, 0.30f);
+#endif
     if (gm_mode != GM_CARRERAS)
         for (int p = 0; p < nply; p++) plys[p].sim.yaw = pyaw;
     mode = M_GAME;
@@ -2062,7 +2154,7 @@ static uint32_t tc_m_grid(int cur, int target, int n, int cols, int step,
     return (d <= -step && (d % step) == 0) ? U : L;
 }
 static int tc_m_icon(int mx, int my, int idx) {
-    return tc_m_in(mx, my, 262.0f + idx * 40.0f, 6, 36, 30);
+    return tc_m_in(mx, my, 262.0f + ui_extra() + idx * 40.0f, 6, 36, 30);   /* BUILD 99 */
 }
 
 void tc_mouse_augment(cont_state_t *st) {
@@ -2079,14 +2171,52 @@ void tc_mouse_augment(cont_state_t *st) {
         tc_m_pend = 0;
         tc_m_wheel_extra = 0;
     }
+    /* BUILD 100: seguro -- un pend que no llega en ~5 s se cancela
+       solo (evita bits direccionales eternos) */
+    {
+        static int pend_since = -1;
+        if (tc_m_pend == 0) pend_since = -1;
+        else {
+            int f = tc_frame_count();
+            if (pend_since < 0) pend_since = f;
+            else if (f - pend_since > 300) { tc_m_pend = 0; pend_since = -1; }
+        }
+    }
     if (mode == M_GAME) {
-        if (attract && click) st->buttons |= CONT_A;   /* salir de la demo */
+        if (attract && click) {
+            st->buttons |= CONT_A;   /* salir de la demo */
+        } else if (paused) {
+            if (pause_help) {
+                if (click) st->buttons |= CONT_B;   /* volver a la pausa */
+            } else {
+                if (tc_m_pend == 10) {
+                    if (pause_sel == tc_m_pend_val) { st->buttons |= CONT_A; tc_m_pend = 0; }
+                    else if (tc_m_pulse())
+                        st->buttons |= tc_m_ring(pause_sel, tc_m_pend_val, 3,
+                                                  CONT_DPAD_UP, CONT_DPAD_DOWN);
+                }
+                if (click) {
+                    float bx = 160.0f + ui_extra() * 0.5f;
+                    for (int k = 0; k < 3; k++) {
+                        if (!tc_m_in(mx, my, bx, 158.0f + k * 56.0f, 320, 46)) continue;
+                        if (pause_sel == k) st->buttons |= CONT_A;
+                        else { tc_m_pend = 10; tc_m_pend_val = k; }
+                    }
+                }
+            }
+        }
         return;
     }
     if (mx < 0) return;
     int pulse = tc_m_pulse();
     uint32_t bits = 0;
 
+#if defined(TC_PC) && !defined(TC_ANDROID)
+    if (quit_ask) {   /* BUILD 98: clicks del dialogo de salida */
+        if (click && tc_m_in(mx, my, 258.0f + ui_extra() * 0.5f, 262, 54, 32)) bits |= CONT_A;   /* BUILD 99 */
+        if (click && tc_m_in(mx, my, 328.0f + ui_extra() * 0.5f, 262, 54, 32)) bits |= CONT_B;
+    }
+#endif
     if (mode == M_TITLE) {
         if (click) bits |= CONT_A;
     } else if (mode == M_LOBBY) {
@@ -2106,18 +2236,26 @@ void tc_mouse_augment(cont_state_t *st) {
                 tc_m_pend = 0;
             }
         }
-        for (int sl = 0; sl < 3; sl++) {
-            float x = 16.0f + sl * 158.0f;
-            if (!tc_m_in(mx, my, x, 396, 150, 52)) continue;
-            if (click) {
-                tc_m_pend = 8; tc_m_pend_val = sl;
-                tc_m_pend_sub = (mx < (int)x + 24) ? 1
-                              : (mx > (int)x + 126) ? 2 : 0;
+        {
+            float jl_x2 = 492.0f + ui_extra();   /* BUILD 99: misma geometria que el dibujo */
+            float card_w2 = (jl_x2 - 8.0f - 16.0f - 16.0f) / 3.0f;
+            for (int sl = 0; sl < 3; sl++) {
+                float x = 16.0f + sl * (card_w2 + 8.0f);
+                if (!tc_m_in(mx, my, x, 396, card_w2, 52)) continue;
+                if (click) {
+                    float rel = (float)mx - x;
+                    tc_m_pend = 8; tc_m_pend_val = sl;
+                    /* BUILD 99: tercios grandes -- izq cambia luchador,
+                       centro edita, der cambia luchador */
+                    tc_m_pend_sub = (rel < card_w2 / 3.0f) ? 1
+                                  : (rel > card_w2 * 2.0f / 3.0f) ? 2 : 0;
+                }
             }
+            if (click && tc_m_in(mx, my, jl_x2, 396, 136, 52)) bits |= CONT_START; /* JUGAR */
         }
-        if (click && tc_m_in(mx, my, 492, 396, 136, 52)) bits |= CONT_START; /* JUGAR */
     } else if (mode == M_CHARSEL) {
         int sl = editor_slot;
+        int px = mx - (int)ui_extra();   /* BUILD 99: el panel va con offset */
         if (sl >= 0 && sl <= 2) {
             /* pestanas del panel (misma geometria que el dibujo) */
             static const char *tabs[7] = { "LUCHADOR", "TRAJES", "FESTEJOS",
@@ -2131,7 +2269,7 @@ void tc_mouse_augment(cont_state_t *st) {
             for (int k = 0; k < 7; k++) {
                 float x = 308.0f + vest_tab_slide + tpos[k];
                 if (x < 304.0f || x + twd[k] > 624.0f) continue;
-                if (click && k != vest_tab && tc_m_in(mx, my, x, 60, twd[k], 40)) {
+                if (click && k != vest_tab && tc_m_in(px, my, x, 60, twd[k], 40)) {
                     tc_m_pend = 6; tc_m_pend_val = k;
                 }
             }
@@ -2191,7 +2329,7 @@ void tc_mouse_augment(cont_state_t *st) {
                 }
             }
             for (int k = 0; k < nc; k++) {
-                if (!tc_m_in(mx, my, cells[k].x, cells[k].y, cells[k].w, cells[k].h))
+                if (!tc_m_in(px, my, cells[k].x, cells[k].y, cells[k].w, cells[k].h))
                     continue;
                 int i = cells[k].i;
                 if (!click) continue;
@@ -2214,9 +2352,10 @@ void tc_mouse_augment(cont_state_t *st) {
                icono play = volver; boton PESTANA = pestana siguiente */
             if (click && tc_m_in(mx, my, 16, 372, 284, 80)) bits |= CONT_B;
             if (click && tc_m_icon(mx, my, 0)) bits |= CONT_B;
-            if (click && tc_m_in(mx, my, 420, 398, 196, 24)) bits |= CONT_Y;
+            if (click && tc_m_in(px, my, 420, 398, 196, 24)) bits |= CONT_Y;
         }
     } else if (mode == M_MODESEL) {
+        int mxe = mx - (int)(ui_extra() * 0.5f);   /* BUILD 99: bloque centrado */
         if (click && tc_m_icon(mx, my, 3)) bits |= CONT_Y;
         if (rival_stage) {
             if (tc_m_pend == 2) {
@@ -2226,7 +2365,7 @@ void tc_mouse_augment(cont_state_t *st) {
             }
             for (int k = 0; k < 2; k++) {
                 float bx = k == 0 ? 156.0f : 324.0f;
-                if (!tc_m_in(mx, my, bx, 206, 160, 64)) continue;
+                if (!tc_m_in(mxe, my, bx, 206, 160, 64)) continue;
                 if (click) {
                     if (rival_sel == k) bits |= CONT_A;
                     else { tc_m_pend = 2; tc_m_pend_val = k; }
@@ -2240,7 +2379,7 @@ void tc_mouse_augment(cont_state_t *st) {
             if (no > 0) {
                 for (int k = 0; k < no; k++) {
                     float dcx = ox + ow - 24.0f - (no - 1 - k) * 46.0f;
-                    if (!tc_m_in(mx, my, dcx - 18, 360, 36, 36)) continue;
+                    if (!tc_m_in(mxe, my, dcx - 18, 360, 36, 36)) continue;
                     ondot = 1;
                     if (click) {
                         tc_m_pend = 7; tc_m_pend_val = k; tc_m_pend_tab = ms_row;
@@ -2255,7 +2394,12 @@ void tc_mouse_augment(cont_state_t *st) {
                                       CONT_DPAD_UP, CONT_DPAD_DOWN);
             }
             if (tc_m_pend == 1) {
+#ifdef TC_ANDROID
+                /* BUILD 97: el tap solo elige; el 2do tap en el modo arranca vs CPU */
+                if (ms_row == tc_m_pend_val) tc_m_pend = 0;
+#else
                 if (ms_row == tc_m_pend_val) { bits |= CONT_A; tc_m_pend = 0; }
+#endif
                 else if (pulse)
                     bits |= tc_m_ring(ms_row, tc_m_pend_val, 6,
                                       CONT_DPAD_LEFT, CONT_DPAD_RIGHT);
@@ -2263,43 +2407,91 @@ void tc_mouse_augment(cont_state_t *st) {
             for (int i = 0; i < 6; i++) {
                 float x, w;
                 mode_panel_rect(i, &x, &w);
-                if (!tc_m_in(mx, my, x, 45, w + 12, 367)) continue;
+                if (!tc_m_in(mxe, my, x, 45, w + 12, 367)) continue;
                 if (click && !ondot) {
+#ifdef TC_ANDROID
+                    if (i == ms_row && tc_m_pend == 0) {
+                        bits |= CONT_A;          /* paso rival... */
+                        tc_m_pend = 2; tc_m_pend_val = 0;  /* ...y auto-confirmar VS CPU */
+                    } else if (i != ms_row) { tc_m_pend = 1; tc_m_pend_val = i; }
+#else
                     if (i == ms_row && tc_m_pend == 0) bits |= CONT_A;
                     else if (i != ms_row) { tc_m_pend = 1; tc_m_pend_val = i; }
+#endif
                 }
             }
-            if (click && tc_m_in(mx, my, 12, 426, 76, 36)) bits |= CONT_B;  /* Volver */
+            if (click && tc_m_in(mxe, my, 12, 426, 76, 36)) bits |= CONT_B;  /* Volver */
             if (click && tc_m_icon(mx, my, 0)) bits |= CONT_B;
         }
     } else if (mode == M_SETTINGS) {
+        int mxe = mx - (int)(ui_extra() * 0.5f);   /* BUILD 99: bloque centrado */
         int w = tc_mouse_wheel();
         if (w) tc_m_wheel_extra += w;
+#if defined(TC_PC) && !defined(TC_ANDROID)
+        if (set_page == 1) {
+            /* BUILD 98 (PC): mouse en la pagina de graficos (pend 12) */
+            if (tc_m_pend == 12) {
+                if (gfx_sel == tc_m_pend_val) { tc_m_pend = 0; }
+                else if (pulse)
+                    bits |= tc_m_ring(gfx_sel, tc_m_pend_val, 6,
+                                      CONT_DPAD_UP, CONT_DPAD_DOWN);
+            }
+            for (int r = 0; r < 5; r++) {
+                float ry = 166.0f + r * 46.0f;
+                if (!tc_m_in(mxe, my, 28, ry, 584, 38)) continue;
+                if (click) {
+                    if (gfx_sel != r) { tc_m_pend = 12; tc_m_pend_val = r; }
+                    else if (mxe < 200) bits |= CONT_DPAD_LEFT;
+                    else if (mxe > 440) bits |= CONT_DPAD_RIGHT;
+                    else bits |= CONT_A;
+                }
+            }
+            if (tc_m_in(mxe, my, 512, 438, 112, 36)) {
+                if (click) {
+                    if (gfx_sel == 5) bits |= CONT_A;
+                    else { tc_m_pend = 12; tc_m_pend_val = 5; }
+                }
+            }
+        } else
+#endif
+        {
         if (set_view == 1) {
             if (pulse && tc_m_wheel_extra > 0) { bits |= CONT_DPAD_DOWN; tc_m_wheel_extra--; }
             else if (pulse && tc_m_wheel_extra < 0) { bits |= CONT_DPAD_UP; tc_m_wheel_extra++; }
-            if (click && tc_m_in(mx, my, 16, 124, 608, 304))
+            if (click && tc_m_in(mxe, my, 16, 124, 608, 304))
                 bits |= (my < 276 ? CONT_DPAD_UP : CONT_DPAD_DOWN);
         }
         if (tc_m_pend == 3) {
             if (set_sel == tc_m_pend_val) { bits |= CONT_A; tc_m_pend = 0; }
             else if (pulse)
-                bits |= tc_m_ring(set_sel, tc_m_pend_val, 5,
+                bits |= tc_m_ring(set_sel, tc_m_pend_val, SET_N,
                                   CONT_DPAD_LEFT, CONT_DPAD_RIGHT);
         }
-        for (int k = 0; k < 4; k++) {
-            float bx3 = 16.0f + k * 156.0f;
-            if (!tc_m_in(mx, my, bx3, 54, 148, 62)) continue;
+#if defined(TC_PC) && !defined(TC_ANDROID)
+        for (int k = 0; k < 5; k++) {
+            float bx3 = 12.0f + k * 124.0f;
+            if (!tc_m_in(mxe, my, bx3, 54, 118, 62)) continue;
             if (click) {
                 if (set_sel == k) bits |= CONT_A;
                 else { tc_m_pend = 3; tc_m_pend_val = k; }
             }
         }
-        if (tc_m_in(mx, my, 512, 438, 112, 36)) {
+#else
+        for (int k = 0; k < 4; k++) {
+            float bx3 = 16.0f + k * 156.0f;
+            if (!tc_m_in(mxe, my, bx3, 54, 148, 62)) continue;
             if (click) {
-                if (set_sel == 4) bits |= CONT_A;
-                else { tc_m_pend = 3; tc_m_pend_val = 4; }
+                if (set_sel == k) bits |= CONT_A;
+                else { tc_m_pend = 3; tc_m_pend_val = k; }
             }
+        }
+#endif
+        if (tc_m_in(mxe, my, 512, 438, 112, 36)) {
+            if (click) {
+                if (set_sel == SET_N - 1) bits |= CONT_A;
+                else { tc_m_pend = 3; tc_m_pend_val = SET_N - 1; }
+            }
+        }
         }
     } else if (mode == M_PODIUM) {
         float byy = 168.0f + (40.0f + nply * 32.0f + 8.0f) + 14.0f;
@@ -2310,7 +2502,7 @@ void tc_mouse_augment(cont_state_t *st) {
                                   CONT_DPAD_UP, CONT_DPAD_DOWN);
         }
         for (int k = 0; k < 3; k++) {
-            if (!tc_m_in(mx, my, 297, byy + k * 46.0f, 306, 36)) continue;
+            if (!tc_m_in(mx, my, 297.0f + ui_extra() * 0.5f, byy + k * 46.0f, 306, 36)) continue;   /* BUILD 99 */
             if (click) {
                 if (podium_sel == k) bits |= CONT_A;
                 else { tc_m_pend = 4; tc_m_pend_val = k; }
@@ -2350,6 +2542,13 @@ int main(int argc, char **argv) {
     r_init();
     TCLOG("[TC] << r_init ok; >> font_init\n");
     font_init();
+#if defined(TC_PC) && !defined(TC_ANDROID)
+    /* BUILD 98: agua/sombras/cielo/tamano segun los ajustes de graficos */
+    r_water_fancy = gfx_water;
+    r_dyn_shadow = gfx_shadows;
+    r_skybox_on = gfx_skybox;
+    gfx_apply_video();
+#endif
     TCLOG("[TC] << font_init ok; >> audio_init\n");
     TCSTAGE(4);   /* AMARILLO: r_init+font_init ok (audio_init pintara AZUL) */
     audio_init();
@@ -2360,6 +2559,7 @@ int main(int argc, char **argv) {
     audio_music(1, 98.0f);
     TCLOG("[TC] << audio_music ok; >> arena_build\n");          /* el tema del juego (QE del original) */
     sim_hit_hook = hit_hook;
+    sim_slam_hook = slam_hook;
 
     arena_build(&arena);
     TCLOG("[TC] << arena_build ok; >> tiles_build\n");
@@ -2469,6 +2669,7 @@ int main(int argc, char **argv) {
 
         /* --- input de los 3 mandos --- */
         int in_jump[3] = { 0, 0, 0 }, in_dash[3] = { 0, 0, 0 };
+        int dbg_joy = 0; uint32_t dbg_btn = 0;   /* BUILD 100: lectura de entrada P1 */
         int in_punch[3] = { 0, 0, 0 };
         static float in_ix[3] = { 0, 0, 0 }, in_iz[3] = { 0, 0, 0 };   /* persistentes: la IA mantiene rumbo entre ticks */
         for (int c = 0; c < 3; c++) {
@@ -2484,13 +2685,33 @@ int main(int argc, char **argv) {
                al stick) tambien mueve los menus (BUILD 69) */
             uint32_t sbtn = btn;
             if (st != NULL) {
-                if (st->joyx > 40) sbtn |= CONT_DPAD_RIGHT;
-                else if (st->joyx < -40) sbtn |= CONT_DPAD_LEFT;
+                if (st->joyx > 22) sbtn |= CONT_DPAD_RIGHT;   /* BUILD 100: umbral con la zona muerta nueva del stick */
+                else if (st->joyx < -22) sbtn |= CONT_DPAD_LEFT;
                 if (st->joyy > 40) sbtn |= CONT_DPAD_DOWN;
                 else if (st->joyy < -40) sbtn |= CONT_DPAD_UP;
             }
+            if (c == 0) { dbg_btn = btn; dbg_joy = st ? (int)st->joyx : 0; }   /* BUILD 100 */
             uint32_t press = sbtn & ~prev_btn[c];
             static int prev_trig_r[3] = { 0, 0, 0 }, prev_trig_l[3] = { 0, 0, 0 };
+
+#if defined(TC_PC) && !defined(TC_ANDROID)
+            /* BUILD 98 (PC): ESC en menus/titulo/lobby pregunta si salir;
+               en partida actua como START (lo toman los sitios de pausa) */
+            if (c == 0 && ctrls[c].connected) {
+                if (quit_ask) {
+                    if (press & CONT_A) tc_request_quit();
+                    if (press & (CONT_B | CONT_C)) { quit_ask = 0; audio_sfx(A_TICK, 0, 0); }
+                    prev_btn[c] = sbtn;
+                    continue;
+                }
+                if ((press & CONT_C) && mode != M_GAME) {
+                    quit_ask = 1;
+                    audio_sfx(A_TICK, 0, 0);
+                    prev_btn[c] = sbtn;
+                    continue;
+                }
+            }
+#endif
 
             if (mode == M_TITLE) {
                 /* BUILD 95/96: pantalla de titulo con el juego en
@@ -2530,7 +2751,14 @@ int main(int argc, char **argv) {
                         audio_sfx(A_TICK, 0, 0);
                     }
                 }
-                if (press & CONT_A) {
+#if defined(TC_PC) && !defined(TC_ANDROID)
+                /* BUILD 99: Enter en el lobby arranca la partida (JUGAR),
+                   no abre el vestidor; si no hay slot reclamado, A manda */
+                int enter_play = (press & CONT_Z) && slot_of(c) >= 0;
+#else
+                int enter_play = 0;
+#endif
+                if ((press & CONT_A) && !enter_play) {
                     int s = ctrls[c].cur;
                     if (slots[s].claimed == c || slots[s].claimed == -1) {
                         /* un mando = un jugador (BUILD 71): si ya tenia
@@ -2555,10 +2783,11 @@ int main(int argc, char **argv) {
                     set_return = M_LOBBY;
                     set_sel = 0;
                     set_view = 0;
+                    set_page = 0;
                     mode = M_SETTINGS;
                     audio_sfx(A_JOIN, 0, 0);
                 }
-                if (press & CONT_START) {
+                if ((press & CONT_START) || enter_play) {
                     /* B37: el titular (tu P1 en pantalla) es SIEMPRE tu
                        primera casilla reclamada (la de mas a la izquierda),
                        no la del cursor: con el cursor, al pulsar START tras
@@ -2664,6 +2893,15 @@ int main(int argc, char **argv) {
                     mode = M_LOBBY;
                 }
             } else if (mode == M_MODESEL) {
+                if (starter_ctrl < 0 || !ctrls[starter_ctrl].connected) {
+                    /* titular desconectado: el primer mando conectado toma el menu */
+                    for (int q = 0; q < 3; q++)
+                        if (ctrls[q].connected) {
+                            starter_ctrl = q;
+                            starter_slot = ctrls[q].cur;
+                            break;
+                        }
+                }
                 if (c != starter_ctrl || !ctrls[c].connected) {
                     prev_btn[c] = sbtn;
                     continue;
@@ -2673,6 +2911,7 @@ int main(int argc, char **argv) {
                     set_return = M_MODESEL;
                     set_sel = 0;
                     set_view = 0;
+                    set_page = 0;
                     mode = M_SETTINGS;
                     audio_sfx(A_JOIN, 0, 0);
                 } else if (rival_stage) {
@@ -2713,15 +2952,37 @@ int main(int argc, char **argv) {
                     if (press & CONT_B) mode = M_LOBBY;
                 }
             } else if (mode == M_SETTINGS && ctrls[c].connected) {
-                /* BUILD 75: ajustes - cualquier mando navega (0..4);
-                   A/START activa; B vuelve a la pantalla anterior */
+                /* BUILD 75: ajustes - cualquier mando navega;
+                   A/START activa; B vuelve a la pantalla anterior.
+                   BUILD 98: pagina GRAFICOS (solo PC). */
+#if defined(TC_PC) && !defined(TC_ANDROID)
+                if (set_page == 1) {
+                    if (press & CONT_DPAD_UP) {
+                        gfx_sel = (gfx_sel + 5) % 6;
+                        audio_sfx(A_TICK, 0, 0);
+                    } else if (press & CONT_DPAD_DOWN) {
+                        gfx_sel = (gfx_sel + 1) % 6;
+                        audio_sfx(A_TICK, 0, 0);
+                    }
+                    if (press & CONT_DPAD_LEFT) { gfx_cycle(gfx_sel, -1); audio_sfx(A_TICK, 0, 0); }
+                    else if (press & CONT_DPAD_RIGHT) { gfx_cycle(gfx_sel, 1); audio_sfx(A_TICK, 0, 0); }
+                    if (press & (CONT_A | CONT_START)) {
+                        if (gfx_sel == 5) set_page = 0;
+                        else { gfx_cycle(gfx_sel, 1); audio_sfx(A_TICK, 0, 0); }
+                    } else if (press & CONT_B) {
+                        set_page = 0;
+                    }
+                    prev_btn[c] = sbtn;
+                } else
+#endif
+                {
                 if (set_view == 1 && (press & CONT_DPAD_UP)) {
                     if (set_help_scroll > 0) {
                         set_help_scroll--;
                         audio_sfx(A_TICK, 0, 0);
                     }
                 } else if (press & (CONT_DPAD_LEFT | CONT_DPAD_UP)) {
-                    set_sel = (set_sel + 4) % 5;
+                    set_sel = (set_sel + SET_N - 1) % SET_N;
                     audio_sfx(A_TICK, 0, 0);
                 }
                 if (set_view == 1 && (press & CONT_DPAD_DOWN)) {
@@ -2730,7 +2991,7 @@ int main(int argc, char **argv) {
                         audio_sfx(A_TICK, 0, 0);
                     }
                 } else if (press & (CONT_DPAD_RIGHT | CONT_DPAD_DOWN)) {
-                    set_sel = (set_sel + 1) % 5;
+                    set_sel = (set_sel + 1) % SET_N;
                     audio_sfx(A_TICK, 0, 0);
                 }
                 if (press & (CONT_A | CONT_START)) {
@@ -2740,10 +3001,16 @@ int main(int argc, char **argv) {
                     } else if (set_sel == 1) {           /* MUSICA */
                         audio_music(audio_music_on() ? 0 : 1, 98.0f);
                         audio_sfx(A_TICK, 0, 0);
-                    } else if (set_sel == 2) {           /* CONTROLES */
+#if defined(TC_PC) && !defined(TC_ANDROID)
+                    } else if (set_sel == 2) {           /* GRAFICOS */
+                        set_page = 1;
+                        gfx_sel = 0;
+                        audio_sfx(A_TICK, 0, 0);
+#endif
+                    } else if (set_sel == SET_CTL) {     /* CONTROLES */
                         set_view = 0;
                         audio_sfx(A_TICK, 0, 0);
-                    } else if (set_sel == 3) {           /* COMO SE JUEGA */
+                    } else if (set_sel == SET_HOW) {     /* COMO SE JUEGA */
                         set_view = 1;
                         set_help_scroll = 0;
                         audio_sfx(A_TICK, 0, 0);
@@ -2754,6 +3021,7 @@ int main(int argc, char **argv) {
                     mode = set_return;
                 }
                 prev_btn[c] = sbtn;
+                }
             } else if (mode == M_PODIUM && ctrls[c].connected) {
                 /* podio final (BUILD 73): cualquier mando elige; A/START
                    confirma (revancha / cambiar modo / cambiar luchador) */
@@ -2803,7 +3071,19 @@ int main(int argc, char **argv) {
                     prev_btn[0] = prev_btn[1] = prev_btn[2] = 0xFFFFFFFFu;
                 }
                 prev_btn[c] = sbtn;
-            } else if (mode == M_GAME && ctrls[c].connected) {
+            } else if (mode == M_GAME) {
+                if (!ctrls[c].connected) {
+                    /* mando desconectado a mitad de pelea: soltar sus inputs,
+                       si no el luchador repite la ultima direccion (y el kart, la ultima velocidad) */
+                    for (int p = 0; p < nply; p++)
+                        if (plys[p].ctrl == c) {
+                            in_ix[p] = in_iz[p] = 0.0f;
+                            in_jump[p] = in_dash[p] = in_punch[p] = 0;
+                            memset(&kart_in[p], 0, sizeof(kart_in[p]));
+                        }
+                    prev_btn[c] = sbtn;
+                    continue;
+                }
                 if (attract) {
                     if (press & (CONT_A | CONT_START)) {
                         attract = 0; title_t = 0.0f; mode = M_TITLE;
@@ -2816,7 +3096,7 @@ int main(int argc, char **argv) {
                        (Seguir luchando / Como se juega / Salir al menu);
                        D-pad elige, A confirma; B/START reanuda directo. */
                     if (pause_help) {
-                        if (press & (CONT_A | CONT_B | CONT_START)) {
+                        if (press & (CONT_A | CONT_B | CONT_START | ESC_BITS)) {
                             pause_help = 0;
                             audio_sfx(A_TICK, 0, 0);
                         }
@@ -2842,7 +3122,7 @@ int main(int argc, char **argv) {
                                 tiles_reset(&tiles);
                                 banner_t = 0;
                             }
-                        } else if (press & (CONT_B | CONT_START)) {
+                        } else if (press & (CONT_B | CONT_START | ESC_BITS)) {
                             paused = 0;
                         }
                     }
@@ -2851,7 +3131,7 @@ int main(int argc, char **argv) {
                 }
                 /* START abre la pausa para CUALQUIER jugador conectado,
                    aunque este eliminado (B35), en todos los modos. */
-                if ((press & CONT_START) && winner == -1) {
+                if ((press & (CONT_START | ESC_BITS)) && winner == -1) {
                     paused = 1;
                     pause_sel = 0;
                     pause_help = 0;
@@ -2899,11 +3179,11 @@ int main(int argc, char **argv) {
                     }   /* humano: parte de cero cada frame */
                     if ((btn & CONT_A) && !(prev_btn[c] & CONT_A)) {
                         in_jump[p] = 1;
-                        audio_sfx(A_JUMP, plys[p].ch, 0);
+                        if (gm_mode != GM_CARRERAS) audio_sfx(A_JUMP, plys[p].ch, 0);
                     }
                     if ((btn & CONT_B) && !(prev_btn[c] & CONT_B)) {
                         in_dash[p] = 1;
-                        audio_sfx(A_DASH, plys[p].ch, 0);
+                        if (gm_mode != GM_CARRERAS) audio_sfx(A_DASH, plys[p].ch, 0);
                     }
                     if ((btn & CONT_X) && !(prev_btn[c] & CONT_X))
                         in_punch[p] = 1;   /* golpe X (BUILD 62) */
@@ -2974,6 +3254,7 @@ int main(int argc, char **argv) {
                     P->ko = 0;
                     P->elim = 1;
                     P->sim.active = 0;
+                    audio_sfx(A_FALL, P->ch, 0);
                 }
             }
             ai_tick++;
@@ -3070,10 +3351,12 @@ int main(int argc, char **argv) {
             }
             tiles_update(&tiles, frame_dt);
             arena_update(&arena, frame_dt);
-            skel_update(frame_dt);
-            lava_update(frame_dt);
+            if (!paused) {   /* la pausa congela los peligros del mapa */
+                skel_update(frame_dt);
+                lava_update(frame_dt);
+                azotea_update(frame_dt);
+            }
             power_update(frame_dt);
-            azotea_update(frame_dt);
             for (int p = 0; p < nply; p++) {
                 Ply *P = &plys[p];
                 /* ventana de 5 s del ultimo agresor (vence lastHit) */
@@ -3540,7 +3823,7 @@ int main(int argc, char **argv) {
                               (mode == M_GAME || mode == M_LOADING));
             pvr_prim(r_hdr_op(), sizeof(pvr_poly_hdr_t));
             if (race_scene) {
-                kart_draw_track(cam.eye.x, cam.eye.y, cam.eye.z);
+                kart_draw_track(cam.eye.x, cam.eye.y, cam.eye.z, frame_dt);
             } else {
                 r_draw_parts(arena.nodes, arena.parts, arena.nparts);
                 tiles_draw(&tiles);
@@ -3588,6 +3871,13 @@ int main(int argc, char **argv) {
                 if (!powers[i].active) continue;
                 if (powers[i].state <= 2)
                     r_draw_parts(&pow_warn_nodes[i], pow_warn_parts, 1);
+                if (powers[i].state >= 2 && r_dyn_shadow) {
+                    /* BUILD 98 (PC): sombra del item cayendo/flotando */
+                    int al = 0x55 - (int)(pow_nodes[i].pos.y * 16.0f);
+                    if (al < 0) al = 0;
+                    if (al > 0x55) al = 0x55;
+                    if (al > 0) r_draw_blob(powers[i].x, 0.03f, powers[i].z, 0.42f, (uint8_t)al);
+                }
                 r_draw_parts(&pow_nodes[i], pow_parts[powers[i].type],
                              pow_nparts[powers[i].type]);
             }
@@ -3687,52 +3977,60 @@ int main(int argc, char **argv) {
             /* ===== TITULO (BUILD 95/96): el nombre del juego en
                grande sobre el ring; START/A (o click en PC) entra
                al lobby; si nadie pulsa, pelea demo de fondo */
-            ui_text_s(224, 26, 0xff29b6f6, "TRES", 4.0f);
-            ui_text_s(176, 130, 0xffe31266, "CAIDAS", 4.0f);
+            logo_text(224.0f + ui_cx() - 320.0f, 22, "TRES", 4.0f, 0xff29b6f6);   /* BUILD 100: centrado en panoramico */
+            logo_text(172.0f + ui_cx() - 320.0f, 126, "CA\315DAS", 4.0f, 0xffe31266);
             if (sinf(water_t * 2.0f) > 0.0f)
-#ifdef TC_PC
-                tcenb(320, 428, 0xffffffff, "PULSA ENTER PARA JUGAR");
+#ifdef TC_ANDROID
+                tcenb(ui_cx(), 428, 0xffffffff, "TOCA LA PANTALLA PARA JUGAR");
+#elif defined(TC_PC)
+                tcenb(ui_cx(), 428, 0xffffffff, "PULSA ENTER PARA JUGAR");
 #else
-                tcenb(320, 428, 0xffffffff, "PULSA START PARA JUGAR");
+                tcenb(ui_cx(), 428, 0xffffffff, "PULSA START PARA JUGAR");
 #endif
-            ui_text(532, 454, 0xff8f8596, BUILD_TXT);
+            ui_text(532.0f + ui_extra(), 454, 0xff8f8596, BUILD_TXT);
         } else if (mode == M_LOBBY) {
             /* ===== LOBBY (captura 1): cartel, barras, podios 3D,
                iconos del roster, tarjetas P1-P3 y boton JUGAR ===== */
             top_bar(0, "LOBBY");
-            tbold(18, 50, 0xff29b6f6, "TRES");
-            tbold(18, 76, 0xffe31266, "CAIDAS");
+            logo_text(18, 48, "TRES", 2.0f, 0xff29b6f6);
+            logo_text(16, 74, "CA\315DAS", 2.0f, 0xffe31266);
             /* ficha de la esquina destacada (derecha) */
             {
                 int spot = 0;
                 for (int s = 0; s < 3; s++)
                     if (slots[s].claimed >= 0) { spot = s; break; }
                 char n1[32], n2[32];
-                ui_panel(436, 48, 192, 112, 0xe61d0b1f, SLOT_COL[spot]);
-                tright(620, 54, 0xff8f8596, "EN ESTA ESQUINA");
-                tcenb(532, 80,
+                ui_panel(436.0f + ui_extra(), 48, 192, 112, 0xe61d0b1f, SLOT_COL[spot]);   /* BUILD 99 */
+                tright(ui_w() - 20.0f, 54, 0xff8f8596, "EN ESTA ESQUINA");
+                tcenb(532.0f + ui_extra(), 80,   /* BUILD 99 */
                       0xff000000u | FIGHTER_MAIN[slots[spot].ch],
                       FIGHTER_NAMES[slots[spot].ch]);
                 nick2(FIGHTER_NICKS[slots[spot].ch], n1, n2);
-                tright(620, 106, 0xfff6ead0, n1);
-                if (n2[0]) tright(620, 130, 0xfff6ead0, n2);
+                tright(ui_w() - 20.0f, 106, 0xfff6ead0, n1);
+                if (n2[0]) tright(ui_w() - 20.0f, 130, 0xfff6ead0, n2);
             }
             /* ayudas del lobby sobre panel oscuro (BUILD 69): sin la
                rejilla de retratos ni las barras de nivel decorativas */
             ui_panel(16, 282, 220, 114, 0xd81d0b1f, 0xff6b5a70);
-            #ifdef TC_PC
+            #ifdef TC_ANDROID
+            ui_text(24, 288, 0xfff6ead0, "TOCA: UNIRSE/EDITAR");
+            #elif defined(TC_PC)
             ui_text(24, 288, 0xfff6ead0, "CLIC: EDITAR");
 #else
             ui_text(24, 288, 0xfff6ead0, BTN_A ": UNIRSE/EDITAR");
 #endif
             ui_text(24, 309, 0xff8f8596, "IZQ/DER: LUCHADOR");
             ui_text(24, 330, 0xff8f8596, "ARR/ABA: JUGADOR");
-            #ifdef TC_PC
+            #ifdef TC_ANDROID
+            ui_text(24, 351, 0xff8f8596, "TOCA 2 VECES: EDITAR");
+            #elif defined(TC_PC)
             ui_text(24, 351, 0xff8f8596, "L: SOLTAR");
 #else
             ui_text(24, 351, 0xff8f8596, BTN_B ": SOLTAR");
 #endif
-            #ifdef TC_PC
+            #ifdef TC_ANDROID
+            ui_text(24, 372, 0xff8f8596, "AJUSTES");
+            #elif defined(TC_PC)
             ui_text(24, 372, 0xff8f8596, "I: AJUSTES");
 #else
             ui_text(24, 372, 0xff8f8596, "Y: AJUSTES");
@@ -3740,44 +4038,48 @@ int main(int argc, char **argv) {
             /* tarjetas de jugador + cursores de mando */
             {
                 int any = 0;
+                float jl_x = 492.0f + ui_extra();   /* BUILD 99: JUGAR a la derecha */
+                float card_w = (jl_x - 8.0f - 16.0f - 16.0f) / 3.0f;
                 for (int s = 0; s < 3; s++) {
-                    float x = 16.0f + s * 158.0f, y = 396.0f;
+                    float x = 16.0f + s * (card_w + 8.0f), y = 396.0f;
                     int cl = slots[s].claimed >= 0;
                     if (cl) any = 1;
-                    ui_panel(x, y, 150, 52, cl ? 0xf01d0b1f : 0xd81d0b1f,
+                    ui_panel(x, y, card_w, 52, cl ? 0xf01d0b1f : 0xd81d0b1f,
                              cl ? SLOT_COL[s] : 0xff6b5a70);
-                    ui_quad(x, y, x + 150, y + 6,
+                    ui_quad(x, y, x + card_w, y + 6,
                             cl ? SLOT_COL[s] : 0xff4a4455);
-                    tcenb(x + 75, y + 8, cl ? 0xffffffff : 0xff8f8596,
+                    tcenb(x + card_w * 0.5f, y + 8, cl ? 0xffffffff : 0xff8f8596,
                           s == 0 ? "JUGADOR 1" : s == 1 ? "JUGADOR 2"
                                  : "JUGADOR 3");
                     if (cl)
-                        tcen(x + 75, y + 30, 0xfff6ead0,
+                        tcen(x + card_w * 0.5f, y + 30, 0xfff6ead0,
                              FIGHTER_NAMES[slots[s].ch]);
                     else
-                        tcen(x + 75, y + 30, 0xff8f8596, "(A UNIRSE)");
+                        tcen(x + card_w * 0.5f, y + 30, 0xff8f8596, "(A UNIRSE)");
                     for (int c = 0; c < 3; c++) {
                         if (!ctrls[c].connected || ctrls[c].cur != s)
                             continue;
-                        float tx = x + 26.0f + c * 52.0f;
+                        float tx = x + 26.0f + c * ((card_w - 52.0f) * 0.5f);   /* BUILD 99 */
                         uint32_t cc = c == 0 ? 0xffffffffu
                                       : c == 1 ? 0xffffc213u : 0xff29b6f6u;
                         ui_tri(tx - 8, 380, tx + 8, 380, tx, 393, cc);
                     }
                 }
-                ui_panel(492, 396, 136, 52,
+                ui_panel(jl_x, 396, 136, 52,
                          any ? (((int)(water_t * 2.0f) & 1)
                                 ? 0xffe31266u : 0xffc2185bu)
                              : 0xff6b1a3au,
                          0xffffffff);
-                tcenb(560, 400, 0xffffffff, "JUGAR!");
-                #ifdef TC_PC
-                tcen(560, 424, 0xfff6ead0, any ? "P" : "UNIRSE: CLIC");
+                tcenb(jl_x + 68.0f, 400, 0xffffffff, "JUGAR!");
+                #ifdef TC_ANDROID
+                tcen(jl_x + 68.0f, 424, 0xfff6ead0, any ? "" : "TOCA TU TARJETA");
+                #elif defined(TC_PC)
+                tcen(jl_x + 68.0f, 424, 0xfff6ead0, any ? "P" : "UNIRSE");   /* BUILD 99: entra en el boton */
 #else
-                tcen(560, 424, 0xfff6ead0, any ? "START" : "UNETE CON " BTN_A);
+                tcen(jl_x + 68.0f, 424, 0xfff6ead0, any ? "START" : "UNETE CON " BTN_A);
 #endif
             }
-            ui_text(532, 454, 0xff8f8596, BUILD_TXT);
+            ui_text(532.0f + ui_extra(), 454, 0xff8f8596, BUILD_TXT);
 
         } else if (mode == M_CHARSEL) {
             /* ===== VESTIDOR (capturas 2-5): luchador grande a la
@@ -3815,6 +4117,7 @@ int main(int argc, char **argv) {
                     if (n2[0]) ui_text(28, 426, 0xff8f8596, n2);
                 }
                 /* panel derecho */
+                ui_set_offset_x(ui_extra());   /* BUILD 99: panel a la derecha real */
                 ui_panel(296, 56, 332, 368, 0xe81d0b1f, 0xffffffff);
                 {
                     /* pestanas corredizas (BUILD 86): al movernos, la
@@ -4055,7 +4358,9 @@ int main(int argc, char **argv) {
                 #ifdef TC_PS2
             ui_text(250, 368, 0xff8f8596, "DPAD: ELEGIR  CIRCULO: VOLVER");
 #else
-            #ifdef TC_PC
+            #ifdef TC_ANDROID
+            ui_text(312, 350, 0xff8f8596, vest_tab == 6 ? "TOCA: PIEZA (ON/OFF)" : "TOCA: ELEGIR");
+            #elif defined(TC_PC)
             ui_text(312, 350, 0xff8f8596, vest_tab == 6 ? "WASD: PIEZA  Q/E: ORBITAR" : "WASD: ELEGIR  Q/E: ORBITAR");
 #else
             ui_text(312, 368, 0xff8f8596, vest_tab == 6 ? "DPAD: PIEZA  L/R: ORBITAR" : "DPAD: ELEGIR  L/R: ORBITAR");
@@ -4064,7 +4369,9 @@ int main(int argc, char **argv) {
                 #ifdef TC_PS2
             ui_text(250, 394, 0xff8f8596, "CUAD/TRI: PESTANA  CRUZ: LISTO");
 #else
-            #ifdef TC_PC
+            #ifdef TC_ANDROID
+            ui_text(312, 372, 0xff8f8596, vest_tab == 6 ? "TARJETA: VOLVER" : "TARJETA: VOLVER");
+            #elif defined(TC_PC)
             ui_text(312, 372, 0xff8f8596, vest_tab == 6 ? "CLIC: ON/OFF  L: VOLVER" : "CLIC: ELEGIR  L: VOLVER");
             /* BUILD 95 (PC): boton al pie del panel para pasar a la
                pestana siguiente (el mouse tambien acepta click en
@@ -4077,6 +4384,7 @@ int main(int argc, char **argv) {
 #endif
             }
             ui_text(532, 454, 0xff8f8596, BUILD_TXT);
+            ui_set_offset_x(0.0f);   /* BUILD 99: fin del panel del vestidor */
 
         } else if (mode == M_MODESEL) {
             /* ===== MODO DE JUEGO (BUILD 68): carrusel de puertas
@@ -4088,6 +4396,7 @@ int main(int argc, char **argv) {
             int m = ms_row;
             const float slant = 12.0f;
             top_bar(2, "MODO DE JUEGO");
+            ui_set_offset_x(ui_extra() * 0.5f);   /* BUILD 99: carrusel centrado */
             /* etiquetas J1/J2/J3 sobre los luchadores de la escena */
             {
                 int cnt = 0, seq = 0;
@@ -4277,7 +4586,7 @@ int main(int argc, char **argv) {
             /* paso 2: elegir rival (tras elegir el modo) */
             if (rival_stage) {
                 ui_panel(140, 150, 360, 170, 0xe81d0b1f, 0xffffc213);
-                tcenb(320, 166, 0xffffc213, "CONTRA QUIEN?");
+                tcenb(ui_cx(), 166, 0xffffc213, "CONTRA QUIEN?");
                 for (int k = 0; k < 2; k++) {
                     float bx = k == 0 ? 156.0f : 324.0f;
                     int sel = (rival_sel == k);
@@ -4295,10 +4604,10 @@ int main(int argc, char **argv) {
                         tcen(bx + 80, 240, 0xff8f8596, "CON AMIGOS");
                     }
                 }
-                #ifdef TC_PC
-                tcen(320, 284, 0xff8f8596, "CLIC: ELEGIR Y JUGAR");
+                #if defined(TC_PC) && !defined(TC_ANDROID)
+                tcen(ui_cx(), 284, 0xff8f8596, "CLIC: ELEGIR Y JUGAR");
 #else
-                tcen(320, 284, 0xff8f8596, "IZQ/DER: ELEGIR  " BTN_A ": JUGAR");
+                tcen(ui_cx(), 284, 0xff8f8596, "IZQ/DER: ELEGIR  " BTN_A ": JUGAR");
 #endif
             }
             /* barra inferior: Volver, descripcion, ayudas y sortear */
@@ -4317,12 +4626,35 @@ int main(int argc, char **argv) {
             ui_panel(544, 420, 88, 52, 0xffe31266, 0xffffffff);
             tcenb(588, 424, 0xffffffff, "SORTEAR");
             tcenb(588, 446, 0xffffffff, rival_stage ? "RIVAL?" : "MAPA!");
+            ui_set_offset_x(0.0f);
 
         } else if (mode == M_SETTINGS) {
             /* BUILD 75: AJUSTES (como la captura): tarjetas arriba
                (Sonido/Musica/Controles/Como se juega), panel crema
                abajo con controles o ayuda, y boton Volver */
             top_bar(3, "AJUSTES");
+            ui_set_offset_x(ui_extra() * 0.5f);   /* BUILD 99 */
+#if defined(TC_PC) && !defined(TC_ANDROID)
+            {
+                /* BUILD 98 (PC): 5 tarjetas (entra GRAFICOS), mas angostas */
+                const char *ct[5] = { "SONIDO", "MUSICA", "GRAFICOS",
+                                      "CONTROLES", "COMO JUGAR" };
+                const char *cs[5];
+                cs[0] = audio_sfx_on() ? "Encendido" : "Apagado";
+                cs[1] = audio_music_on() ? "Encendida" : "Apagada";
+                cs[2] = "Ver";
+                cs[3] = "Ver";
+                cs[4] = "Ver";
+                for (int k = 0; k < 5; k++) {
+                    float bx3 = 12.0f + (float)k * 124.0f;
+                    int sel = (k == set_sel);
+                    ui_panel(bx3, 54, 118, 62,
+                             sel ? 0xffe31266u : 0xff2496d8u, 0xffffffffu);
+                    ui_text_s(bx3 + 8, 60, 0xffffffffu, ct[k], 0.9f);
+                    ui_text_s(bx3 + 8, 90, 0xfff6ead0, cs[k], 0.9f);
+                }
+            }
+#else
             {
                 const char *ct[4] = { "SONIDO", "MUSICA", "CONTROLES",
                                       "COMO JUGAR" };
@@ -4340,11 +4672,46 @@ int main(int argc, char **argv) {
                     ui_text(bx3 + 12, 90, 0xfff6ead0, cs[k]);
                 }
             }
+#endif
             ui_panel(16, 124, 608, 304, 0xfff6ead0, 0xff1d0b1fu);
+#if defined(TC_PC) && !defined(TC_ANDROID)
+            if (set_page == 1) {
+                /* BUILD 98 (PC): apartado de graficos */
+                const char *gn[5] = { "AGUA", "SOMBRAS", "CIELO", "PANTALLA",
+                                      "RESOLUCI\323N" };
+                char gv[5][28];
+                snprintf(gv[0], sizeof(gv[0]), "%s", gfx_water ? "SHADER" : "CL\301SICA");
+                snprintf(gv[1], sizeof(gv[1]), "%s", gfx_shadows ? "S\315" : "NO");
+                snprintf(gv[2], sizeof(gv[2]), "%s", gfx_skybox ? "SKYBOX" : "CL\301SICO");
+                snprintf(gv[3], sizeof(gv[3]), "%s", gfx_wide ? "PANOR\301MICA 16:9" : "4:3 CL\301SICA");
+                {
+                    const int (*res)[2] = gfx_wide ? gfx_res169 : gfx_res43;
+                    int ri = gfx_res < 0 ? 0 : (gfx_res > 3 ? 3 : gfx_res);
+                    snprintf(gv[4], sizeof(gv[4]), "%dx%d", res[ri][0], res[ri][1]);
+                }
+                tbold(36, 138, 0xff2a1030, "Graficos");
+                for (int r = 0; r < 5; r++) {
+                    float ry = 172.0f + (float)r * 46.0f;
+                    int sel = (gfx_sel == r);
+                    ui_panel(28, ry - 6, 584, 38,
+                             sel ? 0xffe31266u : 0xffe8dcc0u,
+                             sel ? 0xffffffffu : 0xff6b5a70u);
+                    ui_text(44, ry + 2, sel ? 0xffffffffu : 0xff2a1030u, gn[r]);
+                    float twr = (float)strlen(gv[r]) * FONT_ADV_PX;
+                    ui_text(584.0f - twr, ry + 2,
+                            sel ? 0xffffffffu : 0xff2a1030u, gv[r]);
+                    if (sel) {
+                        ui_text(584.0f - twr - 18.0f, ry + 2, 0xffffffffu, "<");
+                        ui_text(588.0f, ry + 2, 0xffffffffu, ">");
+                    }
+                }
+                tcen(ui_cx(), 404, 0xff6b5a70, "B: VOLVER A AJUSTES");
+            } else
+#endif
             if (set_view == 0) {
                 tbold(36, 138, 0xff2a1030, "Controles");
                 ui_text(36, 166, 0xff6b5a70,
-                        #ifdef TC_PC
+                        #if defined(TC_PC) && !defined(TC_ANDROID)
                         "Teclado, mouse y gamepad en PC.");
 #else
                         "Un mando por jugador en la Dreamcast.");
@@ -4363,22 +4730,22 @@ int main(int argc, char **argv) {
                     ui_tri(cxp - 7, 270, cxp + 7, 270, cxp, 284, 0xffffffff);
                     ui_panel(cxp + 18, 262, 28, 28, 0xff2a1030, 0xff1d0b1f);
                     ui_tri(cxp + 24, 270, cxp + 24, 282, cxp + 36, 276, 0xffffffff);
-                    #ifdef TC_PC
+                    #if defined(TC_PC) && !defined(TC_ANDROID)
                     tcen(cxp, 298, 0xff6b5a70, "WASD / FLECHAS: mover");
 #else
                     tcen(cxp, 298, 0xff6b5a70, "D-PAD / STICK: mover");
 #endif
-                    #ifdef TC_PC
+                    #if defined(TC_PC) && !defined(TC_ANDROID)
                     tcen(cxp, 322, 0xff2a1030, "K: salto / plancha");
 #else
                     tcen(cxp, 322, 0xff2a1030, BTN_A ": salto / plancha");
 #endif
-                    #ifdef TC_PC
+                    #if defined(TC_PC) && !defined(TC_ANDROID)
                     tcen(cxp, 346, 0xff2a1030, "L: dash (tope)");
 #else
                     tcen(cxp, 346, 0xff2a1030, BTN_B ": dash (tope)");
 #endif
-                    #ifdef TC_PC
+                    #if defined(TC_PC) && !defined(TC_ANDROID)
                     tcen(cxp, 370, 0xff2a1030, "J: golpe normal");
 #else
                     tcen(cxp, 370, 0xff2a1030, BTN_X ": golpe normal");
@@ -4392,36 +4759,36 @@ int main(int argc, char **argv) {
                     ui_panel(cxp - 24, 224, 48, 20, 0xff2a1030, 0xff1d0b1f);
                     ui_panel(cxp - 48, 264, 18, 22, 0xff1d0b1f, 0xff1d0b1f);
                     ui_panel(cxp + 30, 264, 18, 22, 0xff1d0b1f, 0xff1d0b1f);
-                    #ifdef TC_PC
+                    #if defined(TC_PC) && !defined(TC_ANDROID)
                     tcen(cxp, 298, 0xff6b5a70, "WASD: volante");
 #else
                     tcen(cxp, 298, 0xff6b5a70, "GATILLO DER.: derrape");
 #endif
-                    #ifdef TC_PC
+                    #if defined(TC_PC) && !defined(TC_ANDROID)
                     tcen(cxp, 322, 0xff2a1030, "K: acelera");
 #else
                     tcen(cxp, 322, 0xff2a1030, BTN_A ": acelerar");
 #endif
-                    #ifdef TC_PC
+                    #if defined(TC_PC) && !defined(TC_ANDROID)
                     tcen(cxp, 346, 0xff2a1030, "L: frenar / reversa");
 #else
                     tcen(cxp, 346, 0xff2a1030, BTN_B ": frenar / reversa");
 #endif
-                    #ifdef TC_PC
+                    #if defined(TC_PC) && !defined(TC_ANDROID)
                     tcen(cxp, 370, 0xff2a1030, "Q: empuje");
 #else
                     tcen(cxp, 370, 0xff2a1030, "GATILLO IZQ.: empuje");
 #endif
-                    #ifdef TC_PC
+                    #if defined(TC_PC) && !defined(TC_ANDROID)
                     tcen(cxp, 394, 0xff6b5a70, "Q + direccion: salto fuerte");
 #else
                     tcen(cxp, 394, 0xff6b5a70, "L + direccion: salto fuerte");
 #endif
                 }
-                #ifdef TC_PC
-                tcen(320, 416, 0xff6b5a70, "P: pausa en ambos modos");
+                #if defined(TC_PC) && !defined(TC_ANDROID)
+                tcen(ui_cx(), 416, 0xff6b5a70, "P: pausa en ambos modos");
 #else
-                tcen(320, 416, 0xff6b5a70, "START: pausa en ambos modos");
+                tcen(ui_cx(), 416, 0xff6b5a70, "START: pausa en ambos modos");
 #endif
             } else {
                 tbold(36, 138, 0xff2a1030, "Como se juega");
@@ -4456,7 +4823,7 @@ int main(int argc, char **argv) {
                         hy += 26.0f;
                     }
                     ui_text(40, 414, 0xff6b5a70,
-                            #ifdef TC_PC
+                            #if defined(TC_PC) && !defined(TC_ANDROID)
                             "RUEDA/WASD: ver mas texto");
 #else
                             "ARR/ABA: ver mas texto");
@@ -4464,7 +4831,8 @@ int main(int argc, char **argv) {
                 }
             }
             {
-                int sel = (set_sel == 4);
+                int sel = (set_page == 1) ? (gfx_sel == 5)
+                                          : (set_sel == SET_N - 1);
                 float tw2 = 6.0f * FONT_ADV_PX;
                 ui_panel(512, 438, 112, 36,
                          sel ? 0xffe31266u : 0xff2a1030u,
@@ -4472,32 +4840,35 @@ int main(int argc, char **argv) {
                 ui_text(512 + (112.0f - tw2) * 0.5f, 444,
                         sel ? 0xffffffffu : 0xfff6ead0u, "Volver");
             }
+            ui_set_offset_x(0.0f);   /* BUILD 99 */
         } else if (attract) {
             /* BUILD 95/96: pelea demo del titulo: SIN interfaz
                (ni carga ni HUD); solo el aviso parpadeante */
             if (sinf(water_t * 1.6f) > 0.0f)
-#ifdef TC_PC
-                tcenb(320, 440, 0xffffffff, "PULSA ENTER PARA JUGAR");
+#ifdef TC_ANDROID
+                tcenb(ui_cx(), 440, 0xffffffff, "TOCA LA PANTALLA PARA JUGAR");
+#elif defined(TC_PC)
+                tcenb(ui_cx(), 440, 0xffffffff, "PULSA ENTER PARA JUGAR");
 #else
-                tcenb(320, 440, 0xffffffff, "PULSA START PARA JUGAR");
+                tcenb(ui_cx(), 440, 0xffffffff, "PULSA START PARA JUGAR");
 #endif
         } else if (mode == M_LOADING) {
             /* BUILD 74: pantalla de carga del escenario (como la captura
                del original): titulo, previa enmarcada en dorado, nombre
                del mapa, su regla, el modo y la barra de carga */
-            float fx0 = 70.0f, fy0 = 74.0f, fw = 500.0f, fh = 264.0f;
-            ui_quad(0, 0, 640, fy0, 0x881d0b1f);
-            ui_quad(0, fy0 + fh, 640, 480, 0x881d0b1f);
+            float fx0 = 70.0f + ui_extra() * 0.5f, fy0 = 74.0f, fw = 500.0f, fh = 264.0f;   /* BUILD 99 */
+            ui_quad(0, 0, ui_w(), fy0, 0x881d0b1f);
+            ui_quad(0, fy0 + fh, ui_w(), 480, 0x881d0b1f);
             ui_quad(0, fy0, fx0, fy0 + fh, 0x881d0b1f);
-            ui_quad(fx0 + fw, fy0, 640, fy0 + fh, 0x881d0b1f);
+            ui_quad(fx0 + fw, fy0, ui_w(), fy0 + fh, 0x881d0b1f);
             ui_quad(fx0, fy0, fx0 + fw, fy0 + 6, 0xffffc213);
             ui_quad(fx0, fy0 + fh - 6, fx0 + fw, fy0 + fh, 0xffffc213);
             ui_quad(fx0, fy0, fx0 + 6, fy0 + fh, 0xffffc213);
             ui_quad(fx0 + fw - 6, fy0, fx0 + fw, fy0 + fh, 0xffffc213);
-            tbig(320, 22, 0xfff6ead0, "El siguiente mapa es...", 1.8f);
-            tbig(320, fy0 + fh + 6, 0xfff6ead0,
+            tbig(ui_cx(), 22, 0xfff6ead0, "El siguiente mapa es...", 1.8f);
+            tbig(ui_cx(), fy0 + fh + 6, 0xfff6ead0,
                  (gm_mode == GM_CARRERAS) ? "ACAPULCO" : MAP_CARD[cur_map], 2.4f);
-            tcen(320, fy0 + fh + 40, 0xfff6ead0,
+            tcen(ui_cx(), fy0 + fh + 40, 0xfff6ead0,
                  (gm_mode == GM_CARRERAS)
                      ? "El circuito de la playa: arena, mar y derrapes."
                      : MAP_RULE[cur_map]);
@@ -4516,7 +4887,7 @@ int main(int argc, char **argv) {
                     mtxt = "Tiempo infinito. Sin final.";
                 else
                     mtxt = "Carreras. Karts en el circuito.";
-                tcen(320, fy0 + fh + 64, 0xffffc213, mtxt);
+                tcen(ui_cx(), fy0 + fh + 64, 0xffffc213, mtxt);
             }
             {
                 float frac = load_t / LOAD_TIME;
@@ -4527,17 +4898,17 @@ int main(int argc, char **argv) {
                     ui_quad(174, by + 4, 174 + 292 * frac, by + 10,
                             0xffffc213);
             }
-            ui_panel(492, 446, 136, 30, 0xe61d0b1f, 0xff6b5a70);
+            ui_panel(492.0f + ui_extra(), 446, 136, 30, 0xe61d0b1f, 0xff6b5a70);   /* BUILD 99 */
             #ifdef TC_PS2
-                tcen(560, 450, 0xfff6ead0, "CIRCULO: MODO");
+                tcen(560.0f + ui_extra(), 450, 0xfff6ead0, "CIRCULO: MODO");
 #else
-                tcen(560, 450, 0xfff6ead0, "B: CAMBIAR MODO");
+                tcen(560.0f + ui_extra(), 450, 0xfff6ead0, "B: CAMBIAR MODO");
 #endif
         } else if (mode == M_PODIUM) {
             /* BUILD 73: tabla final a la derecha (como #champ del
                original): nombre grande del campeon, estadisticas por
                jugador y los botones revancha/modo/luchador */
-            float tx = 272.0f, twd = 356.0f, tcx = tx + twd * 0.5f;
+            float tx = 272.0f + ui_extra() * 0.5f, twd = 356.0f, tcx = tx + twd * 0.5f;   /* BUILD 99 */
             float ty = 168.0f;
             float th = 40.0f + (float)nply * 32.0f + 8.0f;
             if (winner >= 0) {
@@ -4628,15 +4999,15 @@ int main(int argc, char **argv) {
                 int cs = (int)ceilf(match_clock - 0.000001f);
                 if (cs < 0) cs = 0;
                 snprintf(line, sizeof(line), "%d:%02d", cs / 60, cs % 60);
-                ui_panel(492, 12, 136, 30, UI_PANEL, UI_BOR);
-                ui_text(492.0f + (136.0f - strlen(line) * 12.0f) * 0.5f, 15,
+                ui_panel(492.0f + ui_extra(), 12, 136, 30, UI_PANEL, UI_BOR);   /* BUILD 99 */
+                ui_text(492.0f + ui_extra() + (136.0f - strlen(line) * 12.0f) * 0.5f, 15,
                         UI_SEL, line);
                 if (golden_point)
                     ui_text(492.0f + (136.0f - strlen("PUNTO DE ORO") * 12.0f) * 0.5f,
                             46, 0xffffc213, "PUNTO DE ORO");
             } else {
                 ui_panel(492, 12, 136, 30, UI_PANEL, UI_BOR_DIM);
-                ui_text(512, 15, UI_DIM, BUILD_TXT);
+                ui_text(512.0f + ui_extra(), 15, UI_DIM, BUILD_TXT);   /* BUILD 99: a la esquina */
             }
             if (gm_mode != GM_CARRERAS)   /* BUILD 80: en carreras manda el HUD de carrera */
             for (int p = 0; p < nply; p++) {
@@ -4692,7 +5063,7 @@ int main(int argc, char **argv) {
                     float ty = 20.0f + (float)nply * 36.0f;
                     if (winner >= 0) {
                         const char *nm = FIGHTER_NAMES[plys[winner].ch];
-                        tbig(320, ty, 0xfff6ead0, "CAMPEON!", 3.5f);
+                        tbig(ui_cx(), ty, 0xfff6ead0, "CAMPEON!", 3.5f);
                         if (gm_mode == GM_RONDAS) {
                             if (gm_goal() == 1)
                                 snprintf(line, sizeof(line),
@@ -4719,15 +5090,15 @@ int main(int argc, char **argv) {
                             snprintf(line, sizeof(line),
                                      "%s GANA EN LUCHA INFINITA", nm);
                         }
-                        tcenb(320, ty + 34, 0xfff6ead0, line);
+                        tcenb(ui_cx(), ty + 34, 0xfff6ead0, line);
                     } else {
-                        tbig(320, ty, 0xfff6ead0, "EMPATE", 3.5f);
-                        tcenb(320, ty + 34, 0xfff6ead0, "NADIE SE DESPEGO");
+                        tbig(ui_cx(), ty, 0xfff6ead0, "EMPATE", 3.5f);
+                        tcenb(ui_cx(), ty + 34, 0xfff6ead0, "NADIE SE DESPEGO");
                     }
                 }
             } else {
                 ui_panel(12, 406, 420, 36, UI_PANEL, UI_BOR_DIM);
-#ifdef TC_PC
+#if defined(TC_PC) && !defined(TC_ANDROID)
                 ui_text(24, 412, UI_TXT,
                         gm_mode == GM_CARRERAS
                         ? "K: acelera  L: frena  E: derrape  Q: empuja"
@@ -4742,19 +5113,19 @@ int main(int argc, char **argv) {
             if (round_over_t > 0.0f && winner == -1) {
                 /* BUILD 73: aviso de ronda arriba, sin tapar al ganador */
                 snprintf(line, sizeof(line), "RONDA PARA P%d", round_winner + 1);
-                tbig(320, 122, 0xfff6ead0, line, 2.0f);
+                tbig(ui_cx(), 122, 0xfff6ead0, line, 2.0f);
                 snprintf(line, sizeof(line), "%s: %d de %d rondas",
                          FIGHTER_NAMES[plys[round_winner].ch],
                          plys[round_winner].wins, gm_goal());
-                tcenb(320, 152, UI_TXT, line);
+                tcenb(ui_cx(), 152, UI_TXT, line);
             }
             if (paused) {
                 /* BUILD 73: pausa como el original - fondo oscurecido,
                    "Pausa" grande y tres botones verticales */
-                ui_quad(0, 0, 640, 480, 0xb01d0b1f);
+                ui_quad(0, 0, ui_w(), 480, 0xb01d0b1f);   /* BUILD 99 */
                 if (pause_help) {
-                    ui_panel(70, 66, 500, 348, 0xf21d0b1f, 0xffffc213);
-                    tbig(320, 88, 0xfff6ead0, "Como se juega", 2.5f);
+                    ui_panel(70.0f + ui_extra() * 0.5f, 66, 500, 348, 0xf21d0b1f, 0xffffc213);
+                    tbig(ui_cx(), 88, 0xfff6ead0, "Como se juega", 2.5f);
                     const char *goal;
                     const char *hl[6];
                     if (gm_mode == GM_CARRERAS) {
@@ -4780,37 +5151,37 @@ int main(int argc, char **argv) {
                         hl[5] = "Cuidado con los pisos rotos!";
                     }
                     float hy = 158.0f;  /* B76: aire para la linea de ayuda */
-                    ui_text(104, hy, 0xffffc213, goal); hy += 34.0f;
+                    ui_text(104.0f + ui_extra() * 0.5f, hy, 0xffffc213, goal); hy += 34.0f;
                     for (int n = 0; n < 6; n++) {
-                        ui_text(104, hy, 0xfff6ead0, hl[n]); hy += 32.0f;
+                        ui_text(104.0f + ui_extra() * 0.5f, hy, 0xfff6ead0, hl[n]); hy += 32.0f;
                     }
-                    tcen(320, 388, UI_DIM, BTN_B " / " BTN_A ": volver a la pausa");
+                    tcen(ui_cx(), 388, UI_DIM, BTN_B " / " BTN_A ": volver a la pausa");
                 } else {
-                    tbig(320, 104, 0xfff6ead0, "Pausa", 4.0f);
+                    tbig(ui_cx(), 104, 0xfff6ead0, "Pausa", 4.0f);
                     const char *popts[3] = { "Seguir luchando", "Como se juega",
                                              "Salir al menu" };
                     for (int k = 0; k < 3; k++) {
                         float by2 = 158.0f + (float)k * 56.0f;
                         int sel = (k == pause_sel);
-                        ui_panel(160, by2, 320, 46,
+                        ui_panel(160.0f + ui_extra() * 0.5f, by2, 320, 46,
                                  sel ? 0xffe31266u : 0xe61d0b1fu,
                                  sel ? 0xffffffffu : 0xff6b5a70u);
                         float tw2 = (float)strlen(popts[k]) * FONT_ADV_PX;
-                        ui_text(160 + (320.0f - tw2) * 0.5f, by2 + 11,
+                        ui_text(160.0f + ui_extra() * 0.5f + (320.0f - tw2) * 0.5f, by2 + 11,   /* BUILD 99 */
                                 sel ? 0xffffffffu : 0xfff6ead0u,
                                 popts[k]);
                     }
-                    tcen(320, 338, UI_DIM, "ARR/ABA: elegir   " BTN_A ": confirmar");
+                    tcen(ui_cx(), 338, UI_DIM, "ARR/ABA: elegir   " BTN_A ": confirmar");
                 }
             }
             if (banner_phase_t > 0.0f && !paused) {
                 float bw = 440.0f, bh = 64.0f;
-                float bx = (640.0f - bw) * 0.5f, by = 118.0f;
+                float bx = (ui_w() - bw) * 0.5f, by = 118.0f;   /* BUILD 99 */
                 ui_panel(bx, by, bw, bh, UI_PANEL, UI_SEL);
                 if (cur_map == 1)
-                    tcenb(320, by + 20, 0xffbfe3ff, "SE CAE LA LONA");
+                    tcenb(ui_cx(), by + 20, 0xffbfe3ff, "SE CAE LA LONA");
                 else
-                    tcenb(320, by + 20, 0xffff7417, "RIENDAS ABAJO");
+                    tcenb(ui_cx(), by + 20, 0xffff7417, "RIENDAS ABAJO");
             }
             /* tags de nombre sobre la cabeza (s.tags del original) */
             if (mode == M_GAME && gm_mode == GM_CARRERAS) {
@@ -4839,7 +5210,7 @@ int main(int argc, char **argv) {
                 snprintf(line, sizeof(line), "P%d  VUELTA %d/%d",
                          my_pos, K->lap + 1 > gm_goal() ? gm_goal() : K->lap + 1,
                          gm_goal());
-                tcenb(320, 10, 0xffffffff, line);
+                tcenb(ui_cx(), 10, 0xffffffff, line);
                 if (!paused && race_clock < 0) {
                     /* cuenta regresiva 3,2,1 */
                     int n = (int)(-race_clock) + 1;
@@ -4847,40 +5218,40 @@ int main(int argc, char **argv) {
                     if (n > 3) n = 3;
                     snprintf(line, sizeof(line), "%d", n);
                     float sc = 2.0f + (1.0f - fr) * 2.0f;
-                    tbig(320, 120, 0xffffc213, line, sc);
+                    tbig(ui_cx(), 120, 0xffffc213, line, sc);
                 } else if (!paused && winner < 0 &&
                            race_clock >= 0 && race_clock < 0.95f) {
                     float fr2 = race_clock / 0.95f;
                     float sc2 = 2.6f + (1.0f - fr2) * 1.6f;
-                    tbig(320, 120, 0xff3fe06a, "¡VAMOS!", sc2);
+                    tbig(ui_cx(), 120, 0xff3fe06a, "\241VAMOS!", sc2);
                 } else if (!paused && K->spin_t > 0) {
-                    tcenb(320, 150, 0xffff3020, "¡TROMPO!");
+                    tcenb(ui_cx(), 150, 0xffff3020, "\241TROMPO!");
                 } else if (!paused && K->drifting) {
                     uint32_t fc = K->drift_level == 1 ? 0xffffff00u
                                 : K->drift_level == 2 ? 0xff00e676u
                                                       : 0xffff3020u;
                     snprintf(line, sizeof(line), "DERAPE NIVEL %d", K->drift_level);
-                    tcenb(320, 150, fc, line);
+                    tcenb(ui_cx(), 150, fc, line);
                 }
                 if (!paused && race_msg_t > 0) {
                     char msg[64];
                     snprintf(msg, sizeof(msg), "VUELTA %d/%d",
-                             K->lap, gm_goal());
-                    tcenb(320, 205, 0xffffc213, msg);
+                             K->lap + 1 > gm_goal() ? gm_goal() : K->lap + 1, gm_goal());
+                    tcenb(ui_cx(), 205, 0xffffc213, msg);
                 }
                 if (!paused && race_clock >= 0 && K->wrongway && kart_speed(K) > 3.0f)
-                    tcenb(320, 232, 0xffff3020, "¡VAS AL REVÉS!");
+                    tcenb(ui_cx(), 232, 0xffff3020, "\241VAS AL REV\311S!");
                 {
                     int kmh = (int)(kart_speed(K) * 3.6f + 0.5f);
                     snprintf(line, sizeof(line), "%d km/h", kmh);
-                    ui_panel(520, 428, 112, 30, 0xcc1d0b1f, 0xff6b5a70);
-                    tcenb(576, 432, 0xffffffff, line);
+                    ui_panel(520.0f + ui_extra(), 428, 112, 30, 0xcc1d0b1f, 0xff6b5a70);   /* BUILD 99 */
+                    tcenb(576.0f + ui_extra(), 432, 0xffffffff, line);
                 }
                 /* minimapa estilo MK64 (BUILD 80) */
                 {
                     float bminx, bmaxx, bminz, bmaxz;
                     kart_track_bounds(&bminx, &bmaxx, &bminz, &bmaxz);
-                    float mx0 = 512.0f, my0 = 46.0f, mw = 120.0f, mh = 92.0f;
+                    float mx0 = 512.0f + ui_extra(), my0 = 46.0f, mw = 120.0f, mh = 92.0f;   /* BUILD 99 */
                     float scx = mw / (bmaxx - bminx + 1e-5f);
                     float scz = mh / (bmaxz - bminz + 1e-5f);
                     float sc = scx < scz ? scx : scz;
@@ -4928,13 +5299,42 @@ int main(int argc, char **argv) {
                 }
             }
         }
-        snprintf(line, sizeof(line), "FPS: %d  caras: %d  cpu: %dms", fps_show, caras, cpu_ms);
+        snprintf(line, sizeof(line), "FPS: %d  caras: %d  cpu: %dms joy:%d b:%03X", fps_show, caras, cpu_ms, dbg_joy, dbg_btn);   /* BUILD 100 */
         ui_text(16, 454, 0xff2ee66b, line);
         fx_draw(cam.eye.x, cam.eye.y, cam.eye.z);
+#if defined(TC_PC) && !defined(TC_ANDROID)
+        if (quit_ask) {
+            /* BUILD 98: confirmacion de salida (ESC en PC) */
+            ui_panel(170.0f + ui_extra() * 0.5f, 192, 300, 104, 0xe61d0b1f, 0xffffffffu);   /* BUILD 99 */
+            tcenb(ui_cx(), 208, 0xffffffff, "SALIR DEL JUEGO?");
+            tcen(ui_cx(), 232, 0xfff6ead0, "\"Se cerrar\341 la partida.\"");
+            ui_panel(258.0f + ui_extra() * 0.5f, 262, 54, 32, 0xffe31266u, 0xffffffffu);
+            tcenb(285.0f + ui_extra() * 0.5f, 270, 0xffffffff, "S\315");
+            ui_panel(328.0f + ui_extra() * 0.5f, 262, 54, 32, 0xff2496d8u, 0xffffffffu);
+            tcenb(355.0f + ui_extra() * 0.5f, 270, 0xffffffff, "NO");
+        }
+#endif
         ui_flush();   /* B35: ningun quad queda en el lote sin enviar */
         pvr_list_finish();
         pvr_scene_finish();
         cpu_ms = (int)(timer_ms_gettime64() - cpu_t0);
+#if defined(TC_PC) && !defined(TC_ANDROID)
+        /* BUILD 99: si el fotograma cuesta mucho sostenido, se bajan
+           solos las sombras y luego el agua fancy (sin tocar lo que
+           eligio el usuario en AJUSTES); si sobra aire, vuelven */
+        {
+            static int gov_ema = 0, gov_level = 0, gov_slow = 0, gov_fast = 0;
+            gov_ema = gov_ema * 7 / 8 + cpu_ms / 8;
+            if (gov_ema > 26) {
+                if (++gov_slow > 90 && gov_level < 2) { gov_level++; gov_slow = 0; }
+            } else gov_slow = 0;
+            if (gov_ema < 15) {
+                if (++gov_fast > 300 && gov_level > 0) { gov_level--; gov_fast = 0; }
+            } else gov_fast = 0;
+            r_dyn_shadow = (gfx_shadows && gov_level < 1) ? 1 : 0;
+            r_water_fancy = (gfx_water && gov_level < 2) ? 1 : 0;
+        }
+#endif
 
         fps_frames++;
         if (now - fps_t0 >= 1000) {

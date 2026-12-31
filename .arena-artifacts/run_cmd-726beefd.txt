@@ -1,0 +1,35 @@
+exit code 1
+INFO         |      Warning: AVD 'trescaidas_test' will run more smoothly with 4 CPU cores (currently using 2)
+USER_WARNING | AVD 'trescaidas_test' will run more smoothly with 4 CPU cores (currently using 2).
+INFO         | Userspace boot properties:
+INFO         |   androidboot.boot_devices=pci0000:00/0000:00:03.0 pci0000:00/0000:00:06.0
+INFO         |   androidboot.dalvik.vm.heapsize=576m
+INFO         |   androidboot.debug.hwui.renderer=skiagl
+INFO         |   androidboot.debug.sf.nobootanimation=1
+INFO         |   androidboot.hardware=ranchu
+INFO         |   androidboot.hardware.gltransport=pipe
+INFO         |   androidboot.hardware.vulkan=ranchu
+INFO         |   androidboot.logcat=*:V
+INFO         |   androidboot.opengles.version=196608
+INFO         |   androidboot.qemu=1
+INFO         |   androidboot.qemu.adb.pubkey=QAAAAGudxHq9WPH/XiOytrMS6d4Cpy5+oiy1CjQH8lUT16bwTWkG0AM+QLx5WWxGcXWBSp8S7YZp2sZtxM8XfedADonhaBhLgEmJL1V5h0tbNRyIpI1I0d+AcbxpAGrQrB53yUFVbvwZg4Cvic9zHO5Y2/p6mKa5GUigTVb2JCbz3LheUnA+rD+KtViqQVPu2Qgcz1ucKpXZXYwm78jtcYpXigSFk1fCPfFc4lFe6OkofGaitmIu8UYHqxkX3rU49ur+0ghfEl2y6olmkttVYI6EccZw9GZwdcmeR0QNmEZ1va8zvAk1RebbB/HBklxyaTy61la7Q/mxWb06w1fEy3VaWmofhoegc4soY7J14uvMP4L3kKZWpyV5+Wcr3ModwkmMqiZPfSDH287HQ/EmkgEm4DrEeYpHwXqM76Mf8EGB8M50pryxDea2ne2aw+kxiHCxQOCX0qcZwnR19b+CCDYpSN+Mvjk16tRXLJEBikLsZ4hlCqzvdirJB/mQnq1AMCm+zdqRRLtdr3jhdEPY8KYVaHA877oCgSnYoYBr+V7Hq3MbTbY4otetgjF3Er+JxP2K1Wpn2Y7Elh5g+0C1svnZfDPKer2RiFg4tt74AYhmNky6Wi8y/86mGVBbeLPU/x9SJr9Tm8VIoDb/hA0v33v2PUly861XsfQpAosamtX0RE7xxEFAGAEAAQA= @unknown
+INFO         |   androidboot.qemu.avd_name=trescaidas_test
+INFO         |   androidboot.qemu.camera_hq_edge_processing=0
+INFO         |   androidboot.qemu.camera_protocol_ver=1
+INFO         |   androidboot.qemu.cpuvulkan.version=4210688
+INFO         |   androidboot.qemu.gltransport.drawFlushInterval=800
+INFO         |   androidboot.qemu.gltransport.name=pipe
+INFO         |   androidboot.qemu.hwcodec.avcdec=2
+INFO         |   androidboot.qemu.hwcodec.hevcdec=2
+INFO         |   androidboot.qemu.hwcodec.vpxdec=2
+INFO         |   androidboot.qemu.settings.system.screen_off_timeout=2147483647
+INFO         |   androidboot.qemu.skin=1080x2400
+INFO         |   androidboot.qemu.virtiowifi=1
+INFO         |   androidboot.qemu.vsync=60
+INFO         |   androidboot.serialno=EMULATOR37X2X12X0
+INFO         |   androidboot.vbmeta.digest=cecab551759182545a2e397e70677665d4e151538e0acc7e756806a821b5e2d8
+INFO         |   androidboot.vbmeta.hash_alg=sha256
+INFO         |   androidboot.vbmeta.size=6784
+INFO         |   androidboot.veritymode=enforcing
+List of devices attached
+[Process exited with code 1]
