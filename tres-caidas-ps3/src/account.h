@@ -5,6 +5,8 @@ struct Account {
     int page, row, gain;
     bool failed, modal;
     int collected, available;
+    int badge() const;
+    void navigate(int dx,int dy);
     int preview() const;
     void open(int section);
     bool collect();

@@ -1,5 +1,5 @@
 #include "account.h"
-#include "ui.h"
+#include "canvas.h"
 #include <cassert>
 #include <cstdio>
 #include <string>
@@ -11,7 +11,34 @@ void ui_panel(float,float,float,float,uint32_t,uint32_t){}
 void ui_quad(float,float,float,float,uint32_t){}
 void ui_bar(float,float,float,float,float,uint32_t,uint32_t){}
 
-int main(){
+namespace art {
+void label(int,int,int,const char *s,unsigned,Face,bool){labels+=s;}
+void image(int,int,int,int,int,bool,int,int){}
+void paragraph(int,int,int,const char*){}
+void card(int,int,int,int,unsigned,bool){}
+void celebrate(){}
+void confetti(){}
+}
+int main(int argc,char **){
+    if(argc>1){
+        for(int tier=1;tier<=12;tier++)for(int gold=0;gold<=1;gold++){
+            Account menu={};
+            menu.data.reset();
+            menu.data.tier=tier;menu.data.gold=gold;
+            menu.open(2);
+            for(int i=0;i<40;i++){
+                int axis=(i+tier)%4;
+                int dx=axis==0?-1:axis==1?1:0,dy=axis==2?-1:axis==3?1:0;
+                if(i<12){dx=1;dy=0;}
+                if(i>=28){dx=-1;dy=0;}
+                menu.navigate(dx,dy);
+                if(i<8)menu.data.progress[i]=goals[i];
+                if(i>=16 && i<24)menu.data.done|=1u<<(i-16);
+                printf("%d %d %d\n",menu.row+1,menu.page-2,menu.badge());
+            }
+        }
+        return 0;
+    }
     Account tasks{};
     tasks.data.reset();
     tasks.open(4);

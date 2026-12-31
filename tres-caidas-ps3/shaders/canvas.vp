@@ -1,0 +1,4 @@
+void main(float2 p:ATTR0,float2 uv:ATTR3,out float4 o:POSITION,out float2 t:TEXCOORD0){
+    o=float4(p,0,1);
+    t=uv;
+}

@@ -47,14 +47,22 @@ $(TARGET).self: $(TARGET).elf
 -include $(OBJS:.o=.d)
 
 HOST_CXX ?= g++
-HOST_SRCS := src/crowd.cpp src/cemetery.cpp src/world.cpp  src/sim.cpp src/tiles.cpp src/mesh.cpp src/rig.cpp src/math3d.cpp src/render.cpp src/fx.cpp src/arena.cpp src/fighter.cpp
+HOST_SRCS := src/scenery.cpp src/crowd.cpp src/cemetery.cpp src/world.cpp  src/sim.cpp src/tiles.cpp src/mesh.cpp src/rig.cpp src/math3d.cpp src/render.cpp src/fx.cpp src/arena.cpp src/fighter.cpp
 test: | build
 	$(HOST_CXX) -O2 -std=gnu++11 -Isrc tests/presentation.cpp src/fighter.cpp src/math3d.cpp src/rig.cpp -o build/presentation.exe
 	$(HOST_CXX) -std=gnu++11 -Isrc tests/combat.cpp $(HOST_SRCS) -o build/combat_test.exe
 	./build/combat_test.exe
 	$(HOST_CXX) -std=gnu++11 -Isrc tests/reference.cpp src/profile.cpp $(HOST_SRCS) -o build/reference.exe
 	$(HOST_CXX) -std=gnu++11 -Isrc tests/account.cpp src/account.cpp src/profile.cpp -o build/account_test.exe
-	node tests/equivalence.cjs
+	node tests/equivalence.cjs $(if $(ORIGINAL),"$(ORIGINAL)")
+	$(HOST_CXX) -std=gnu++11 -Isrc tests/rope.cpp $(HOST_SRCS) -o build/rope.exe
+	$(HOST_CXX) -std=gnu++11 -Isrc tests/falls.cpp $(HOST_SRCS) -o build/falls.exe
+ifdef ORIGINAL
+	node tests/rope.cjs "$(ORIGINAL)"
+	node tests/falls.cjs "$(ORIGINAL)"
+	node tests/presentation.cjs "$(ORIGINAL)"
+	node tests/interface.cjs "$(ORIGINAL)"
+endif
 	python tests/assets.py
 	python tests/fixtures.py
 	$(HOST_CXX) -O2 -std=gnu++11 -Isrc -DTEST_SIMD tests/geometry.cpp src/compat.cpp $(HOST_SRCS) -o build/geometry_test.exe
@@ -72,7 +80,7 @@ build/pkg/USRDIR/EBOOT.BIN: $(TARGET).elf
 pkg: build/pkg/USRDIR/EBOOT.BIN assets/ICON0.PNG
 	cp assets/*.argb assets/*.bin build/pkg/USRDIR/
 	cp assets/ICON0.PNG build/pkg/
-	sed 's/01[.]00/01.05/g' $(PS3DEV)/bin/sfo.xml > build/pkg.xml
+	sed 's/01[.]00/01.06/g' $(PS3DEV)/bin/sfo.xml > build/pkg.xml
 	$(PS3DEV)/bin/sfo --title "$(TITLE)" --appid "$(APPID)" -f build/pkg.xml build/pkg/PARAM.SFO
 	$(PS3DEV)/bin/pkg --contentid $(CONTENTID) build/pkg/ $(TARGET).pkg
 	$(PS3DEV)/bin/package_finalize $(TARGET).pkg

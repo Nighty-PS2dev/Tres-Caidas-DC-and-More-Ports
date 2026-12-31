@@ -1,0 +1,19 @@
+#pragma once
+#include "ui.h"
+
+namespace art {
+struct Sprite { unsigned offset; int w,h,advance; };
+#include "atlas.h"
+enum Face { Body, Slab, Display, Light };
+constexpr unsigned ink=0xff1d0b1f,pink=0xfff5248c,yellow=0xffffd21f,sky=0xff1490d8,white=0xffffffff;
+bool load();
+void frame(unsigned ms,bool reduced);
+void card(int x,int y,int w,int h,unsigned color,bool active=false);
+void image(int id,int x,int y,int w,int h,bool fit=true,int left=0,int right=640);
+void label(int x,int y,int width,const char *text,unsigned color=white,Face face=Body,bool center=true);
+void paragraph(int x,int y,int width,const char *text);
+void photograph(int stage,int x,int y,int w,int h,int left,int right,unsigned opacity=255);
+void celebrate();
+void confetti();
+inline int portrait(int ch,int skin){return portraits[skin*6+ch];}
+}
