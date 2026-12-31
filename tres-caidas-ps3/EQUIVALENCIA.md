@@ -1,10 +1,51 @@
-# Tres Caídas PS3 · Inventario 01.08
+# Tres Caídas PS3 · Inventario 01.09
 
 **40 de 56 unidades funcionales completas (71,4 %), 16 parciales.**
 La base PS3 es 307df59, con 36 de 56. Las altas son 13, 20, 41 y 54.
 Se conserva el peso original de cada fila. La cifra describe la cobertura
 de la matriz. Quedan pendientes la fidelidad visual y el rendimiento
 en consola. No se ejecutó RPCS3.
+
+## Continuidad 01.09 sobre a825026
+
+La fila 40 avanza y sigue parcial. El porcentaje se mantiene. Se conserva
+la Tienda 01.07 y el Pase y Misiones 01.08.
+
+- De presentation.yE proceden los 8.448 triángulos de taquillas, máscaras,
+  botas y mobiliario. El cartel xE y las tres plantillas ME se aplican a
+  superficies 3D. El papel tiene dos tiras de nueve elementos con movimiento.
+  La alfombra RSX incorpora las franjas y los flecos de Yv. Faltan los
+  retratos pequeños de taquilla, las sombras proyectadas y partes del podio.
+- Las funciones modulares By, Fg, k3 y ky generan las capas de 528 tarjetas
+  durante la extracción. C++ elige por luchador, traje y pose. Los retratos
+  son imágenes precalculadas. El luchador principal conserva el rig nativo.
+  Queda adaptar la interfaz a otras relaciones de aspecto, las fuentes,
+  las transiciones y el recorte interno del catálogo.
+- El contorno compartido usa los índices del cuerpo y la expansión de 0,028
+  de geometry.wi. La PPU prueba profundidad sin escribirla en esa pasada.
+  El shader de modelo incorpora la trama de qT, brillo de exponente 26,
+  rebote, contraluz y conversión sRGB. La luz directa sigue dependiendo de
+  una dirección fija. Faltan el muestreo de patrón por fragmento, las
+  sombras de Three.js y comprobar los artefactos en hardware.
+- El lote dinámico de la sala midió 8.418 vértices, 269.376 bytes sin
+  desbordamientos. La geometría fija ocupa 811.008 bytes en RSX y se carga
+  una vez. La caché por búfer evita limpiar y componer 1.228.800 bytes de
+  interfaz en fotogramas estables. La textura sigue leyéndose desde memoria
+  Cell. Los shaders y la malla completa del contorno pueden aumentar el
+  coste gráfico. No se ha medido el tiempo de RSX, la DMA ni los FPS.
+- [Comparación y condiciones](validation/0109/README.md). Las pruebas de host
+  cubrieron 444 casos, 8.841 valores, 19 acciones de misiones, 35 arranques
+  de mapa y modo, 66 retratos, 700 fotogramas de ruleta y las 528 tarjetas.
+  Compilar los programas RSX no acredita su ejecución.
+
+### Paquetes 01.09
+
+QEMU, PS3DEV y PSL1GHT generaron el EBOOT. La compilación avisó de una
+función box sin uso en dressing.inc. El reempaquetado de la base 01.08
+coincidió byte a byte con el FULL publicado a825026. La superposición de
+PATCH produjo los mismos 15 archivos que FULL 01.09. Cambiaron PARAM.SFO
+y USRDIR/EBOOT.BIN y se añadió USRDIR/vest.bin. Es una validación de
+archivos y metadatos. Falta probar la instalación y el arranque.
 
 ## Continuidad 01.08 sobre la versión 01.07
 

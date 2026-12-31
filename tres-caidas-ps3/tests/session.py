@@ -238,6 +238,11 @@ replace("        ui_flush();", "    audio_shutdown();", """
             compat_draw(vestPhoto,0,.7f,captureCam.eye);
         }
         account.draw(3);
+        if(account.page==6 && account.dressCat<0){
+            FILE *raw=fopen("../vest-640.bgra","wb");
+            assert(raw && fwrite(r_fb(),4,640*480,raw)==640*480);
+            fclose(raw);
+        }
         static unsigned output[912*684];
         compat_safe(output,true);
         FILE *f=fopen(path,"wb");

@@ -48,7 +48,7 @@ for name, mask in (("model",13),("layer",9),("world",13),("flat",9),("canvas",9)
     fp = (assets / ("model.fpo" if name in ("world","model") else "canvas.fpo" if name=="canvas" else "layer.fpo")).read_bytes()
     assert vp[:4]==fp[:4]==b"RSXS"
     assert struct.unpack_from(">I",vp,36)[0]==mask
-    assert struct.unpack_from(">H",fp,40)[0]==int(name=="canvas")
+    assert struct.unpack_from(">H",fp,40)[0]==(15 if name in ("model","world") else int(name=="canvas"))
     count, offset = struct.unpack_from(">HI", vp, 26)
     if name in ("world","model"):
         regs = [struct.unpack_from(">I", vp, offset+20*i)[0] for i in range(count)]

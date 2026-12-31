@@ -3,3 +3,8 @@
 /assets/dressing.vpo
 __pycache__/
 *.pkg
+/assets/vest.bin
+/assets/vest.tmp
+/assets/model.vpo
+/assets/world.vpo
+/assets/model.fpo

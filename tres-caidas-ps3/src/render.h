@@ -46,6 +46,8 @@ bool r_hidden(float x,float y,float radius,float nearest);
 void crowdReset();
 void crowdRipple(float x,float z,float t);
 int drawCrowd(int map,float time,float hype);
+const FlatVertex *r_furniture();
+const unsigned *r_wardrobe_texture();
 void r_dressing_sun(float *sun);
 void r_dressing(int fighter,float time=0);
 void r_draw_sky(int stage=0);

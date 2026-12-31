@@ -13,9 +13,9 @@ from publish import CONTENT, RESOURCES, PATCH_RESOURCES, classify, metadata, pub
 
 build = root / "build"
 listing = Path(sys.argv[1]).read_text(encoding="utf8", errors="replace")
-base = "7ac7d1d"
+base = "a825026"
 unchanged=RESOURCES-PATCH_RESOURCES
-# Apply the PATCH in memory over the tracked data of 7ac7d1d. All launch
+# Apply the PATCH in memory over the tracked data of a825026. All launch
 # metadata and the executable are supplied by the patch itself.
 base_files = {f"USRDIR/{name}":subprocess.check_output(
     ["git","show",f"{base}:tres-caidas-ps3/assets/{name}"],cwd=root)
@@ -23,7 +23,7 @@ base_files = {f"USRDIR/{name}":subprocess.check_output(
 def contents(stage):
     return {p.relative_to(stage).as_posix():p.read_bytes() for p in stage.rglob("*") if p.is_file()}
 assert (base_files | contents(build/"patch")) == contents(build/"pkg")
-print("01.06 plus patch matches FULL, including all data and metadata")
+print("01.08 plus patch matches FULL, including all data and metadata")
 # The PPU reads the two ARGB textures and fourteen big-endian meshes in order.
 season = (root / "assets/season.bin").read_bytes()
 pos = 2 * 256 * 256 * 4
@@ -34,7 +34,7 @@ assert pos == len(season)
 jobs = []
 for kind, folder, suffix in [("FULL", "pkg", ""), ("PATCH", "patch", "-patch")]:
     stage = build / folder
-    filename = f"tres-caidas-ps3-01.07{suffix}.pkg"
+    filename = f"tres-caidas-ps3-01.09{suffix}.pkg"
     path = build / filename
     assert classify(stage) == kind
     if kind == "PATCH":
@@ -43,7 +43,7 @@ for kind, folder, suffix in [("FULL", "pkg", ""), ("PATCH", "patch", "-patch")]:
         for name in patch_files:
             assert (stage / name).read_bytes() == (build / "pkg" / name).read_bytes()
     fields = metadata((stage / "PARAM.SFO").read_bytes())
-    assert fields["APP_VER"] == fields["VERSION"] == "01.07"
+    assert fields["APP_VER"] == fields["VERSION"] == "01.09"
     assert fields["CATEGORY"] == "HG" and fields["BOOTABLE"] == 1
     entries = {p.relative_to(stage).as_posix(): p.stat().st_size if p.is_file() else 0
                for p in stage.rglob("*")}

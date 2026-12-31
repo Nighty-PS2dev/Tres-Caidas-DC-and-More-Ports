@@ -35,66 +35,117 @@ static void disk(float x,float y,float z,float radius,unsigned col){
         tri(center,prev,next,col);prev=next;
     }
 }
-static void furniture(){
-    const unsigned teal=0x17647a,ink=0x0a3547;
-    box(-2.75f,.7f,-3.1f,3.3f,2.32f,.58f,0x0f4d62);
-    box(-2.75f,1.85f,-3.08f,3.36f,.1f,.66f,teal);
-    for(int i=0;i<4;i++){
-        float x=-2.75f+(i-1.5f)*.8f;
-        if(i==2){
-            box(x,.7f,-2.8f,.7f,2.06f,.02f,ink);
-            box(x-.34f,.7f,-2.43f,.05f,2.06f,.7f,teal);
-            panel(x,.76f,-2.66f,.64f,1.6f,0xa42a5e);
-            continue;
+}
+const FlatVertex *r_furniture(){
+    using namespace vestdata;
+    static FlatVertex data[vertices];
+    static bool ready=false;
+    if(ready)return data;
+    FILE *file=vestdata::open();
+    if(!file)return nullptr;
+    struct Item {float x,y,z;unsigned color;};
+    static_assert(sizeof(Item)==16,"vest.bin stride");
+    Item row[96];
+    for(unsigned i=0;i<vertices;i+=96){
+        if(fread(row,sizeof(Item),96,file)!=96){fclose(file);return nullptr;}
+        for(int j=0;j<96;j++){
+            const Item &p=row[j];
+            unsigned c=p.color;
+            data[i+j]={p.x,p.y,p.z,1,((c>>16)&255)/255.f,((c>>8)&255)/255.f,(c&255)/255.f,1};
         }
-        box(x,.7f,-2.78f,.72f,2.08f,.06f,teal);
-        for(int j=0;j<4;j++)panel(x,1.38f-j*.11f,-2.735f,.46f,.035f,ink);
-        box(x+.3f,.65f,-2.73f,.06f,.3f,.06f,0x8fb3b1);
     }
-    box(-2.75f,.12f,-1.75f,2.7f,.11f,.5f,0x8a5b3c);
-    for(int i:{-1,1})box(-2.75f+i*1.05f,-.21f,-1.75f,.1f,.58f,.42f,ink);
-    box(-1.85f,.2f,-1.75f,.5f,.05f,.56f,0xe3d5b9);
-    panel(-1.85f,0,-1.47f,.5f,.4f,0xe3d5b9);
-    panel(-1.85f,-.1f,-1.44f,.5f,.07f,0xa42a5e);
-    box(1.52f,-.04f,-2.72f,1.36f,.8f,.66f,0x5d3a35);
-    box(1.52f,.38f,-2.72f,1.5f,.1f,.78f,0x8a5b3c);
-    for(int i:{-1,1}){
-        panel(1.52f+i*.32f,-.04f,-2.38f,.61f,.65f,0x764638);
-        disk(1.52f+i*.1f,-.04f,-2.37f,.035f,0xc9962f);
+    fclose(file);
+    ready=true;
+    return data;
+}
+const unsigned *r_wardrobe_texture(){
+    using namespace vestdata;
+    static unsigned pixels[atlasBytes/4];
+    static bool ready=false;
+    if(ready)return pixels;
+    FILE *file=vestdata::open();
+    if(!file)return nullptr;
+    ready=!fseek(file,atlasOffset,SEEK_SET)&&fread(pixels,1,atlasBytes,file)==atlasBytes;
+    fclose(file);
+    return ready?pixels:nullptr;
+}
+namespace dressing {
+static void furniture(){
+    if(batch)return; // Immutable mesh is resident in RSX local memory.
+    const FlatVertex *v=r_furniture();
+    if(!v)return;
+    for(unsigned i=0;i<vestdata::vertices;i+=3,v+=3){
+        unsigned color=(unsigned(v->r*255+.5f)<<16)|(unsigned(v->g*255+.5f)<<8)|unsigned(v->b*255+.5f);
+        tri(v3(v[0].x,v[0].y,v[0].z),v3(v[1].x,v[1].y,v[1].z),v3(v[2].x,v[2].y,v[2].z),color);
     }
-    // Trophy, championship belt and poster above the cabinet.
-    box(1.1f,.48f,-2.72f,.32f,.12f,.22f,0x805522);
-    box(1.1f,.66f,-2.72f,.09f,.32f,.09f,0xc9962f);
-    quad(v3(.88f,1.04f,-2.72f),v3(1.32f,1.04f,-2.72f),
-         v3(1.18f,.76f,-2.72f),v3(1.02f,.76f,-2.72f),0xc9962f);
-    box(1.74f,.66f,-2.6f,.86f,.2f,.04f,0x7c2438);
-    disk(1.74f,.67f,-2.55f,.21f,0xc9962f);
-    disk(1.74f,.67f,-2.54f,.13f,0x8a5f1c);
-    for(int i:{-1,1})panel(1.74f+i*.31f,.66f,-2.56f,.14f,.17f,0xc9962f);
-    panel(1.62f,1.98f,-3.38f,1.24f,1.79f,0xb49769);
-    panel(1.62f,2.53f,-3.36f,1.18f,.26f,0x422135);
-    panel(1.62f,1.98f,-3.36f,1.18f,.48f,0x874034);
-    box(4.15f,1.75f,-3.32f,2.3f,2,.1f,0x7d3a4a);
-    panel(4.15f,1.75f,-3.26f,1.86f,1.56f,0x3d8f9c);
-    for(int i:{-1,1})for(int j=0;j<3;j++)
-        disk(4.15f+i*1.04f,1.15f+j*.6f,-3.22f,.085f,0xffdc99);
-    for(float x:{3.45f,3.78f})
-        quad(v3(x,1.06f,-3.21f),v3(x+.1f,1.06f,-3.21f),
-             v3(x+.74f,2.44f,-3.21f),v3(x+.64f,2.44f,-3.21f),0x7fc0c2);
-    box(4.15f,.55f,-2.98f,2.6f,.12f,.8f,0x8a5b3c);
-    box(4.15f,0,-3.06f,2.4f,.95f,.6f,0x5d3a35);
+}
+static void printQuad(const V3 *v,int x,int y,int w,int h,int kind,unsigned tint){
+    const int order[]={0,1,2,0,2,3};
+    float uv[4][2];
+    for(int i=0;i<4;i++){
+        uv[i][0]=x+.5f+((i==1||i==2)?w-1:0);
+        uv[i][1]=y+.5f+(i>=2?h-1:0);
+    }
+    if(batch){
+        if(batch->count+6>batch->capacity){batch->dropped+=2;return;}
+        for(int i:order)batch->data[batch->count++]={v[i].x,v[i].y,v[i].z,1,uv[i][0]/512,uv[i][1]/864,kind/5.f,0};
+        return;
+    }
+    const unsigned *tex=r_wardrobe_texture();
+    if(!tex)return;
+    float sx[4],sy[4],z[4];
+    for(int i=0;i<4;i++){
+        float p[4];
+        mat4_point(&s_vp,v[i].x,v[i].y,v[i].z,p,p+1,p+2,p+3);
+        if(p[3]<=.05f)return;
+        sx[i]=320+320*p[0]/p[3];sy[i]=240-240*p[1]/p[3];z[i]=64/p[3];
+    }
+    for(int k:{0,3}){
+        int a=order[k],b=order[k+1],c=order[k+2];
+        float dx=sx[b]-sx[a],dy=sy[b]-sy[a],ex=sx[c]-sx[a],ey=sy[c]-sy[a];
+        float det=dx*ey-dy*ex;
+        if(fabsf(det)<.0001f)continue;
+        int right=std::min(640,1+int(std::max({sx[a],sx[b],sx[c]})));
+        int bottom=std::min(480,1+int(std::max({sy[a],sy[b],sy[c]})));
+        for(int j=std::max(0,int(std::min({sy[a],sy[b],sy[c]})));j<bottom;j++)
+        for(int i=std::max(0,int(std::min({sx[a],sx[b],sx[c]})));i<right;i++){
+            float u=i+.5f-sx[a],t=j+.5f-sy[a];
+            float B=(u*ey-t*ex)/det,C=(t*dx-u*dy)/det,A=1-B-C;
+            if(std::min({A,B,C})<0)continue;
+            A*=z[a];B*=z[b];C*=z[c];
+            float depth=A+B+C;
+            int pixel=j*640+i;
+            if(depth<=zbuf[pixel])continue;
+            auto sample=[&](int d){return int((uv[a][d]*A+uv[b][d]*B+uv[c][d]*C)/depth);};
+            unsigned p=tex[512*sample(1)+sample(0)];
+            if(p>>31){
+                unsigned rgb=0xff000000;
+                for(int shift:{0,8,16})rgb|=(((p>>shift)&255)*((tint>>shift)&255)/255)<<shift;
+                fb[pixel]=rgb;zbuf[pixel]=depth;
+            }
+        }
+    }
 }
 static void flags(float time){
+    V3 poster[4];
+    for(int i=0;i<4;i++){
+        float x=(i==1||i==2)?.62f:-.62f,y=i>=2?-.895f:.895f;
+        poster[i]=v3(1.62f+x*cosf(.025f)+y*sinf(.025f),1.98f+y*cosf(.025f)-x*sinf(.025f),-3.38f);
+    }
+    printQuad(poster,0,0,512,736,0,0xa9b4bd);
     const unsigned colors[]={0xb5476b,0xc79238,0x2f8f8c,0xa85436,0x5c6fae};
     for(int i=0;i<18;i++){
-        float t=(i%9+.5f)/9,x=-4.6f+(i/9+t)*4.7f,y=3.17f-.8f*t*(1-t);
-        float dx=.025f*sinf(time*1.1f+x),dz=.09f*sinf(time*1.5f+x*1.7f);
-        float r=(t-.5f)*.045f;
-        quad(v3(x-.24f,y+.25f-r,-3.1f),v3(x+.24f,y+.25f+r,-3.1f),
-             v3(x+.24f+dx,y-.2f+r,-3.1f+dz),v3(x-.24f+dx,y-.2f-r,-3.1f+dz),colors[i%5]);
-        for(int j=-2;j<=2;j++)panel(x+j*.084f+dx,y-.14f,-3+dz,.035f,.04f,0x164959);
+        float t=(i%9+.5f)/9,angle=(t-.5f)*.18f;
+        V3 points[4];
+        for(int j=0;j<4;j++){
+            float u=(j==1||j==2)?.25f:-.25f,v=j>=2?-.25f:.25f;
+            float x=-4.6f+(i/9+t)*4.7f+u*cosf(angle)-v*sinf(angle);
+            float y=3.17f-.8f*t*(1-t)+v*cosf(angle)+u*sinf(angle);
+            float bj=j>=2?1.f:0.f;
+            points[j]=v3(x+bj*.025f*sinf(time*1.1f+x),y,-3.1f+bj*.09f*sinf(time*1.5f+x*1.7f));
+        }
+        printQuad(points,128*(i%3),736,128,128,1+i%5,colors[i%5]);
     }
-
 }
 static void podium(unsigned a,unsigned b,unsigned c){
     auto ring=[](float r,float y,float t){return v3(r*sinf(t),y,r*cosf(t));};
@@ -177,6 +228,7 @@ void r_dressing(int fighter,float time){
         quad(v3(x,-.5f,z),v3(x+.92f,-.5f,z),v3(x+.92f,-.5f,z+.92f),
              v3(x,-.5f,z+.92f),(i+j)%2?0x164959:0x10384b);
     }
+    if(!batch){
     auto rug=[](float x,float w,unsigned col){
         quad(v3(x,-.495f,-1.5f),v3(x+w,-.495f,-1.5f),
              v3(x+w,-.495f,1.9f),v3(x,-.495f,1.9f),col);
@@ -185,6 +237,7 @@ void r_dressing(int fighter,float time){
     for(int sign:{-1,1}){
         rug(sign*1.65f,sign*.14f,0x996326);rug(sign*1.79f,sign*.27f,0x15646b);
         rug(sign*2.06f,sign*.08f,0xb8a478);rug(sign*2.14f,sign*.22f,0x8b4334);
+    }
     }
     furniture();
     flags(time);

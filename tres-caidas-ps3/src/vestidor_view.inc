@@ -40,6 +40,11 @@ static int vestModel(int cat, int row) {
     return -1;
 }
 static void vestArt(const Account &a, int cat, int row, int x, int y, int w, int h) {
+    int ch=cat==0?row:a.dressChar;
+    int skin=cat==1?row:a.data.skin[ch];
+    int pose=cat==2?2+row:cat;
+    bool cover=a.dressCat<0;
+    if(shop::vestCard(cover?cat:3+row,ch,skin,pose,x,y,w,h,cover?16:0))return;
     int bg = vestBackground(cat, row), model = vestModel(cat, row);
     if (bg >= 0) shop::image(bg, x, y, w, h, true);
     else ui_quad(x, y, x + w, y + h, cat == 0 ? 0xff512b6au : passRarityBase(1));
@@ -66,7 +71,7 @@ static void vestDiagonal(int x, int y, int w, int h, unsigned color, int diagona
 }
 static void vestPlate(const Account &a, int shelf) {
     int x = shelf ? 55 : 87, w = shelf ? 159 : 184;
-    storePlate(x, 421, w, 51, art::ink);
+    storePlate(x, 410, w, 51, art::ink);
     const char *title=FIGHTER_NAMES[a.dressChar],*subtitle=storeDisplayNicks[a.dressChar];
     char preview[72];
     if(shelf && a.dressCat>0){
@@ -77,8 +82,8 @@ static void vestPlate(const Account &a, int shelf) {
                  vestOwned(a.data,a.dressCat,a.row)?"Es tuyo":"vista previa");
         subtitle=preview;
     }
-    storeTextPx(x+12,426,w-24,title,art::white,art::Slab,20,16,true);
-    storeTextPx(x+12,449,w-24,subtitle,art::white,art::Body,13,17,true);
+    storeTextPx(x+12,415,w-24,title,art::white,art::Slab,20,16,true);
+    storeTextPx(x+12,438,w-24,subtitle,art::white,art::Body,13,17,true);
 }
 static void vestWho(const Account &a) {
     for (int i = 0; i < 3; ++i) {
@@ -94,23 +99,23 @@ static void vestCategories(const Account &a) {
     vestPlate(a, false);
     const char *titles[3] = {"Luchador", "Trajes", "Festejos"};
     for (int cat = 0; cat < 3; ++cat) {
-        int x = 358, y = 74 + cat * 129, h = 120;
+        int x = 358-(a.row==cat?13:0), y = 74 + cat * 129, h = 120;
         bool selected = a.row == cat;
-        vestDiagonal(x, y, 145, h, selected ? art::pink : art::ink);
+        vestDiagonal(x, y, 157, h, selected ? art::pink : art::ink,16);
         int current = cat == 0 ? a.dressChar : cat == 1 ? a.data.skin[a.dressChar] : a.data.fest[a.dressChar];
-        storeTextPx(x + 26, y + 25, 108, titles[cat], art::white, art::Slab, 22, 16, false);
+        storeTextPx(x + 26, y + 25, 108, titles[cat], art::white, art::Slab, 20, 16, false);
         const char *name = cat == 0 ? FIGHTER_NAMES[current] : cat == 1 ? SKIN_NAMES[current] : FEST_NAMES[current];
-        storeTextPx(x + 26, y + 54, 110, name, art::yellow, art::Body, 14, 17, false);
+        storeTextPx(x + 26, y + 54, 110, name, art::white, art::Body, 14, 17, false);
         int total = cat == 0 ? 6 : cat == 1 ? 11 : 6;
         int owned = cat == 0 ? 6 : vestOwnedCount(a.data, cat);
-        char count[32]; snprintf(count, sizeof(count), "%s · %d de %d",
+        char count[32]; snprintf(count, sizeof(count), "%s %d de %d",
                                  cat == 0 ? "6 luchadores" : cat == 1 ? "Tienes" : "Tienes", owned, total);
         if(cat==0)snprintf(count,sizeof(count),"6 luchadores");
         storeTextPx(x + 26, y + 74, 112, count, 0xffcdbfd0u, art::Body, 13, 17, false);
-        vestArt(a, cat, current, 500, y, 140, h);
-        ui_quad(x + 145, y, x + 147, y + h, selected ? art::yellow : 0x66ffffffu);
+        vestArt(a, cat, current, x+141, y, 153, h);
+
     }
-    storeTextPx(14, 465, 210, "TRIÁNGULO CAMBIA LUCHADOR", art::white, art::Body, 11, 17, false);
+    storeTextPx(14, 462, 210, "TRIÁNGULO CAMBIA LUCHADOR", art::white, art::Body, 11, 17, false);
 }
 static void vestShelf(const Account &a) {
     // The sheet starts at x=230 in the 640 px reference, leaving the animated
@@ -132,7 +137,7 @@ static void vestShelf(const Account &a) {
     for (int i = 0; i < count; ++i) {
         int col = i % 3, line = i / 3;
         int x = 258 + col * 125, y = 101 + (line - scroll) * (cardH + 6);
-        if (y < 93 || y >= 480) continue;
+        if (y < 93 || y+cardH > 480) continue;
         bool selected = i == a.row;
         bool equipped = a.dressCat == 0 ? i == a.dressChar
                            : a.dressCat == 1 ? a.data.skin[a.dressChar] == i

@@ -23,6 +23,7 @@ void celebrate(){}
 void confetti(){}
 }
 namespace shop {
+bool vestCard(int,int,int,int,int,int,int,int,int){return false;}
 bool load(){return true;}
 void image(int,int,int,int,int,bool,unsigned,int,int){}
 }

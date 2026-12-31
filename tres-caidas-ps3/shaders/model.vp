@@ -14,7 +14,8 @@ void main(float3 pos:ATTR0,
 #endif
           uniform float4 vp[4],uniform float4 eye,
           uniform float4 style,uniform float4 bounce,
-          out float4 clip:POSITION,out float4 color:COLOR0){
+          out float4 clip:POSITION,out float4 color:COLOR0,out float4 normal:TEXCOORD0,
+          out float4 view:TEXCOORD1,out float4 tint:TEXCOORD2,out float4 mode:TEXCOORD3){
 #ifdef WORLD_SPACE
     float4 w=float4(pos,1);
     float3 N=n;
@@ -27,16 +28,9 @@ void main(float3 pos:ATTR0,
     N=N/sqrt(max(dot(N,N),.000001));
     w.xyz+=N*style.x;
     clip=float4(dot(w,vp[0]),dot(w,vp[1]),dot(w,vp[2]),dot(w,vp[3]));
-    float3 V=eye.xyz-w.xyz;
-    V=V/sqrt(max(dot(V,V),.000001));
-    float3 L=float3(.2196,.8346,.5052);
-    float d=dot(N,L),lit=smooth(d),f=dot(N,V);
-    float3 base=rgb*(float3(.48,.32,.44)+float3(.56,.71,.60)*lit+.16*smooth((N.y-.35)*1.54)*lit);
-    float spec=smooth((2*d*f-dot(L,V)-.960)*48);
-    base=mix3(base,float3(1,.98,.92),.27*spec*lit);
-    base=mix3(base,rgb*.5+bounce.xyz*.75,.62*smooth((.15-N.y)*1.053)*smooth((1.7-w.y)*.667)*bounce.w);
-    base=mix3(base,float3(.0685,.0052,.0395),style.y);
-    float rim=smooth((.5-f)*5.55)*smooth((max(N.x,-N.x)-.12)*2.083)*smooth((N.y+.75)*1.176);
-    base=mix3(base,float3(1,.87,.527),rim*.32*style.z);
-    color=float4(mix3(float3(sqrt(base.x),sqrt(base.y),sqrt(base.z)),float3(.114,.043,.122),style.w),1);
+    color=float4(rgb,1);
+    normal=float4(N,w.y);
+    view=float4(eye.xyz-w.xyz,1);
+    tint=bounce;
+    mode=style;
 }

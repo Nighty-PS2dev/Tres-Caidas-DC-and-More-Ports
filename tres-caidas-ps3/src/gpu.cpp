@@ -1,4 +1,5 @@
 #include "gpu.h"
+#include "vestdata.h"
 #include "roster.h"
 using namespace roster;
 #include <cstring>
@@ -21,7 +22,8 @@ ASSET(layer_fp,"layer.fpo");
 extern const Mat4 &r_projection_view();
 extern const int boneNode[19];
 static gcmContextData *ctx;
-static u32 depth;
+static u32 depth,roomGeometry,roomTexture;
+static bool roomReady;
 static bool failed;
 
 static u32 upload(const void *src,u32 size) {
@@ -212,15 +214,43 @@ void gpu_begin(u32 target,bool lobby,int star,int slot,u32 *pixels,u32 address){
         rsxSetCullFaceEnable(ctx,0);
         (room?dressingProgram:flat).use();
         if(room){
+            if(!roomReady){
+                const FlatVertex *mesh=r_furniture();
+                const unsigned *atlas=r_wardrobe_texture();
+                if(mesh && atlas && !failed){
+                    roomGeometry=upload(mesh,vestdata::vertices*sizeof(FlatVertex));
+                    roomTexture=upload(atlas,vestdata::atlasBytes);
+                    __asm__ volatile("sync" ::: "memory");
+                    roomReady=!failed;
+                }
+            }
             alignas(16) float sun[4];
             r_dressing_sun(sun);
             rsxLoadVertexProgramParameterBlock(ctx,0,4,r_projection_view().m);
             rsxLoadVertexProgramParameterBlock(ctx,4,1,sun);
+            if(roomReady){
+                gcmTexture tex={};
+                tex.format=GCM_TEXTURE_FORMAT_A8R8G8B8|GCM_TEXTURE_FORMAT_LIN|GCM_TEXTURE_FORMAT_NRM;
+                tex.mipmap=1;tex.dimension=GCM_TEXTURE_DIMS_2D;tex.remap=0xaae4;
+                tex.width=512;tex.height=864;tex.depth=1;tex.pitch=512*4;
+                tex.location=GCM_LOCATION_RSX;tex.offset=roomTexture;
+                rsxInvalidateTextureCache(ctx,GCM_INVALIDATE_TEXTURE);
+                rsxLoadTexture(ctx,0,&tex);
+                rsxTextureControl(ctx,0,1,0,0,GCM_TEXTURE_MAX_ANISO_1);
+                rsxTextureFilter(ctx,0,0,GCM_TEXTURE_LINEAR,GCM_TEXTURE_LINEAR,GCM_TEXTURE_CONVOLUTION_QUINCUNX);
+                const u8 edge=GCM_TEXTURE_CLAMP_TO_EDGE;
+                rsxTextureWrapMode(ctx,0,edge,edge,edge,0,GCM_TEXTURE_ZFUNC_NEVER,0);
+                bind(0,roomGeometry,32,4);
+                bind(3,roomGeometry+16,32,4);
+                rsxDrawVertexArray(ctx,GCM_TYPE_TRIANGLES,0,vestdata::vertices);
+                gpu_draws++;
+            }
         }
         bind(0,address,32,4,GCM_LOCATION_CELL);
         bind(3,address+16,32,4,GCM_LOCATION_CELL);
         rsxDrawVertexArray(ctx,GCM_TYPE_TRIANGLES,0,opaqueEnd);
         gpu_draws++;
+        if(room)rsxTextureControl(ctx,0,0,0,0,GCM_TEXTURE_MAX_ANISO_1);
     }
     rsxSetDepthFunc(ctx,GCM_LESS);
     rsxSetFrontFace(ctx,GCM_FRONTFACE_CCW);
@@ -281,13 +311,13 @@ int gpu_fighter(const Fighter &f,float ghost,float rim,V3 eye){
     draw(far);
     // Skip the shell for dimmed silhouettes.
     if(ghost<.5f){
-        float ink[]={clampf(distance*.002f,.008f,.024f),0,0,1};
+        float ink[]={ .028f,0,0,1};
         rsxLoadVertexProgramParameterBlock(ctx,cpuSkin?5:8,1,ink);
         rsxSetDepthWriteEnable(ctx,0);
         rsxSetCullFace(ctx,GCM_CULL_FRONT);
-        draw(true);
+        draw(far);
         rsxSetDepthWriteEnable(ctx,1);
-        count+=g.count;
+        count*=2;
     }
     return count/3;
 }

@@ -24,6 +24,7 @@ int main(){
     // Exercise the exact world-space stream sent to RSX, including both
     // camera offsets, all six palettes and moving paper flags.
     std::vector<FlatVertex> room(32768);
+    assert(r_furniture() && r_wardrobe_texture());
     unsigned maxRoom=0;
     for(int ch=0;ch<6;ch++)for(float x:{1.32f,1.9f}){
         Camera camera={v3(x,1.7f,8.3f),v3(x,1.07f,0),.52359878f};
@@ -35,10 +36,16 @@ int main(){
         r_dressing(ch,float(ch));
         r_set_batch(nullptr);
         assert(mesh.count>3000 && mesh.count%3==0 && mesh.dropped==0);
+        unsigned printed=0;
         for(unsigned i=0;i<mesh.count;i++){
             const FlatVertex &v=room[i];
-            assert(std::isfinite(v.x+v.y+v.z+v.w) && v.a==1 && v.w==1);
+            if(v.a==0){
+                assert(v.r>0 && v.r<1 && v.g>0 && v.g<1);
+                printed++;
+            }
+            assert(std::isfinite(v.x+v.y+v.z+v.w) && (v.a==1 || v.a==0) && v.w==1);
         }
+        assert(printed==19*6);
         if(maxRoom<mesh.count)maxRoom=mesh.count;
     }
     printf("Vestidor RSX: %u vertices, %u bytes, no overflow\n",maxRoom,unsigned(maxRoom*sizeof(FlatVertex)));

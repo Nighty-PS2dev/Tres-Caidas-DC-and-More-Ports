@@ -17,6 +17,7 @@ void labelScaled(int x,int y,int width,const char *text,unsigned color,Face face
 void paragraph(int x,int y,int width,const char *text);
 void photograph(int stage,int x,int y,int w,int h,int left,int right,unsigned opacity=255);
 void celebrate();
+bool celebrating();
 void confetti();
 inline int portrait(int ch,int skin){return portraits[skin*6+ch];}
 }

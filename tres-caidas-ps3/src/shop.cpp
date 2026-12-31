@@ -70,3 +70,35 @@ void image(int id,int x,int y,int w,int h,bool cover,unsigned tint,int clipKind,
     }
 }
 }
+#include "vestdata.h"
+namespace shop {
+// One cache entry per visible cell. Read only on a change of costume or pose.
+bool vestCard(int cell,int ch,int skin,int pose,int x,int y,int w,int h,int slant){
+    using namespace vestdata;
+    if(unsigned(cell)>=14 || unsigned(ch)>=6 || unsigned(skin)>=11 || unsigned(pose)>=8)return false;
+    static unsigned tiles[14][cardPixels],keys[14];
+    const unsigned key=(skin*6+ch)*8+pose;
+    unsigned *tile=tiles[cell];
+    if(keys[cell]!=key+1){
+        FILE *file=vestdata::open();
+        if(!file)return false;
+        keys[cell]=0;
+        bool ok=!fseek(file,cardsOffset+key*cardPixels*4,SEEK_SET) &&
+                 fread(tile,4,cardPixels,file)==cardPixels;
+        fclose(file);
+        if(!ok)return false;
+        keys[cell]=key+1;
+    }
+    uiDirty=true;
+    for(int j=0;j<h && y+j<r_fb_h();j++){
+        if(y+j<0)continue;
+        unsigned *dst=r_fb()+(y+j)*r_fb_w();
+        const unsigned *row=tile+153*((2*j+1)*120/(2*h));
+        for(int i=std::max(-x,slant*(h-1-j)/h);i<w && x+i<r_fb_w();i++){
+            unsigned c=row[(2*i+1)*153/(2*w)];
+            dst[x+i]=(c>>24)==255?c:blend_pixel(dst[x+i],c,c>>24);
+        }
+    }
+    return true;
+}
+}

@@ -1361,18 +1361,30 @@ int main(int argc, char **argv) {
 
 #ifndef RSX_COMPAT
 
+        // A flip slot keeps its own transparent UI. Invalidate on overlays,
+        // profile changes, selection changes and every exit from the room.
+        static Account cachedVest[2]={};
+        static bool validVest[2]={};
+        bool reuseVest=false;
+        if(accelerated){
+            bool stable=vestidor && !choosing && !diagnostics && option<0 &&
+                        !draw.active && !art::celebrating() && !gpu_dropped() && !gpu_ui_lost;
+            reuseVest=stable && validVest[curBuf] && !memcmp(&cachedVest[curBuf],&account,sizeof(Account));
+            validVest[curBuf]=stable;
+            if(stable && !reuseVest)memcpy(&cachedVest[curBuf],&account,sizeof(Account));
+        }
         static bool needsClear[2]={true,true};
         if(accelerated)gpu_effects();
         if(accelerated){
             r_set_framebuffer((u32*)(staging+offset+SceneBytes+SkinBytes));
-            uiDirty=false;
-            if(needsClear[curBuf])memset(r_fb(),0,640*480*4);
+            uiDirty=reuseVest;
+            if(!reuseVest && needsClear[curBuf])memset(r_fb(),0,640*480*4);
         }
 #endif
         font_begin();
         if(choosing){
             art::card(72,100,496,280,art::ink);
-            art::label(90,116,460,"TRES CAÍDAS   01.08   /   VÍDEO",art::yellow,art::Display);
+            art::label(90,116,460,"TRES CAÍDAS   01.09   /   VÍDEO",art::yellow,art::Display);
             const char *routes[]={"X    PPU + RSX","TRIÁNGULO    RSX + SKINNING GPU","CÍRCULO    PPU + DMA"};
             for(int i=0;i<3;i++){
                 art::card(100,170+51*i,440,40,i?UI_RO:art::pink);
@@ -1419,22 +1431,10 @@ int main(int argc, char **argv) {
             art::photograph(stageIndex,0,0,640,480,0,640,unsigned(255*draw.fade/.35f));
             draw.fade-=frame_dt;
         }
-        if (diagnostics) {
-            const char *route="PPU+DMA";
-            unsigned draws=0;
-#ifndef RSX_COMPAT
-            if(accelerated){route=hybrid?"PPU+RSX":"GPU+RSX";draws=gpu_draws+1;} // panel adds one batch
-            else if(gpuAttempted && !gpuReady)route="DMA ERR";
-#endif
-            snprintf(line,sizeof(line),"%s  %d FPS  %u.%u ms  %d tri  %u DC",route,fps_show,
-                     frameAvg/1000,(frameAvg/100)%10,caras,draws);
-            ui_quad(6,4,634,54,0xe01d0b1f);
-            ui_text(12,5,0xff2ee66b,line);
-            snprintf(line,sizeof(line),"PPU %u.%u ms   flip %u.%u ms",
-                     renderAvg/1000,(renderAvg/100)%10,waitAvg/1000,(waitAvg/100)%10);
-            ui_text(12,28,0xff2ee66b,line);
-        }
         if(mode==M_LOBBY&&!choosing){
+#ifndef RSX_COMPAT
+            if(!reuseVest)
+#endif
             account.draw(vestidor?vestPhoto.idx:shop?photo.idx:display[featured]);
             if(option>=0){
                 const char *labels[]={"Música","Efectos y público","Movimiento reducido","Intercambiar X y O","Luces del escenario","Ruta de vídeo"};
@@ -1466,6 +1466,21 @@ int main(int argc, char **argv) {
             snprintf(line,sizeof(line),"%d TUMBADOS   +%d XP   %d FICHAS",knockouts,account.gain,account.data.coins);
             art::card(58,432,524,38,art::ink);
             art::label(70,439,500,line,art::yellow,art::Slab);
+        }
+        if (diagnostics) {
+            const char *route="PPU+DMA";
+            unsigned draws=0;
+#ifndef RSX_COMPAT
+            if(accelerated){route=hybrid?"PPU+RSX":"GPU+RSX";draws=gpu_draws+1;} // panel adds one batch
+            else if(gpuAttempted && !gpuReady)route="DMA ERR";
+#endif
+            snprintf(line,sizeof(line),"%s  %d FPS  %u.%u ms  %d tri  %u DC",route,fps_show,
+                     frameAvg/1000,(frameAvg/100)%10,caras,draws);
+            ui_quad(6,4,634,54,0xe01d0b1f);
+            ui_text(12,5,0xff2ee66b,line);
+            snprintf(line,sizeof(line),"PPU %u.%u ms   flip %u.%u ms",
+                     renderAvg/1000,(renderAvg/100)%10,waitAvg/1000,(waitAvg/100)%10);
+            ui_text(12,28,0xff2ee66b,line);
         }
         ui_flush();
 #ifndef RSX_COMPAT

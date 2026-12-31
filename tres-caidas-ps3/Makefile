@@ -32,11 +32,17 @@ build/%.o: src/%.cpp Makefile | build
 
 build/gpu.o build/render.o: CXXFLAGS += -maltivec
 RSX_CGC ?= rsx-cgc
+assets/model.vpo: shaders/model.vp
+	$(RSX_CGC) -nostdlib -profile rsx_vp -bin -o $@ $<
+assets/world.vpo: shaders/model.vp
+	$(RSX_CGC) -nostdlib -DWORLD_SPACE=1 -profile rsx_vp -bin -o $@ $<
+assets/model.fpo: shaders/model.fp
+	$(RSX_CGC) -profile rsx_fp -bin -o $@ $<
 assets/dressing.vpo: shaders/dressing.vp
 	$(RSX_CGC) -nostdlib -profile rsx_vp -bin -o $@ $<
 assets/dressing.fpo: shaders/dressing.fp
 	$(RSX_CGC) -profile rsx_fp -bin -o $@ $<
-build/gpu.o: assets/dressing.vpo assets/dressing.fpo $(wildcard assets/*po)
+build/gpu.o: assets/model.vpo assets/world.vpo assets/model.fpo assets/dressing.vpo assets/dressing.fpo $(wildcard assets/*po)
 build/font_data.o: assets/font.ttf
 build/props.o: assets/season.bin
 build/music_data.o: assets/music.adpcm
@@ -53,7 +59,8 @@ $(TARGET).self: $(TARGET).elf
 
 HOST_CXX ?= g++
 HOST_SRCS := src/scenery.cpp src/crowd.cpp src/cemetery.cpp src/world.cpp  src/sim.cpp src/tiles.cpp src/mesh.cpp src/rig.cpp src/math3d.cpp src/render.cpp src/fx.cpp src/arena.cpp src/fighter.cpp
-test: | build
+test: assets/vest.bin assets/model.vpo assets/model.fpo assets/world.vpo | build
+	python tests/wardrobe109.py
 	$(HOST_CXX) -O2 -std=gnu++11 -Isrc tests/presentation.cpp src/fighter.cpp src/math3d.cpp src/rig.cpp -o build/presentation.exe
 	$(HOST_CXX) -std=gnu++11 -Isrc tests/combat.cpp $(HOST_SRCS) -o build/combat_test.exe
 	./build/combat_test.exe
@@ -88,10 +95,13 @@ build/pkg/USRDIR/EBOOT.BIN: $(TARGET).elf
 	mkdir -p build/pkg/USRDIR
 	$(PS3DEV)/bin/make_self_npdrm $< $@ $(CONTENTID)
 
-pkg: build/pkg/USRDIR/EBOOT.BIN assets/ICON0.PNG
+assets/vest.bin: vest_pack.py $(wildcard assets/vest/*)
+	python vest_pack.py
+
+pkg: build/pkg/USRDIR/EBOOT.BIN assets/ICON0.PNG assets/vest.bin
 	cp assets/*.argb assets/*.bin build/pkg/USRDIR/
 	cp assets/ICON0.PNG build/pkg/
-	sed 's/01[.]00/01.08/g' $(PS3DEV)/bin/sfo.xml > build/pkg.xml
+	sed 's/01[.]00/01.09/g' $(PS3DEV)/bin/sfo.xml > build/pkg.xml
 	$(PS3DEV)/bin/sfo --title "$(TITLE)" --appid "$(APPID)" -f build/pkg.xml build/pkg/PARAM.SFO
 	$(PS3DEV)/bin/pkg --contentid $(CONTENTID) build/pkg/ $(TARGET).pkg
 	$(PS3DEV)/bin/package_finalize $(TARGET).pkg

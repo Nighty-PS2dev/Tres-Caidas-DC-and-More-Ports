@@ -173,6 +173,7 @@ void paragraph(int x,int y,int width,const char *p){
     label(x,y,width,line,white,Light,false);
 }
 void celebrate(){burst=clockMs;}
+bool celebrating(){return !calm && burst && clockMs-burst<1450;}
 void confetti(){
     unsigned age=clockMs-burst;
     if(calm || !burst || age>=1450)return;

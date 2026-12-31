@@ -11,7 +11,7 @@ namespace {
 struct ScreenCache {
     Mat4 clip[19];
     bool valid[19];
-    Projected screen[32768];
+    Projected screen[32768],ink[32768];
 };
 alignas(128) static ScreenCache caches[6];
 static V3 localDir(const Mat4 &m,V3 d){
@@ -79,6 +79,17 @@ int compat_draw(const Fighter &f,float ghost,float rim,V3 eye){
             cache.valid[j]=true;
             for(unsigned i=m.first[j];i<m.first[j+1];i++){
                 const V3 &v=m.vertices[i].p;
+                // geometry.wi: expand in model space before bone transforms.
+                V3 shell=v3_add(v,v3_scale(v3_norm(m.vertices[i].n),.028f));
+                float cw=a[12]*shell.x+a[13]*shell.y+a[14]*shell.z+a[15];
+                Projected &ink=cache.ink[i];
+                if(cw<.12f || cw>60)ink.z=0;
+                else{
+                    float k=1/cw;
+                    ink.x=320+320*(a[0]*shell.x+a[1]*shell.y+a[2]*shell.z+a[3])*k;
+                    ink.y=240-240*(a[4]*shell.x+a[5]*shell.y+a[6]*shell.z+a[7])*k;
+                    ink.z=64*k;
+                }
                 Projected &p=screen[i];
                 float w=a[12]*v.x+a[13]*v.y+a[14]*v.z+a[15];
                 if(w<.12f || w>60){p.z=0;continue;}
@@ -124,6 +135,15 @@ int compat_draw(const Fighter &f,float ghost,float rim,V3 eye){
             };
             if(empty(p.y,q.y,r.y)||empty(p.x,q.x,r.x))continue;
             r_rast_tri(p.x,p.y,p.z,color(ix[0]),q.x,q.y,q.z,0,r.x,r.y,r.z,0,0);
+        }
+    }
+    // Draw back faces only, after all bones, against the body depth.
+    if(ghost<.5f){
+        for(unsigned i=0;i<count;i+=3){
+            const Projected &a=cache.ink[index[i]],&b=cache.ink[index[i+1]],&c=cache.ink[index[i+2]];
+            if(!a.z || !b.z || !c.z)continue;
+            if((b.x-a.x)*(c.y-a.y)<=(c.x-a.x)*(b.y-a.y))continue;
+            r_rast_tri(a.x,a.y,a.z,0xff1d0b1f,b.x,b.y,b.z,0,c.x,c.y,c.z,0,3);
         }
     }
     return count/3;

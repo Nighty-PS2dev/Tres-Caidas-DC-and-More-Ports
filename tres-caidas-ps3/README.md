@@ -5,6 +5,24 @@ El port usa C++11, PSL1GHT y el compilador PPU. La entrada está en
 la interfaz de la cuenta están en profile y account. Los objetos y ejecutables antiguos de la raíz y de
 `src` quedan fuera de la compilación. El identificador es `TCPS30001`.
 
+## Versión 01.09
+
+La [comparación del Vestidor](validation/0109/README.md) usa el módulo original
+y el framebuffer PPU en PC. La verificación de RSX y de rendimiento requiere
+probar el paquete. La base del PATCH es FULL 01.08 a825026.
+
+Desde esta carpeta, con Pillow y el entorno QEMU instalado, ejecutar
+`python build_vm.py ../../work --no-publish`. Se generan los programas de
+modelo y Vestidor con rsx-cgc y el recurso vest.bin desde assets/vest.
+El FULL y el PATCH se generan en build. Usar la opción --package-only
+únicamente con un EBOOT de esta misma versión.
+
+Para regenerar los recursos fuente se necesita Playwright y Edge con WebGL 2.
+Ejecutar `python vest_assets.py ../original/modulerized` con la carpeta de
+caché build/vest-fit vacía al cambiar la referencia. Para reconstruir solo
+el flujo de datos de PS3 desde las fuentes ya extraídas basta
+`python vest_pack.py`. El juego no ejecuta JavaScript.
+
 ## Versión 01.06
 
 La [matriz funcional](EQUIVALENCIA.md) distingue comparaciones modulares,

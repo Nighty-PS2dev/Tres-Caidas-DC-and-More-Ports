@@ -49,7 +49,7 @@ def write_image(path):
 
         for folder in ("dev", "sys", "proc", "tmp", "game/build"):
             put(folder, b"", 0o40755)
-        for pattern in ("Makefile", "shaders/dressing.fp", "shaders/dressing.vp", "src/*.cpp", "src/*.h", "src/*.hpp", "src/*.inc", "assets/*.ttf","assets/*.adpcm","assets/*po","assets/season.bin"):
+        for pattern in ("Makefile", "shaders/*.fp", "shaders/*.vp", "src/*.cpp", "src/*.h", "src/*.hpp", "src/*.inc", "assets/*.ttf","assets/*.adpcm","assets/*po","assets/season.bin"):
             for file in ROOT.glob(pattern):
                 if file.is_file():
                     put("game/" + file.relative_to(ROOT).as_posix(), file.read_bytes())
@@ -65,6 +65,9 @@ def compile_game():
                     "-o", "assets/dressing.fpo", "shaders/dressing.fp"], cwd=ROOT, check=True)
     subprocess.run([SDK/"rsx-cgc.exe", "-nostdlib", "-profile", "rsx_vp", "-bin",
                     "-o", "assets/dressing.vpo", "shaders/dressing.vp"], cwd=ROOT, check=True)
+    for name,profile,flags in [('model','vp',['-nostdlib']),('world','vp',['-nostdlib','-DWORLD_SPACE=1']),('model','fp',[])]:
+        subprocess.run([SDK/'rsx-cgc.exe',*flags,'-profile','rsx_'+profile,'-bin','-o',
+                        f'assets/{name}.{profile}o',f'shaders/model.{profile}'],cwd=ROOT,check=True)
     with tempfile.TemporaryDirectory(dir=BUILD) as tmp:
         image = Path(tmp) / "vm.img"
         write_image(image)
@@ -90,26 +93,33 @@ def package():
     def run(tool, *args):
         subprocess.run([SDK / (tool + ".exe"), *args], cwd=ROOT, check=True)
 
+    from vest_pack import pack
+    pack()
     for name in sorted(RESOURCES):
         shutil.copyfile(ROOT / "assets" / name, BUILD / "pkg/USRDIR" / name)
     app = "TCPS30001"
     template = (SDK / "psl1ght/tools/sfo_pkg/sfo.xml").read_text()
-    release = template.replace("01.00", "01.08")
+    release = template.replace("01.00", "01.09")
     (BUILD/"pkg.xml").write_text(release)
     run("sfo", "--title", "Tres Caidas PS3", "--appid", app, "-f",
         BUILD/"pkg.xml", BUILD/"pkg/PARAM.SFO")
     shutil.copyfile(ROOT/"assets/ICON0.PNG", BUILD/"pkg/ICON0.PNG")
     for kind, folder, suffix in (("FULL", "pkg", ""), ("PATCH", "patch", "-patch")):
         stage = BUILD / folder
-        target = f"build/tres-caidas-ps3-01.08{suffix}.pkg"
+        target = f"build/tres-caidas-ps3-01.09{suffix}.pkg"
         if kind == "PATCH":
             # The base is a bootable HDD title. Overlay its executable and
             # metadata without replacing its launcher with disc game data.
+            # Preserve any prior staging tree with a different overlay set.
+            existing = {f.relative_to(stage).as_posix() for f in stage.rglob("*") if f.is_file()}
+            if existing - PATCH_FILES:
+                backup = Path(tempfile.mkdtemp(prefix="previous-", dir=BUILD))
+                stage.rename(backup/"patch")
             (stage/"USRDIR").mkdir(parents=True, exist_ok=True)
             for name in sorted(PATCH_FILES):
                 shutil.copyfile(BUILD/"pkg"/name, stage/name)
         fields = metadata((stage/"PARAM.SFO").read_bytes())
-        if classify(stage) != kind or fields["APP_VER"] != "01.08" or fields["BOOTABLE"] != 1:
+        if classify(stage) != kind or fields["APP_VER"] != "01.09" or fields["BOOTABLE"] != 1:
             raise ValueError(f"Invalid {kind} metadata")
         run("pkg", "--contentid", f"UP0001-{app}_00-TRESCAIDASPS3001", f"build/{folder}/", target)
         run("pkg", "-l", target)
