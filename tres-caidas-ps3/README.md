@@ -52,17 +52,30 @@ pruebas de host y lo pendiente de verificar en PS3. El paso lógico es de
   y misiones reclamables. Las capturas nativas se guardan para revisión;
   todavía no se afirma igualdad píxel a píxel con la referencia web.
 
-La evidencia de esta pasada está en `validation/0108-host/`. Se ejecutaron
-`make test`, `./build/account_test.exe`, `./build/input_test.exe` y
-`python3 tests/session.py`; todos terminaron con código 0. `L2=0x1000` sigue
-siendo provisional hasta probar el `padData` real, y faltan el build PS3, RPCS3
-y un PKG 01.08 auditado.
+El Vestidor genera la escena en `src/dressing.inc`. Las rutas RSX usan
+`shaders/dressing.vp` y `shaders/dressing.fp`. La ruta CPU proyecta las
+mismas piezas y resuelve el halo con geometría. La tienda conserva sus
+fondos 01.07. Véanse la [validación 01.08](validation/0108-native/README.md)
+y la [matriz funcional](EQUIVALENCIA.md).
+
+Para repetir las pruebas desde esta carpeta en Windows con MinGW y Python
+con Pillow, usa los siguientes comandos. El último requiere conservar el
+árbol de preparación de la versión 01.07 y su PKG junto a la carpeta pkg.
+
+```powershell
+mingw32-make test ORIGINAL=../original/modulerized
+python tests/session.py
+python tests/compare108.py
+python build_vm.py ../../work --no-publish
+python tests/rsx108.py
+python tests/overlay108.py RUTA_0107/build/pkg
+```
 
 ## Generar el instalador
 
 - En Linux con PS3DEV, PSL1GHT, FreeType y zlib para PPU, ejecuta
   `make -j4 pkg`. Se necesitan las utilidades `sprxlinker`, `make_self_npdrm`,
-  `sfo`, `pkg` y `package_finalize`. La ruta predeterminada es
+  `sfo`, `pkg`, `package_finalize` y `rsx-cgc` (variable `RSX_CGC`). La ruta predeterminada es
   `/usr/local/ps3dev`. Puedes definir PS3DEV y PSL1GHT para cambiarla.
 - En este equipo ejecuta `build.bat`. Con Python 3 y el entorno local
   de QEMU en `../../work`, compila sin WSL. PS3VM permite indicar otra

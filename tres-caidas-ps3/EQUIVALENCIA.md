@@ -1,4 +1,4 @@
-# Tres Caídas PS3 · Inventario 01.06
+# Tres Caídas PS3 · Inventario 01.08
 
 **40 de 56 unidades funcionales completas (71,4 %), 16 parciales.**
 La base PS3 es 307df59, con 36 de 56. Las altas son 13, 20, 41 y 54.
@@ -6,7 +6,7 @@ Se conserva el peso original de cada fila. La cifra describe la cobertura
 de la matriz. Quedan pendientes la fidelidad visual y el rendimiento
 en consola. No se ejecutó RPCS3.
 
-## Validación 01.08 en host — no es un PKG 01.08
+## Continuidad 01.08 sobre la versión 01.07
 
 - `make test` (que ahora ejecuta `input_test.exe` y `account_test.exe`), la
   ejecución explícita de `./build/account_test.exe` y `python3 tests/session.py`
@@ -22,15 +22,23 @@ en consola. No se ejecutó RPCS3.
 - La cruceta horizontal en las categorías y el recorrido legado del Vestidor no
   cambian `dressChar`. `tests/account.cpp` también cubre la última fila incompleta
   de Trajes y la persistencia de `passCast` al salir y reabrir el Pase.
-- Las capturas nativas actuales y sus estados están en `validation/0108-host/`.
-  Son salidas de host con `compat_safe`, no capturas de RPCS3. No se afirma igualdad
-  píxel a píxel; `tests/compare_dom.py` sigue pendiente porque faltan los
-  `build/web*.png` regenerados con el mismo estado.
-- `L2=0x1000` sigue siendo provisional. `tests/input.cpp` valida la lectura de
-  `BTN_L2` y la máscara con una estructura fake de host, pero no el layout real del
-  `padData` de PSL1GHT. El build PS3 no tiene `ppu-g++`, no se ejecutó RPCS3
-  y no se generó un PKG 01.08. `Makefile` y `build_vm.py` conservan 01.07 hasta que
-  exista un paquete nuevo que pueda auditarse.
+- La fila 40 sigue parcial. El Vestidor cuenta con malla procedural,
+  cámara de 30°, dos programas Cg, tres categorías y navegación de tres
+  columnas. Faltan detalles de iluminación, mobiliario, poses y retratos.
+- Las filas 50 a 54 conservan su valoración funcional. Se corrigieron el
+  desplazamiento hasta la octava misión, el orden del escaparate Oro y las
+  marcas de reclamación y bloqueo. La nueva evidencia no completa otra fila.
+- Las [comparaciones 640 × 480](validation/0108-native/README.md) miden la
+  salida CPU del host. El porcentaje funcional no mide semejanza visual.
+  El resultado del shader RSX, el mando físico y los FPS quedan sin verificar.
+- Las capturas de Arena se conservan en `validation/0108-host/` y
+  `validation/0108-compare-640/`. El informe de Arena describe su commit
+  original, previo al trabajo de continuidad.
+
+- El código ea046d4 compiló en QEMU con PS3DEV y PSL1GHT. FULL y PATCH
+  01.08 comparten TCPS30001 y el ejecutable. El ensayo estático sobre los
+  archivos de preparación de 01.07 reprodujo 14 de 14 archivos del FULL.
+  Se registran los hashes en la [validación](validation/0108-native/README.md).
 
 ## Evidencia de 01.06
 
