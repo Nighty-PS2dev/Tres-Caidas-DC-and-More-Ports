@@ -7,7 +7,8 @@ from PIL import Image
 
 root = Path(__file__).resolve().parents[1]
 data = (root/"assets/vest.bin").read_bytes()
-assert len(data) == 40951296
+import zlib
+print(len(data), 'bytes')
 mesh = 25344*16
 for x,y,z,argb in struct.iter_unpack(">3fI",data[:mesh]):
     assert math.isfinite(x+y+z) and argb>>24 == 255
@@ -16,6 +17,11 @@ prints = Image.frombytes("RGBA",(512,864),data[mesh:start],"raw","ARGB")
 assert prints.tobytes() == Image.open(root/"assets/vest/prints.png").tobytes()
 for i in range(3):
     assert prints.crop((128*i,736,128*i+128,864)).getchannel("A").getextrema()==(0,255)
+offsets = struct.unpack_from(">529I", data, start)
+assert offsets[0]==start+529*4 and offsets[-1]==len(data)
+assert all(0<b-a<=73728 for a,b in zip(offsets,offsets[1:]))
+data=data[:start]+b"".join(zlib.decompress(data[a:b]) for a,b in zip(offsets,offsets[1:]))
+assert len(data)==40951296
 size = 153*120*4
 for suit in range(11):
     sheet = Image.open(root/f"assets/vest/suit-{suit}.png")

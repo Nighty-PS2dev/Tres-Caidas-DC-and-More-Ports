@@ -2,7 +2,7 @@
 from pathlib import Path
 from PIL import Image
 import json
-import struct
+import struct, zlib
 
 assets = Path(__file__).resolve().parent / "assets"
 source = assets / "vest"
@@ -56,13 +56,20 @@ def pack():
                     rgb = [x*(.45+.55*t) for x,t in zip(rgb,[.42,.66,.76])]
                 f.write(struct.pack(">3f4B",*xyz[i:i+3],255,*map(srgb,rgb)))
         f.write(argb(Image.open(source/"prints.png")))
+        index = f.tell()
+        f.write(bytes(529*4))
+        offsets = []
         for suit in range(11):
             sheet = Image.open(source/f"suit-{suit}.png")
             assert sheet.size==(1224,720)
             for y in range(0,720,120):
                 for x in range(0,1224,153):
-                    f.write(argb(sheet.crop((x,y,x+153,y+120))))
-        assert f.tell()==40951296
+                    offsets.append(f.tell())
+                    f.write(zlib.compress(argb(sheet.crop((x,y,x+153,y+120))), 9))
+        offsets.append(f.tell())
+        assert max(b-a for a,b in zip(offsets, offsets[1:])) <= 73728
+        f.seek(index)
+        f.write(struct.pack(">529I", *offsets))
     temp.replace(assets/"vest.bin")
 
 

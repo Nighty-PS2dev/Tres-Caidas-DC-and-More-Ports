@@ -17,6 +17,11 @@ def convert(data, offset, length, kind):
 
 for name in ["vest.bin","scenery.bin","atlas.bin", "shop.bin", "lobby.argb", "shop-lobby.argb", "shop-detail.argb", "patterns.argb", "stars.argb", "dress.bin", "roster.bin", "lod.bin"]:
     data = bytearray((root / "assets" / name).read_bytes())
+    if name == "vest.bin":
+        import zlib
+        start = 25344*16+512*864*4
+        offsets = struct.unpack_from(">529I", data, start)
+        data[start:] = b"".join(zlib.decompress(data[a:b]) for a,b in zip(offsets,offsets[1:]))
     if name in ("roster.bin", "lod.bin"):
         pos = 0
         for model in range(6):

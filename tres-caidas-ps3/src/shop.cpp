@@ -71,6 +71,9 @@ void image(int id,int x,int y,int w,int h,bool cover,unsigned tint,int clipKind,
 }
 }
 #include "vestdata.h"
+#ifdef __PS3__
+#include <zlib.h>
+#endif
 namespace shop {
 // One cache entry per visible cell. Read only on a change of costume or pose.
 bool vestCard(int cell,int ch,int skin,int pose,int x,int y,int w,int h,int slant){
@@ -83,8 +86,22 @@ bool vestCard(int cell,int ch,int skin,int pose,int x,int y,int w,int h,int slan
         FILE *file=vestdata::open();
         if(!file)return false;
         keys[cell]=0;
+#ifdef __PS3__
+        // Absolute big-endian offsets, one independent checksummed stream per card.
+        static unsigned char compressed[73728];
+        unsigned bounds[2]={};
+        uLongf bytes=cardPixels*4;
+        bool ok=!fseek(file,cardsOffset+key*4,SEEK_SET) &&
+                fread(bounds,4,2,file)==2 && bounds[0]>=cardsOffset+529*4 &&
+                bounds[1]>bounds[0] && bounds[1]-bounds[0]<=sizeof(compressed);
+        unsigned length=bounds[1]-bounds[0];
+        ok=ok && !fseek(file,bounds[0],SEEK_SET) &&
+           fread(compressed,1,length,file)==length &&
+           uncompress((Bytef*)tile,&bytes,compressed,length)==Z_OK && bytes==cardPixels*4;
+#else
         bool ok=!fseek(file,cardsOffset+key*cardPixels*4,SEEK_SET) &&
                  fread(tile,4,cardPixels,file)==cardPixels;
+#endif
         fclose(file);
         if(!ok)return false;
         keys[cell]=key+1;
