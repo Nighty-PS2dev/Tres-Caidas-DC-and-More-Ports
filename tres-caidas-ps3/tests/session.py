@@ -4,9 +4,8 @@ from tempfile import TemporaryDirectory
 import subprocess
 
 import sys
-legacy="--base114" in sys.argv
-base="--base115" in sys.argv
-src=Path("build/base115/src" if legacy else "build/base116/src" if base else "src")
+revision=next((n for n in (114,115,116) if "--base"+str(n) in sys.argv),117)
+src=Path("src" if revision==117 else f"build/base{revision+1}/src")
 source = (src/"main.cpp").read_text(encoding="utf8")
 
 
@@ -260,6 +259,8 @@ replace("        ui_flush();", "    audio_shutdown();", """
         assert(r_fb()[240*640+320]!=0);
     }
     auto capture0108=[&](const char *path){
+        const int passes=getenv("TC_COMPARE")?12:1;
+        for(int pass=0;pass<passes;pass++){
         auto captureStart=std::chrono::steady_clock::now();
         int stage=account.page==6?-5:-3;
         screens::prepare(false,0,false,0,0,true);
@@ -300,7 +301,7 @@ replace("        ui_flush();", "    audio_shutdown();", """
             compat_draw(vestPhoto,0,.7f,captureCam.eye);
         }
         account.draw(3);
-        if(account.page==6 && account.dressCat<0){
+        if(pass==passes-1 && account.page==6 && account.dressCat<0){
             FILE *raw=fopen("../vest-640.bgra","wb");
             assert(raw && fwrite(r_fb(),4,640*480,raw)==640*480);
             fclose(raw);
@@ -314,9 +315,11 @@ replace("        ui_flush();", "    audio_shutdown();", """
             for(unsigned pixel:output)hash=(hash^pixel)*16777619u;
             printf("capture %s %lld %08x\\n",path,(long long)elapsed,hash);
         }
+        if(pass+1<passes)continue;
         FILE *f=fopen(path,"wb");
         assert(f && fwrite(output,sizeof(output),1,f)==1);
         fclose(f);
+        }
     };
     account.data.reset();
     account.open(6,0);
@@ -393,7 +396,7 @@ with TemporaryDirectory(dir="build") as temp:
     folder = Path(temp).resolve()
     cpp = folder / "session.cpp"
     cpp.write_text(source, encoding="utf8")
-    exe = Path("build/ref115.exe" if legacy else "build/ref116b.exe" if base else "build/session116b.exe").resolve()
+    exe = Path({114:"build/ref115.exe",115:"build/ref116b.exe",116:"build/ref117c.exe",117:"build/session117c.exe"}[revision]).resolve()
     prop=folder/"props.cpp"
     prop.write_text(props,encoding="utf8")
     libs = "account profile sim world cemetery math3d mesh arena rig tiles render compat crowd fx fighter ui canvas shop scenery"
@@ -404,4 +407,5 @@ with TemporaryDirectory(dir="build") as temp:
     (folder / "build").mkdir()
     import shutil
     shutil.copytree("build/fixtures", folder / "build/fixtures")
+    if "--compile" in sys.argv: sys.exit()
     subprocess.run([exe], cwd=folder, check=True, timeout=180)

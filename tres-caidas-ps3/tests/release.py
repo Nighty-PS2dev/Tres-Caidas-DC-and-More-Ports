@@ -13,22 +13,22 @@ from publish import CONTENT, RESOURCES, PATCH_RESOURCES, classify, metadata, pub
 
 build = root / "build"
 listing = Path(sys.argv[1]).read_text(encoding="utf8", errors="replace")
-base = "4c9c25f"
+base = "7eca4c8"
 unchanged=RESOURCES-PATCH_RESOURCES
-# Apply the PATCH in memory over the tracked data of 4c9c25f. All launch
+# Apply the PATCH in memory over the tracked data of 7eca4c8. All launch
 # metadata and the executable are supplied by the patch itself.
 base_files = {f"USRDIR/{name}":subprocess.check_output(
     ["git","show",f"{base}:tres-caidas-ps3/assets/{name}"],cwd=root)
     for name in unchanged if name!="vest.bin"}
-# vest.bin is generated, not tracked. Digest from the 01.15 FULL tree
-# independently reproduced by overlay116.py against the shipped package.
+# vest.bin is generated, not tracked. Digest from the 01.16 FULL tree
+# independently reproduced by overlay117.py against the shipped package.
 vest=(root/"assets/vest.bin").read_bytes()
 assert hashlib.sha256(vest).hexdigest()=="0ca2b6bfa3c1a820dcdb72dece3cd27fffcde2504b0608c148031d30e266d059"
 base_files["USRDIR/vest.bin"]=vest
 def contents(stage):
     return {p.relative_to(stage).as_posix():p.read_bytes() for p in stage.rglob("*") if p.is_file()}
 assert (base_files | contents(build/"patch")) == contents(build/"pkg")
-print("01.15 plus patch matches FULL, including all data and metadata")
+print("01.16 plus patch matches FULL, including all data and metadata")
 # The PPU reads the two ARGB textures and fourteen big-endian meshes in order.
 season = (root / "assets/season.bin").read_bytes()
 pos = 2 * 256 * 256 * 4
@@ -40,7 +40,7 @@ assert (root/"assets/wide.argb").stat().st_size==1216*684*4
 jobs = []
 for kind, folder, suffix in [("FULL", "pkg", ""), ("PATCH", "patch", "-patch")]:
     stage = build / folder
-    filename = f"tres-caidas-ps3-01.16{suffix}.pkg"
+    filename = f"tres-caidas-ps3-01.17{suffix}.pkg"
     path = build / filename
     assert classify(stage) == kind
     if kind == "PATCH":
@@ -49,7 +49,7 @@ for kind, folder, suffix in [("FULL", "pkg", ""), ("PATCH", "patch", "-patch")]:
         for name in patch_files:
             assert (stage / name).read_bytes() == (build / "pkg" / name).read_bytes()
     fields = metadata((stage / "PARAM.SFO").read_bytes())
-    assert fields["APP_VER"] == fields["VERSION"] == "01.16"
+    assert fields["APP_VER"] == fields["VERSION"] == "01.17"
     assert fields["CATEGORY"] == "HG" and fields["BOOTABLE"] == 1
     entries = {p.relative_to(stage).as_posix(): p.stat().st_size if p.is_file() else 0
                for p in stage.rglob("*")}
