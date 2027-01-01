@@ -4,7 +4,7 @@
 
 // scenarios.Av and Pv. Keep a private visual seed independent of Si and audio.
 namespace {
-struct Fan { V3 base; float angle,dist,speed,phase,size,tone; };
+struct Fan { V3 base; float angle,dist,speed,phase,size,tone; Mat4 basis; unsigned body,head; };
 struct Ripple {float x,z,t;};
 std::vector<Fan> seats;
 Ripple waves[3];
@@ -39,7 +39,15 @@ void populate(int map){
             z+=(random01()-.5f)*.4f;
             float y=map<3?-13.2f+fmaxf(0,d-13)*.36f:map==5?-13.1f:-13.f;
             seats.push_back({v3(x,y,z),atan2f(-x,-z),sqrtf(x*x+z*z),
-                2.4f+random01()*2.2f,random01()*40,random01(),random01()});
+                2.4f+random01()*2.2f,random01()*40,random01(),random01(),{},0,0});
+            Fan &f=seats.back();
+            float scale=.92f+f.size*.24f;
+            mat4_compose(&f.basis,f.base,v3(0,f.angle,0),v3(scale,scale,scale));
+            const unsigned *colors=palette[map];
+            unsigned tone=colors[f.tone<.36f?1:f.tone<.62f?4:f.tone<.85f?2:3];
+            float fog=clampf((f.dist-16)/30,0,1);
+            f.body=blend_pixel(0xff000000|tone,colors[0],unsigned(255*fog*fog*(3-2*fog)));
+            f.head=blend_pixel(f.body,colors[3],102);
         }
     }
 }
@@ -57,7 +65,6 @@ int drawCrowd(int map,float time,float hype){
         mat4_compose(&parts[0].local,v3(0,1.1f,0),{},v3(1,1,1));
         mat4_compose(&parts[1].local,v3(0,1.42f,0),{},v3(1,1,1));
     }
-    const unsigned *colors=palette[map];
     for(const Fan &f:seats){
         float x,y,iz;
         if(!r_project_ex(f.base.x,f.base.y+1.4f,f.base.z,&x,&y,&iz))continue;
@@ -86,13 +93,11 @@ int drawCrowd(int map,float time,float hype){
             mat4_compose(&parts[i].local,v3(sign*(ears?.255f:.605f),top,0),
                          v3(0,0,-sign*.25f),v3(ears?.42f:1,h,1));
         }
-        unsigned tone=colors[f.tone<.36f?1:f.tone<.62f?4:f.tone<.85f?2:3];
-        float fog=clampf((f.dist-16)/30,0,1);
-        parts[0].tint=blend_pixel(0xff000000|tone,colors[0],unsigned(255*fog*fog*(3-2*fog)));
-        parts[1].tint=parts[2].tint=parts[3].tint=blend_pixel(parts[0].tint,colors[3],102);
+        parts[0].tint=f.body;
+        parts[1].tint=parts[2].tint=parts[3].tint=f.head;
         Node root;
-        float scale=.92f+f.size*.24f;
-        mat4_compose(&root.world,v3_add(f.base,v3(0,jump,0)),v3(0,f.angle,0),v3(scale,scale,scale));
+        root.world=f.basis;
+        root.world.m[7]+=jump;
         root.pos=f.base;
         r_draw_parts(&root,parts,4);
     }

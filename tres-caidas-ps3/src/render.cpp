@@ -1,3 +1,4 @@
+#include "timing.h"
 #include "render.h"
 #include "resolve.h"
 #include <math.h>
@@ -379,6 +380,11 @@ void r_draw_beams(float t) {
 }
 
 int r_draw_parts(Node *nodes, Part *parts, int nparts) {
+    auto &meter=timing::meter();
+    static unsigned sample;
+    struct Screen {float x,y,z;};
+    static Screen screen[420];
+    static bool projected[420];
     static float s_wpos[420][3];
     static float s_clip[420][4];
     s_faces_total += 0;
@@ -395,6 +401,9 @@ int r_draw_parts(Node *nodes, Part *parts, int nparts) {
         mat4_mul(&world, &nodes[pt->node].world, &pt->local);
         mat4_mul(&mvp, &s_vp, &world);
 
+        bool measure=meter.active && (++sample%31==0);
+        unsigned stamp=measure?meter.now():0;
+        bool rejected=false;
         /* frustum cull */
         if (m->nv > 24) {
             if (!m->bok) mesh_bound(m);
@@ -411,15 +420,31 @@ int r_draw_parts(Node *nodes, Part *parts, int nparts) {
                 }
                 return false;
             };
-            if(outside(0,ccx)||outside(4,ccy)||outside(8,ccz))continue;
+            if(outside(0,ccx)||outside(4,ccy)||outside(8,ccz))rejected=true;
         }
 
-        for (int i = 0; i < m->nv; i++) {
-            MVert *mv = &m->v[i];
-            float ww;
-            mat4_point(&world, mv->x, mv->y, mv->z, &s_wpos[i][0], &s_wpos[i][1], &s_wpos[i][2], &ww);
-            mat4_point(&mvp, mv->x, mv->y, mv->z, &s_clip[i][0], &s_clip[i][1], &s_clip[i][2], &s_clip[i][3]);
+        if(measure){
+            unsigned end=meter.now();
+            meter.sum[timing::Cull]+=31*(end-stamp);
+            stamp=end;
         }
+        if(rejected)continue;
+        for(int i=0;i<m->nv;i++){
+            const MVert &v=m->v[i];
+            auto dot=[&](const float *q){return q[0]*v.x+q[1]*v.y+q[2]*v.z+q[3];};
+            for(int k=0;k<3;k++)s_wpos[i][k]=dot(world.m+4*k);
+            float *c=s_clip[i];
+            for(int k=0;k<4;k++)c[k]=dot(mvp.m+4*k);
+            projected[i]=false;
+        }
+        auto project=[&](int i){
+            if(projected[i])return;
+            float *c=s_clip[i];
+            float inv=1.f/c[3];
+            screen[i]={320.f+c[0]*inv*320.f,240.f-c[1]*inv*240.f,64.f*inv};
+            projected[i]=true;
+        };
+        if(measure)meter.sum[timing::Transform]+=31*(meter.now()-stamp);
 
         for (int fi = 0; fi < m->nf; fi++) {
             MFace *f = &m->f[fi];
@@ -473,30 +498,12 @@ int r_draw_parts(Node *nodes, Part *parts, int nparts) {
                 s_faces++;
                 continue;
             }
-            /* transform clip to screen for each vertex */
-            float sx[4], sy[4], sz[4];
-            for (int k = 0; k < nn; k++) {
-                int vi = (k==0)?i0:(k==1?i1:(k==2?i2:i3));
-                float cx=s_clip[vi][0], cy=s_clip[vi][1], cwv=s_clip[vi][3];
-                if (cwv < 0.05f) { sx[k]=-1000; sy[k]=-1000; sz[k]=0; }
-                else {
-                    float invw = 1.0f / cwv;
-                    sx[k] = 320.0f + cx * invw * 320.0f;
-                    sy[k] = 240.0f - cy * invw * 240.0f;
-                    float z = 64.0f * invw;
-                    if (z < 0.01f) z = 0.01f;
-
-                    sz[k] = z;
-                }
-            }
-
-            if (nn == 4) {
-                /* two triangles: (0,1,2) and (0,2,3) using Z order */
-                r_rast_tri(sx[0],sy[0],sz[0],argb, sx[1],sy[1],sz[1],argb, sx[3],sy[3],sz[3],argb, 0);
-                r_rast_tri(sx[1],sy[1],sz[1],argb, sx[2],sy[2],sz[2],argb, sx[3],sy[3],sz[3],argb, 0);
-            } else {
-                r_rast_tri(sx[0],sy[0],sz[0],argb, sx[1],sy[1],sz[1],argb, sx[2],sy[2],sz[2],argb, 0);
-            }
+            project(i0);project(i1);project(i2);if(nn==4)project(i3);
+            const Screen &p=screen[i0],&q=screen[i1],&u=screen[i2],&v=screen[i3];
+            if(measure)stamp=meter.now();
+            r_rast_tri(p.x,p.y,p.z,argb,q.x,q.y,q.z,argb,v.x,v.y,v.z,argb,0);
+            if(nn==4)r_rast_tri(q.x,q.y,q.z,argb,u.x,u.y,u.z,argb,v.x,v.y,v.z,argb,0);
+            if(measure)meter.sum[timing::SceneRaster]+=31*(meter.now()-stamp);
             node_faces++;
             s_faces += node_faces;
         }

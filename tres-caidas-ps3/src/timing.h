@@ -2,7 +2,7 @@
 #include <sys/time.h>
 // Main thread only. Ink includes worker wait and resolve. Intervals are PPU wall times, never GPU completion.
 namespace timing {
-enum Phase { Room, Skin, Light, Raster, Ink, UI, Scale, Dma, SpuWait, Count };
+enum Phase { Room, Skin, Light, Raster, Ink, UI, Scale, Dma, SpuWait, Env, Objects, Crowd, Transform, Cull, SceneRaster, Count };
 struct Meter {
     bool active;
     unsigned sum[Count],avg[Count];
