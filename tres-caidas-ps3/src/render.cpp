@@ -1,4 +1,5 @@
 #include "render.h"
+#include "resolve.h"
 #include <math.h>
 #include <string.h>
 #include <stdlib.h>
@@ -67,7 +68,23 @@ void r_ink_begin(){
 void r_ink_resolve(){
     for(int y=0;y<H;y++){
         int end=y*W+inkRight[y];
-        for(int i=y*W+inkLeft[y];i<end;i++){
+        int i=y*W+inkLeft[y];
+#if defined(__ALTIVEC__) || defined(TEST_SIMD)
+        // Both depth planes are aligned. UI callers may supply unaligned color.
+        for(;i<end && (i&3);i++){
+            if(shellDepth[i]>zbuf[i])fb[i]=0xff1d0b1f;
+            shellDepth[i]=0;
+        }
+        for(;i+4<=end;i+=4){
+            Depth4 &shell=*(Depth4*)(shellDepth+i);
+            Color4 dst;
+            memcpy(&dst,fb+i,16);
+            dst=resolveInk(shell,*(Depth4*)(zbuf+i),dst);
+            memcpy(fb+i,&dst,16);
+            shell=Depth4{};
+        }
+#endif
+        for(;i<end;i++){
             if(shellDepth[i]>zbuf[i])fb[i]=0xff1d0b1f;
             shellDepth[i]=0;
         }
