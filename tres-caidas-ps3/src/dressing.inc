@@ -18,14 +18,6 @@ static void panel(float x,float y,float z,float w,float h,unsigned col){
     float l=x-w/2,r=x+w/2,t=y+h/2,b=y-h/2;
     quad(v3(l,t,z),v3(r,t,z),v3(r,b,z),v3(l,b,z),col);
 }
-static void box(float x,float y,float z,float w,float h,float d,unsigned col){
-    float l=x-w/2,r=x+w/2,t=y+h/2,b=y-h/2,f=z+d/2,k=z-d/2;
-    panel(x,y,f,w,h,col);
-    unsigned shade=(col&0xfefefe)>>1;
-    for(float a:{l,r})quad(v3(a,t,f),v3(a,t,k),v3(a,b,k),v3(a,b,f),shade);
-    quad(v3(l,t,k),v3(r,t,k),v3(r,t,f),v3(l,t,f),col);
-    quad(v3(l,b,k),v3(r,b,k),v3(r,b,f),v3(l,b,f),shade);
-}
 static void disk(float x,float y,float z,float radius,unsigned col){
     V3 center=v3(x,y,z),prev=v3(x+radius,y,z);
     const int steps=radius<.09f?10:radius<.25f?24:56;
@@ -234,7 +226,16 @@ namespace dressing {
 struct Slot { FlatVertex *data; unsigned end; int key; };
 static Slot slots[2]={};
 static int retained=-1;
-alignas(128) static unsigned wings[2*684*152];
+struct alignas(128) RoomImage {
+    unsigned background[640*480];
+    float depth[640*480];
+    unsigned wings[2*684*152];
+    Mat4 camera;
+    int palette;
+    bool valid;
+};
+static RoomImage rooms[2];
+static int current;
 static unsigned generation;
 static void staticRoom(int fighter){
     const unsigned palette[][3]={
@@ -296,10 +297,27 @@ void r_dressing(int fighter,float time){
     using namespace dressing;
     // Software stores both colour and reciprocal depth so moving paper and
     // the doll still occlude correctly. RSX keeps world vertices per flip.
-    alignas(128) static unsigned background[640*480];
-    alignas(128) static float depth[640*480];
-    static Mat4 camera;
-    static int paletteKey=-1;
+    // Keep the cover and shelf independently. Check both keys before
+    // evicting the least recently used frustum, including its Z and wings.
+    if(!batch){
+        for(int n=0;n<2;n++){
+            int i=current^n;
+            const RoomImage &image=rooms[i];
+            if(!image.valid || image.palette!=fighter ||
+               memcmp(&image.camera,&s_vp,sizeof(Mat4)))continue;
+            if(current!=i){current=i;++generation;}
+            memcpy(fb,image.background,sizeof(image.background));
+            memcpy(zbuf,image.depth,sizeof(image.depth));
+            flags(time);
+            return;
+        }
+        current^=1;
+        rooms[current].valid=false;
+    }
+    RoomImage &image=rooms[current];
+    auto &background=image.background;
+    auto &depth=image.depth;
+    auto &wings=image.wings;
     Slot *slot=nullptr;
     if(batch && !batch->count && retained>=0){
         slot=&slots[retained];
@@ -309,12 +327,6 @@ void r_dressing(int fighter,float time){
             return;
         }
     }else if(!batch){
-        if(paletteKey==fighter && !memcmp(&camera,&s_vp,sizeof(camera))){
-            memcpy(fb,background,sizeof(background));
-            memcpy(zbuf,depth,sizeof(depth));
-            flags(time);
-            return;
-        }
         memset(fb,0,sizeof(background));
         memset(zbuf,0,sizeof(depth));
     }
@@ -344,14 +356,16 @@ void r_dressing(int fighter,float time){
     staticRoom(fighter);
     if(slot && !batch->dropped)*slot={batch->data,batch->count,fighter};
     if(!batch && r_furniture() && r_wardrobe_texture()){
-        camera=s_vp;
-        paletteKey=fighter;
+        image.camera=s_vp;
+        image.palette=fighter;
+        image.valid=true;
         memcpy(background,fb,sizeof(background));
         memcpy(depth,zbuf,sizeof(depth));
     }
     flags(time);
 }
 unsigned r_room_wings(unsigned *dst,unsigned previous){
-    if(previous!=dressing::generation)memcpy(dst,dressing::wings,sizeof(dressing::wings));
+    auto &wings=dressing::rooms[dressing::current].wings;
+    if(previous!=dressing::generation)memcpy(dst,wings,sizeof(wings));
     return dressing::generation;
 }

@@ -46,12 +46,20 @@ int main(){
             std::vector<unsigned> sides(2*152*684+2,0x12345678);
             unsigned generation=r_room_wings(sides.data()+1,0);
             assert(sides.front()==0x12345678 && sides.back()==0x12345678);
+            auto original=sides;
             Camera moved=camera;
             moved.eye.x+=.5f;moved.center.x+=.5f;
             r_set_camera(&moved);render(0,0);
             assert(memcmp(ref.data(),data,bytes));
-            assert(r_room_wings(sides.data()+1,generation)!=generation);
+            unsigned other=r_room_wings(sides.data()+1,generation);assert(other!=generation);
             r_set_camera(&camera);render(0,0);
+            assert(r_room_wings(sides.data()+1,other)!=other && sides==original);
+            auto begin=Clock::now();
+            for(int n=0;n<40;n++){
+                r_set_camera(n%2?&camera:&moved);render(0,0);
+                if(n%2)assert(!memcmp(ref.data(),data,bytes));
+            }
+            printf("switch %.2f us/frame\n",std::chrono::duration<double,std::micro>(Clock::now()-begin).count()/40);
             assert(!memcmp(ref.data(),data,bytes));
         }
     }
