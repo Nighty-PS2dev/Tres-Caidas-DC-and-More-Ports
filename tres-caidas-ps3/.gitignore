@@ -1,6 +1,7 @@
 /build/
 /assets/dressing.fpo
 /assets/dressing.vpo
+/assets/district.vpo
 __pycache__/
 *.pkg
 /assets/vest.bin

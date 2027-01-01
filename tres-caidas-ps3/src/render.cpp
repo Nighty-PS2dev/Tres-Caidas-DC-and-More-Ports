@@ -5,6 +5,7 @@
 #include <string.h>
 #include <stdlib.h>
 #include <algorithm>
+#include <vector>
 
 #define W 640
 #define H 480
@@ -419,6 +420,54 @@ void r_draw_beams(float t) {
     }
 }
 
+namespace {
+struct DistrictBuffer {std::vector<FlatVertex> vertices;};
+DistrictBuffer geometry[7];
+bool resident;
+}
+bool r_use_district(int map){
+    resident=false;
+#if defined(__PS3__) && !defined(RSX_COMPAT)
+    if(batch && map>=2){
+        extern bool gpu_static_begin(int,const FlatVertex*,unsigned);
+        auto &v=geometry[map].vertices;
+        resident=gpu_static_begin(map,v.data(),v.size());
+    }
+#endif
+    return resident;
+}
+void r_bake_district(Part *parts,unsigned count,int map){
+    auto &vertices=geometry[map].vertices;
+    for(unsigned k=0;k<count;k++){
+        Mesh &m=*parts[k].mesh;
+        m.baked=new StaticFace[m.nf];
+        int last[420];
+        std::fill_n(last,m.nv,-1);
+        auto point=[&](int i){MVert p=m.v[i];return v3(p.x,p.y,p.z);};
+        for(int j=0;j<m.nf;j++){
+            MFace f=m.f[j];
+            StaticFace &b=m.baked[j];
+            V3 a=point(f.i0);
+            b.normal=v3_cross(v3_sub(point(f.i1),a),v3_sub(point(f.i2),a));
+            float l=fmaxf(0,v3_dot(v3_norm(b.normal),s_light));
+            float shade=.60f+.40f*l*l*(3-2*l);
+            auto channel=[&](int shift){return unsigned(((f.rgb>>shift)&255)*shade);};
+            unsigned r=channel(16),g=channel(8),blue=channel(0);
+            b.color=0xff000000u|(r<<16)|(g<<8)|blue;
+            int n=0;
+            for(int i:{f.i0,f.i1,f.i2}){
+                int &id=last[i];
+                V3 p=point(i);
+                FlatVertex v={p.x,p.y,p.z,1,r/255.f,g/255.f,blue/255.f,1};
+                if(id<0 || memcmp(&vertices[id],&v,sizeof(v))){
+                    id=vertices.size();
+                    vertices.push_back(v);
+                }
+                b.index[n++]=id;
+            }
+        }
+    }
+}
 int r_draw_parts(Node *nodes, Part *parts, int nparts) {
     auto &meter=timing::meter();
     static unsigned sample;
@@ -469,10 +518,10 @@ int r_draw_parts(Node *nodes, Part *parts, int nparts) {
             stamp=end;
         }
         if(rejected)continue;
-        for(int i=0;i<m->nv;i++){
+        if(!resident)for(int i=0;i<m->nv;i++){
             const MVert &v=m->v[i];
             auto dot=[&](const float *q){return q[0]*v.x+q[1]*v.y+q[2]*v.z+q[3];};
-            for(int k=0;k<3;k++)s_wpos[i][k]=dot(world.m+4*k);
+            if(!m->baked)for(int k=0;k<3;k++)s_wpos[i][k]=dot(world.m+4*k);
             float *c=s_clip[i];
             for(int k=0;k<4;k++)c[k]=dot(mvp.m+4*k);
             projected[i]=false;
@@ -491,35 +540,51 @@ int r_draw_parts(Node *nodes, Part *parts, int nparts) {
             int i0 = f->i0, i1 = f->i1, i2 = f->i2, i3 = f->n==4 ? f->i3 : i2;
             if(unsigned(i0)>=unsigned(m->nv) || unsigned(i1)>=unsigned(m->nv) ||
                unsigned(i2)>=unsigned(m->nv) || unsigned(i3)>=unsigned(m->nv))continue;
-            V3 a = v3_sub(v3(s_wpos[i1][0], s_wpos[i1][1], s_wpos[i1][2]),
-                          v3(s_wpos[i0][0], s_wpos[i0][1], s_wpos[i0][2]));
-            V3 b = v3_sub(v3(s_wpos[i2][0], s_wpos[i2][1], s_wpos[i2][2]),
-                          v3(s_wpos[i0][0], s_wpos[i0][1], s_wpos[i0][2]));
-            V3 n = v3_cross(a, b);
-            V3 toCam = v3_sub(s_eye, v3(s_wpos[i0][0], s_wpos[i0][1], s_wpos[i0][2]));
-            if (v3_dot(n, toCam) <= 0.0f) continue;
-            n=v3_norm(n);
+            uint32_t argb;
+            if(m->baked){
+                const StaticFace &face=m->baked[fi];
+                const MVert &p=m->v[i0];
+                if(v3_dot(face.normal,v3_sub(s_eye,v3(p.x,p.y,p.z)))<=0)continue;
+                argb=face.color;
+            }else{
+                V3 a = v3_sub(v3(s_wpos[i1][0], s_wpos[i1][1], s_wpos[i1][2]),
+                              v3(s_wpos[i0][0], s_wpos[i0][1], s_wpos[i0][2]));
+                V3 b = v3_sub(v3(s_wpos[i2][0], s_wpos[i2][1], s_wpos[i2][2]),
+                              v3(s_wpos[i0][0], s_wpos[i0][1], s_wpos[i0][2]));
+                V3 n = v3_cross(a, b);
+                V3 toCam = v3_sub(s_eye, v3(s_wpos[i0][0], s_wpos[i0][1], s_wpos[i0][2]));
+                if (v3_dot(n, toCam) <= 0.0f) continue;
+                n=v3_norm(n);
 
-            float lam = v3_dot(n, s_light);
-            if (lam < 0) lam = 0;
-            float shade = .60f+.40f*lam*lam*(3-2*lam);
-            if (sky_mode == 1) {
-                shade = lam < .12f ? .56f : lam < .55f ? .83f : 1.f;
-                if (nodes[0].pos.z < 0.f) shade *= .62f;
+                float lam = v3_dot(n, s_light);
+                if (lam < 0) lam = 0;
+                float shade = .60f+.40f*lam*lam*(3-2*lam);
+                if (sky_mode == 1) {
+                    shade = lam < .12f ? .56f : lam < .55f ? .83f : 1.f;
+                    if (nodes[0].pos.z < 0.f) shade *= .62f;
+                }
+
+                uint32_t rgb = f->rgb;
+                uint32_t r = (uint32_t)(((rgb >> 16) & 0xff) * shade * x1);
+                uint32_t g = (uint32_t)(((rgb >> 8) & 0xff) * shade * g1);
+                uint32_t bl = (uint32_t)((rgb & 0xff) * shade * b1);
+                argb = 0xff000000u | (r << 16) | (g << 8) | bl;
+
             }
-
             // Budget is telemetry. SceneBatch enforces actual storage bounds.
             s_budget -= (f->n == 4) ? 4 : 3;
             s_faces_total++;
             s_tris_total += (f->n == 4) ? 2 : 1;
             int node_faces = 0;
 
-            uint32_t rgb = f->rgb;
-            uint32_t r = (uint32_t)(((rgb >> 16) & 0xff) * shade * x1);
-            uint32_t g = (uint32_t)(((rgb >> 8) & 0xff) * shade * g1);
-            uint32_t bl = (uint32_t)((rgb & 0xff) * shade * b1);
-            uint32_t argb = 0xff000000u | (r << 16) | (g << 8) | bl;
-
+#if defined(__PS3__) && !defined(RSX_COMPAT)
+            if(resident && m->baked){
+                extern void gpu_static_face(const uint32_t*);
+                gpu_static_face(m->baked[fi].index);
+                ++s_faces;
+                continue;
+            }
+#endif
             int nn = (f->n == 4) ? 4 : 3;
             const float *cw[4] = { s_clip[i0], s_clip[i1], s_clip[i2], s_clip[i3] };
             if(batch){

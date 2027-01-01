@@ -84,6 +84,8 @@ def compile_game():
     run_vm()
 
 def compile_shaders():
+    subprocess.run([SDK/"rsx-cgc.exe","-nostdlib","-profile","rsx_vp","-bin",
+                    "-o","assets/district.vpo","shaders/district.vp"],cwd=ROOT,check=True)
     subprocess.run([SDK/"rsx-cgc.exe", "-profile", "rsx_fp", "-bin",
                     "-o", "assets/dressing.fpo", "shaders/dressing.fp"], cwd=ROOT, check=True)
     subprocess.run([SDK/"rsx-cgc.exe", "-nostdlib", "-profile", "rsx_vp", "-bin",

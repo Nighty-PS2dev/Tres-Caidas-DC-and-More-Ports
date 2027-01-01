@@ -31,6 +31,7 @@ typedef struct {
     /* bounds en espacio de malla (para culling por esfera, F7) */
     float bcx, bcy, bcz, br;
     int bok;
+    struct StaticFace *baked; // owned by the immutable district
 } Mesh;
 
 /* recalcula y cachea el bounding sphere de la malla (una sola vez:

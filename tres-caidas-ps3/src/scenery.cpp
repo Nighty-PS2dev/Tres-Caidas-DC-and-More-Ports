@@ -36,7 +36,9 @@ bool decode(FILE *f){
             mat4_ident(&d.parts[k].local);
             d.parts[k].tint=0xffffff;
         }
-        if(total!=expected[map++])return false;
+        if(total!=expected[map])return false;
+        if(map>=2)r_bake_district(d.parts,d.count,map);
+        ++map;
     }
     return fgetc(f)==EOF;
 }
@@ -63,5 +65,7 @@ void drawScenery(int map,float time){
         node.rot.y=sinf(time*.25f)*.006f;
     }
     rig_update(&node,1);
+    if(map>=2)r_use_district(map);
     r_draw_parts(&node,d.parts,d.count);
+    r_use_district(0);
 }

@@ -38,11 +38,13 @@ assets/world.vpo: shaders/model.vp
 	$(RSX_CGC) -nostdlib -DWORLD_SPACE=1 -profile rsx_vp -bin -o $@ $<
 assets/model.fpo: shaders/model.fp
 	$(RSX_CGC) -profile rsx_fp -bin -o $@ $<
+assets/district.vpo: shaders/district.vp
+	$(RSX_CGC) -nostdlib -profile rsx_vp -bin -o $@ $<
 assets/dressing.vpo: shaders/dressing.vp
 	$(RSX_CGC) -nostdlib -profile rsx_vp -bin -o $@ $<
 assets/dressing.fpo: shaders/dressing.fp
 	$(RSX_CGC) -profile rsx_fp -bin -o $@ $<
-build/gpu.o: assets/model.vpo assets/world.vpo assets/model.fpo assets/dressing.vpo assets/dressing.fpo $(wildcard assets/*po)
+build/gpu.o: assets/district.vpo assets/model.vpo assets/world.vpo assets/model.fpo assets/dressing.vpo assets/dressing.fpo $(wildcard assets/*po)
 build/font_data.o: assets/font.ttf
 build/props.o: assets/season.bin
 build/music_data.o: assets/music.adpcm

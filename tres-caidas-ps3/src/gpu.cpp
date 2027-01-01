@@ -11,6 +11,7 @@ using namespace roster;
 #define ASSET(name,path) extern const u8 name[]; \
     __asm__(".section .rodata\n.balign 128\n.globl " #name "\n" #name ":\n.incbin \"assets/" path "\"\n.section .text\n")
 ASSET(world_vp,"world.vpo");
+ASSET(district_vp,"district.vpo");
 ASSET(flat_vp,"flat.vpo");
 ASSET(model_vp,"model.vpo");
 ASSET(model_fp,"model.fpo");
@@ -63,7 +64,7 @@ struct Program {
         rsxLoadFragmentProgramLocation(ctx,&fp,frag,GCM_LOCATION_RSX);
     }
 };
-static Program model,world,flat,layer,dressingProgram;
+static Program district,model,world,flat,layer,dressingProgram;
 static SceneBatch scene;
 static bool cpuSkin;
 // Fixed player slots keep unchanged joint ranges valid across flips.
@@ -71,7 +72,26 @@ static PoseCache poses[2][3];
 static unsigned opaqueEnd,player,flipSlot;
 static u8 *frame;
 static u32 frameAddress;
+static u32 districtVB[7],activeVB,splitAt,indexCount;
+bool gpu_static_begin(int map,const FlatVertex *data,unsigned count){
+    if(!count || count>3*35308 || failed)return false;
+    if(!districtVB[map]){
+        districtVB[map]=upload(data,count*sizeof(FlatVertex));
+        if(failed || !districtVB[map])return false;
+        asm volatile("sync" ::: "memory");
+    }
+    activeVB=districtVB[map];
+    splitAt=scene.count;
+    return true;
+}
+void gpu_static_face(const uint32_t *indices){
+    // decode() validates per-map totals, at most 35308 triangles.
+    static_assert(35308*12<=MB,"district indices");
+    memcpy(frame+IndexOffset+indexCount*4,indices,12);
+    indexCount+=3;
+}
 void gpu_scene(void *buffer,bool hybrid){
+    indexCount=0;
     frame=(u8*)buffer;
     cpuSkin=hybrid;
     player=0;
@@ -146,6 +166,7 @@ bool gpu_init(gcmContextData *context){
     static_assert(3*32768*sizeof(WorldVertex)<=SkinBytes,"three player streams");
     static_assert(150000*sizeof(FlatVertex)<=SceneBytes,"scene budget");
     world.init(world_vp,model_fp);
+    district.init(district_vp,layer_fp);
     flat.init(flat_vp,layer_fp);
     dressingProgram.init(dressing_vp,dressing_fp);
     model.init(model_vp,model_fp);
@@ -258,10 +279,25 @@ void gpu_begin(u32 target,bool lobby,int star,int slot,u32 *pixels,u32 address){
                 gpu_draws++;
             }
         }
-        bind(0,address,32,4,GCM_LOCATION_CELL);
-        bind(3,address+16,32,4,GCM_LOCATION_CELL);
-        rsxDrawVertexArray(ctx,GCM_TYPE_TRIANGLES,0,opaqueEnd);
-        gpu_draws++;
+        auto stream=[&](unsigned first,unsigned count){
+            if(!count)return;
+            bind(0,address,32,4,GCM_LOCATION_CELL);
+            bind(3,address+16,32,4,GCM_LOCATION_CELL);
+            rsxDrawVertexArray(ctx,GCM_TYPE_TRIANGLES,first,count);
+            ++gpu_draws;
+        };
+        if(indexCount){
+            stream(0,splitAt);
+            district.use();
+            rsxLoadVertexProgramParameterBlock(ctx,0,4,r_projection_view().m);
+            bind(0,activeVB,32,4);
+            bind(3,activeVB+16,32,4);
+            rsxDrawIndexArray(ctx,GCM_TYPE_TRIANGLES,address+IndexOffset,indexCount,
+                              GCM_INDEX_TYPE_32B,GCM_LOCATION_CELL);
+            ++gpu_draws;
+            flat.use();
+            stream(splitAt,opaqueEnd-splitAt);
+        }else stream(0,opaqueEnd);
         if(room){
             rsxTextureControl(ctx,0,0,0,0,GCM_TEXTURE_MAX_ANISO_1);
             rsxSetViewport(ctx,X,Y,W,H,0,1,scale,bias);
