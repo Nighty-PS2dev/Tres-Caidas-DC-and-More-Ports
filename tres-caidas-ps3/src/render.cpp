@@ -85,8 +85,9 @@ static inline void scan(float x0,float y0,float z0,uint32_t color,
     if (top >= end) return;
     float area = (x1-x0)*(y2-y0)-(x2-x0)*(y1-y0);
     if (fabsf(area)<1e-7f) return;
-    float dzdx = ((z1-z0)*(y2-y0)-(z2-z0)*(y1-y0))/area;
-    float longSlope = (x2-x0)/(y2-y0), zSlope = (z2-z0)/(y2-y0);
+    float dzdx=0,zSlope=0;
+    bool pendingDepth=true;
+    float longSlope = (x2-x0)/(y2-y0);
     float upper = y1>y0 ? (x1-x0)/(y1-y0) : 0;
     float lower = y2>y1 ? (x2-x1)/(y2-y1) : 0;
     for (int y=top; y<end; ++y) {
@@ -96,6 +97,12 @@ static inline void scan(float x0,float y0,float z0,uint32_t color,
         int left = pixelEdge(std::min(a,b),W);
         int right = pixelEdge(std::max(a,b),W);
         if(left>=right)continue;
+        // Subpixel faces often miss every sample. Defer both divisions.
+        if(pendingDepth){
+            dzdx=((z1-z0)*(y2-y0)-(z2-z0)*(y1-y0))/area;
+            zSlope=(z2-z0)/(y2-y0);
+            pendingDepth=false;
+        }
         float z = z0+(fy-y0)*zSlope+(left+.5f-a)*dzdx;
         int i=y*W+left, stop=y*W+right;
         if(ink){

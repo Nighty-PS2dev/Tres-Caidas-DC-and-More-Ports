@@ -20,7 +20,7 @@ struct ScreenCache {
     bool valid[19];
     bool shellReady;
     V3 shell[32768];
-    Projected screen[32768],ink[32768];
+    Projected screen[32768];
 };
 alignas(128) static ScreenCache caches[6];
 static V3 localDir(const Mat4 &m,V3 d){
@@ -60,6 +60,8 @@ void preparePaper(int star){
     revision=lobbyRevision;
 }
 namespace {
+// One outstanding job across all six models.
+alignas(128) static Projected shellScreen[32768];
 struct InkJob {
     const Fighter &f;
     const Model &m;
@@ -81,7 +83,7 @@ struct InkJob {
                 // geometry.wi: expand in model space before bone transforms.
                 const V3 &shell=cache.shell[i];
                 float cw=a[12]*shell.x+a[13]*shell.y+a[14]*shell.z+a[15];
-                Projected &ink=cache.ink[i];
+                Projected &ink=shellScreen[i];
                 if(cw<.12f || cw>60)ink.z=0;
                 else{
                     float k=1/cw;
@@ -93,7 +95,7 @@ struct InkJob {
             }
         }
         for(unsigned i=0;i<count;i+=3){
-            const Projected &a=cache.ink[index[i]],&b=cache.ink[index[i+1]],&c=cache.ink[index[i+2]];
+            const Projected &a=shellScreen[index[i]],&b=shellScreen[index[i+1]],&c=shellScreen[index[i+2]];
             if(!a.z || !b.z || !c.z)continue;
             if((b.x-a.x)*(c.y-a.y)<=(c.x-a.x)*(b.y-a.y))continue;
             unsigned span=(a.edges^b.edges)|(a.edges^c.edges);
@@ -201,7 +203,7 @@ int compat_draw(const Fighter &f,float ghost,float rim,V3 eye){
     ScreenCache &cache=caches[f.idx];
     auto &timer=timing::meter();
     unsigned prep=timer.now();
-    if(!cache.shellReady){
+    if(ghost<.5f && !cache.shellReady){
         for(unsigned i=0;i<m.source->vertices;i++)
             cache.shell[i]=v3_add(m.vertices[i].p,v3_scale(v3_norm(m.vertices[i].n),.028f));
         cache.shellReady=true;
@@ -343,12 +345,19 @@ void compat_safe(Pixel *out,bool lobby){
                 continue;
             }
         }
+        // Game rows are opaque by contract.
+        // A fully covered row can skip alpha and neighbour reads.
+        if(!lobby){
+            for(int x=0;x<912;x++)out[x]=row[ix[x]];
+            out+=912;
+            continue;
+        }
         for(int x=0;x<912;x++){
             int i=ix[x];
             Pixel c=row[i];
-            if(lobby && c && (c>>24)<255){
+            if(c && (c>>24)<255){
                 c=blend_pixel(bg[x],c,c>>24);
-            }else if(lobby && !c){
+            }else if(!c){
                 bool edge=(i && row[i-1]) || (i<639 && row[i+1]) ||
                           (sy && row[i-640]) || (sy<479 && row[i+640]);
                 c=edge?0xff1d0b1f:bg[x];

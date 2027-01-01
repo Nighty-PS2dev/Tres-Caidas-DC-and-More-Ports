@@ -18,13 +18,13 @@ if "--run" not in sys.argv:
         z.extractall(base)
     sources=re.search(r"HOST_SRCS := (.+)",(root/"Makefile").read_text())[1].split()
     sources.extend("src/compat.cpp src/account.cpp src/profile.cpp src/canvas.cpp src/shop.cpp src/ui.cpp".split())
-    for rev in (110,111):
+    for rev in (110,111,112):
         folder=base/'src' if rev==110 else root/"src"
-        run("g++","-O2","-std=gnu++11","-DTEST_SIMD","-pthread","-static",
+        run("g++","-O2","-std=gnu++11","-DTEST_SIMD","-pthread","-static",*(["-DSERIAL_INK"] if rev==112 else []),
             "-I"+str(folder),"-Isrc","tests/view110.cpp",
             *(folder/Path(p).name for p in sources),"-o",f"build/bench{rev}.exe")
-samples={110:[],111:[]}
-for rev in [110,111,111,110]*2:
+samples={110:[],111:[],112:[]}
+for rev in [110,111,112,112,111,110]*2:
     line=sp.check_output([root/f"build/bench{rev}.exe"],cwd=root,text=True)
     frame=(root/"build/wide110.bgra").read_bytes()
     if not any(samples.values()): reference=frame
@@ -32,5 +32,5 @@ for rev in [110,111,111,110]*2:
     print(rev,line.strip(),flush=True)
     samples[rev].append(list(map(int,re.findall(r"\d+",line))))
 for rev,values in samples.items():
-    print(rev,"median us (room skin light raster ink UI scale DMA body total)",
+    print("serial" if rev==112 else rev,"median us (room skin light raster ink UI scale DMA body total)",
           *map(statistics.median,zip(*values)))
