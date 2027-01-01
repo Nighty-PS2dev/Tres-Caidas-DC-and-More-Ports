@@ -47,18 +47,29 @@ int main(){
     for(unsigned i=0;i<912*684;i++)safePaper[i]=i*7654321u;
     for(int lobby=0;lobby<2;lobby++){
         enabled=false;
-        compat_safe(ref,lobby);
+        compat_safe(ref,lobby,nullptr);
+        memcpy(out,ref,sizeof(out));
+        bool dirty[480]={};
+        for(int y : {0,129,319,320,479}){
+            fb[y*640+42]^=0xcafebabe;
+            dirty[y]=true;
+            if(y)dirty[y-1]=true;
+            if(y<479)dirty[y+1]=true;
+        }
+        compat_safe(out,lobby,dirty);
+        compat_safe(ref,lobby,nullptr);
+        assert(!memcmp(out,ref,sizeof(out)));
         for(fault=0;fault<3;fault++){
             enabled=true;
             memset(out,0xaa,sizeof(out));
-            compat_safe(out,lobby);
+            compat_safe(out,lobby,nullptr);
             assert(!memcmp(out,ref,sizeof(ref)));
             assert(enabled==(fault==0));
             if(fault){
                 assert(!strcmp(scale_status(),"PPU FALLBACK"));
                 memset(result,0x55,sizeof(result));
                 ack[0]=ticket; // delayed completion after quarantine
-                compat_safe(out,lobby);
+                compat_safe(out,lobby,nullptr);
                 assert(!memcmp(out,ref,sizeof(ref)));
             }
         }

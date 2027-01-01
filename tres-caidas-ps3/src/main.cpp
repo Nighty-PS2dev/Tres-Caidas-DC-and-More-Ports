@@ -1309,18 +1309,24 @@ int main(int argc, char **argv) {
         if(vestidor) r_dressing(account.dressChar,reduced?0.f:float(animationClock));
         if(vestidor && !accelerated)
             r_draw_shadow(vestPhoto.nodes,N_ROOT,.55f,0x58);
+        unsigned sceneStart=meter.now();
         if(!lobby) r_draw_sky(mode==M_GAME?stageIndex:0);
         if (mode == M_GAME) {
             r_draw_parts(arena.nodes, arena.parts, tiles.ropes?arena.nparts:arena.nparts-A_ROPES*A_SEGS);
             tiles_draw(&tiles);
             drawScenery(stageIndex,reduced?0:world.elapsed);
+            meter.end(timing::Env,sceneStart);
+            sceneStart=meter.now();
             drawProps(world);
             for(int p=0;p<nply;p++){
                 const Ply &q=plys[p];
                 if(!q.elim && !q.sim.out && q.sim.power==Power::Silla && winner==-1)
                     drawChair(q.f->nodes[N_TORSO]);
             }
+            meter.end(timing::Objects,sceneStart);
+            sceneStart=meter.now();
             drawCrowd(stageIndex,world.elapsed+banner_t,winner>=0?.9f:world.warning?.5f:0);
+            meter.end(timing::Crowd,sceneStart);
         }
         if (mode == M_GAME && gm_mode == GM_CINTURON && winner == -1) {
             if (belt_holder >= 0) {
@@ -1396,7 +1402,7 @@ int main(int argc, char **argv) {
         font_begin();
         if(choosing){
             art::card(72,100,496,280,art::ink);
-            art::label(90,116,460,"TRES CAÍDAS   01.13   /   VÍDEO",art::yellow,art::Display);
+            art::label(90,116,460,"TRES CAÍDAS   01.14   /   VÍDEO",art::yellow,art::Display);
             const char *routes[]={"X    PPU + RSX","TRIÁNGULO    RSX + SKINNING GPU","CÍRCULO    PPU + DMA"};
             for(int i=0;i<3;i++){
                 art::card(100,170+51*i,440,40,i?UI_RO:art::pink);
@@ -1505,12 +1511,24 @@ int main(int argc, char **argv) {
             ui_text(12,51,0xff2ee66b,line);
             snprintf(line,sizeof(line),"B %u UI %u ESC %u DMA %u SPU %u",t[4],t[5],t[6],t[7],t[8]);
             ui_text(12,74,0xff2ee66b,line);
+            snprintf(line,sizeof(line),"E%u P%u O%u X~%u C~%u R~%u",t[9],t[11],t[10],t[12],t[13],t[14]);
+            ui_text(12,97,0xff2ee66b,line);
             scale_report(line,sizeof(line));
             ui_text(12,120,0xff2ee66b,line);
             scale_work(line,sizeof(line));
             ui_text(12,143,0xff2ee66b,line);
         }
         ui_flush();
+        // The DMA source is retained per flip. Only reuse it for flat
+        // account pages on the same background and with no RSX writes.
+        static unsigned priorUI[2][480][640];
+        static bool validUI[2];
+        static int priorStage[2];
+        static unsigned priorRevision[2];
+        bool flat=lobby && account.page && !caras && !accelerated && !vestidor && !lobbyLayer;
+        bool reuse=flat && validUI[curBuf] && priorStage[curBuf]==lobbyStage &&
+                   priorRevision[curBuf]==lobbyRevision;
+        validUI[curBuf]=flat;
 #ifndef RSX_COMPAT
         if(accelerated){
             r_set_framebuffer(nullptr);
@@ -1522,7 +1540,20 @@ int main(int argc, char **argv) {
         {
             meter.end(timing::UI,uiStart);
             unsigned scaleStart=meter.now();
-            compat_safe((u32*)(staging+offset),lobby);
+            bool dirty[480]={};
+            if(flat){
+                priorStage[curBuf]=lobbyStage;
+                priorRevision[curBuf]=lobbyRevision;
+                for(int y=0;y<480;y++){
+                    unsigned *old=priorUI[curBuf][y],*row=r_fb()+640*y;
+                    if(reuse && !memcmp(old,row,2560))continue;
+                    memcpy(old,row,2560);
+                    dirty[y]=true;
+                    if(y)dirty[y-1]=true;
+                    if(y<479)dirty[y+1]=true;
+                }
+            }
+            compat_safe((u32*)(staging+offset),lobby,reuse?dirty:nullptr);
             meter.end(timing::Scale,scaleStart);
             unsigned dmaStart=meter.now();
             __asm__ volatile("sync" ::: "memory");

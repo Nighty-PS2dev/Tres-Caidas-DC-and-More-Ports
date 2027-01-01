@@ -128,14 +128,14 @@ def package():
         shutil.copyfile(ROOT / "assets" / name, BUILD / "pkg/USRDIR" / name)
     app = "TCPS30001"
     template = (SDK / "psl1ght/tools/sfo_pkg/sfo.xml").read_text()
-    release = template.replace("01.00", "01.13")
+    release = template.replace("01.00", "01.14")
     (BUILD/"pkg.xml").write_text(release)
     run("sfo", "--title", "Tres Caidas PS3", "--appid", app, "-f",
         BUILD/"pkg.xml", BUILD/"pkg/PARAM.SFO")
     shutil.copyfile(ROOT/"assets/ICON0.PNG", BUILD/"pkg/ICON0.PNG")
     for kind, folder, suffix in (("FULL", "pkg", ""), ("PATCH", "patch", "-patch")):
         stage = BUILD / folder
-        target = f"build/tres-caidas-ps3-01.13{suffix}.pkg"
+        target = f"build/tres-caidas-ps3-01.14{suffix}.pkg"
         if kind == "PATCH":
             # The base is a bootable HDD title. Overlay its executable and
             # metadata without replacing its launcher with disc game data.
@@ -148,7 +148,7 @@ def package():
             for name in sorted(PATCH_FILES):
                 shutil.copyfile(BUILD/"pkg"/name, stage/name)
         fields = metadata((stage/"PARAM.SFO").read_bytes())
-        if classify(stage) != kind or fields["APP_VER"] != "01.13" or fields["BOOTABLE"] != 1:
+        if classify(stage) != kind or fields["APP_VER"] != "01.14" or fields["BOOTABLE"] != 1:
             raise ValueError(f"Invalid {kind} metadata")
         run("pkg", "--contentid", f"UP0001-{app}_00-TRESCAIDASPS3001", f"build/{folder}/", target)
         run("pkg", "-l", target)

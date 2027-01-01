@@ -364,7 +364,7 @@ static int drawBody(const Fighter &f,float ghost,float rim,V3 eye,bool isolated)
 
 // Same 4:3 safe area as RSX. Sample both layers directly without an
 // intermediate expanded frame or a second pass over the output.
-void compat_safe(Pixel *out,bool lobby){
+void compat_safe(Pixel *out,bool lobby,const bool *dirty){
     static int ix[912];
     static bool ready=false;
     if(!ready){
@@ -379,6 +379,7 @@ void compat_safe(Pixel *out,bool lobby){
 #endif
     for(int y=0;y<limit;y++){
         int sy=(2*y+1)*480/1368;
+        if(dirty && !dirty[sy]){out+=912;continue;}
         // In gameplay 204 scanlines repeat. Lobby paper has its own sampling grid.
         if((!lobby || solidPaper) && y && sy==(2*y-1)*480/1368){
             memcpy(out,out-912,912*sizeof(Pixel));
@@ -417,7 +418,7 @@ void compat_safe(Pixel *out,bool lobby){
     }
 #ifdef __PS3__
     // A timed-out DMA can only write the quarantined private buffer.
-    if(limit==456 && !scale_finish(out))compat_safe(out-456*912,lobby);
+    if(limit==456 && !scale_finish(out))compat_safe(out-456*912,lobby,nullptr);
 #endif
 }
 

@@ -325,6 +325,8 @@ replace("        ui_flush();", "    audio_shutdown();", """
 replace("    audio_shutdown();", "    return 0;", "")
 source += """
 const char *scale_status(){return "PPU+DMA";}
+void scale_report(char*,unsigned){}
+void scale_work(char*,unsigned){}
 void font_init(){}
 void font_begin(){}
 void font_text(float x,float y,uint32_t,const char *s){
