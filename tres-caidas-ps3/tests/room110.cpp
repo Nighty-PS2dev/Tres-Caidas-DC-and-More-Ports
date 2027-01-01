@@ -37,5 +37,22 @@ int main(){
         render(0,0);assert(!memcmp(ref.data(),data,bytes));
         render(1,0);assert(memcmp(ref.data(),data,bytes));
         render(0,0);assert(!memcmp(ref.data(),data,bytes));
+        if(pass){
+            // Simulate an intervening non-room frame reusing this slot.
+            r_room_slot(0,false);
+            memset(data,0,bytes);
+            render(0,0);assert(!memcmp(ref.data(),data,bytes));
+        }else{
+            std::vector<unsigned> sides(2*152*684+2,0x12345678);
+            unsigned generation=r_room_wings(sides.data()+1,0);
+            assert(sides.front()==0x12345678 && sides.back()==0x12345678);
+            Camera moved=camera;
+            moved.eye.x+=.5f;moved.center.x+=.5f;
+            r_set_camera(&moved);render(0,0);
+            assert(memcmp(ref.data(),data,bytes));
+            assert(r_room_wings(sides.data()+1,generation)!=generation);
+            r_set_camera(&camera);render(0,0);
+            assert(!memcmp(ref.data(),data,bytes));
+        }
     }
 }
