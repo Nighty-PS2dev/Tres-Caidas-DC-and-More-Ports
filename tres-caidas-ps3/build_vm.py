@@ -55,12 +55,33 @@ def write_image(path):
                     put("game/" + file.relative_to(ROOT).as_posix(), file.read_bytes())
         put("usr/local/ps3dev/portlibs/ppu/include/ft2build.h",
             (SDK / "freetype/include/ft2build.h").read_bytes())
-        put("init", INIT)
+        if "--spu-test" in sys.argv:
+            import tarfile
+            with tarfile.open(SDK/"sdk.tar.gz","r|gz") as archive:
+                for item in archive:
+                    if (item.isfile() and item.name.startswith("ps3dev/spu/")
+                        and (item.size < 8000000 or Path(item.name).name in
+                             {"cc1plus","as","ld","spu-as","spu-ld","spu-g++","collect2"})):
+                        put("usr/local/"+item.name,archive.extractfile(item).read())
+            put("game/ink.cpp",(ROOT/"spu/ink.cpp").read_bytes())
+            put("init",INIT.split(b"if make")[0]+b"""
+export PATH=$PS3DEV/spu/bin:$PATH
+spu-g++ -O3 -Isrc -I$PS3DEV/spu/include -fno-exceptions -fno-rtti -c ink.cpp -o ink.o &&
+spu-size ink.o && spu-gcc -fno-use-linker-plugin ink.o -L$PS3DEV/spu/lib -lsputhread -o ink.elf &&
+spu-size ink.elf && echo SPU_OK
+poweroff -f
+""")
+        else:
+            put("init", INIT)
         put("TRAILER!!!")
 
 
 def compile_game():
     BUILD.mkdir(exist_ok=True)
+    if "--spu-test" not in sys.argv: compile_shaders()
+    run_vm()
+
+def compile_shaders():
     subprocess.run([SDK/"rsx-cgc.exe", "-profile", "rsx_fp", "-bin",
                     "-o", "assets/dressing.fpo", "shaders/dressing.fp"], cwd=ROOT, check=True)
     subprocess.run([SDK/"rsx-cgc.exe", "-nostdlib", "-profile", "rsx_vp", "-bin",
@@ -68,15 +89,21 @@ def compile_game():
     for name,profile,flags in [('model','vp',['-nostdlib']),('world','vp',['-nostdlib','-DWORLD_SPACE=1']),('model','fp',[])]:
         subprocess.run([SDK/'rsx-cgc.exe',*flags,'-profile','rsx_'+profile,'-bin','-o',
                         f'assets/{name}.{profile}o',f'shaders/model.{profile}'],cwd=ROOT,check=True)
+
+def run_vm():
     with tempfile.TemporaryDirectory(dir=BUILD) as tmp:
         image = Path(tmp) / "vm.img"
         write_image(image)
         subprocess.run([SDK / "q/qemu-system-x86_64.exe", "-L", SDK / "q/share",
-                        "-m", "1450", "-smp", "3", "-cpu", "max", "-kernel", SDK / "kernel",
+                        "-m", "2560" if "--spu-test" in sys.argv else "1450", "-smp", "3", "-cpu", "max", "-kernel", SDK / "kernel",
                         "-initrd", image, "-append", "console=ttyS0 quiet panic=1 nokaslr",
                         "-display", "none", "-serial", "file:vm.log", "-no-reboot",
                         "-nic", "none"], cwd=tmp, check=True, timeout=1800)
         log = (Path(tmp) / "vm.log").read_bytes()
+        if "--spu-test" in sys.argv:
+            print(log.decode(errors="replace"))
+            if b"SPU_OK" not in log: raise RuntimeError("SPU build failed")
+            return
         messages, _, result = log.partition(b"BEGINOUT")
         print(messages.decode(errors="replace"))
         payload, end, _ = result.partition(b"ENDOUT")
@@ -99,14 +126,14 @@ def package():
         shutil.copyfile(ROOT / "assets" / name, BUILD / "pkg/USRDIR" / name)
     app = "TCPS30001"
     template = (SDK / "psl1ght/tools/sfo_pkg/sfo.xml").read_text()
-    release = template.replace("01.00", "01.11")
+    release = template.replace("01.00", "01.12")
     (BUILD/"pkg.xml").write_text(release)
     run("sfo", "--title", "Tres Caidas PS3", "--appid", app, "-f",
         BUILD/"pkg.xml", BUILD/"pkg/PARAM.SFO")
     shutil.copyfile(ROOT/"assets/ICON0.PNG", BUILD/"pkg/ICON0.PNG")
     for kind, folder, suffix in (("FULL", "pkg", ""), ("PATCH", "patch", "-patch")):
         stage = BUILD / folder
-        target = f"build/tres-caidas-ps3-01.11{suffix}.pkg"
+        target = f"build/tres-caidas-ps3-01.12{suffix}.pkg"
         if kind == "PATCH":
             # The base is a bootable HDD title. Overlay its executable and
             # metadata without replacing its launcher with disc game data.
@@ -119,7 +146,7 @@ def package():
             for name in sorted(PATCH_FILES):
                 shutil.copyfile(BUILD/"pkg"/name, stage/name)
         fields = metadata((stage/"PARAM.SFO").read_bytes())
-        if classify(stage) != kind or fields["APP_VER"] != "01.11" or fields["BOOTABLE"] != 1:
+        if classify(stage) != kind or fields["APP_VER"] != "01.12" or fields["BOOTABLE"] != 1:
             raise ValueError(f"Invalid {kind} metadata")
         run("pkg", "--contentid", f"UP0001-{app}_00-TRESCAIDASPS3001", f"build/{folder}/", target)
         run("pkg", "-l", target)
@@ -131,4 +158,4 @@ def package():
 if __name__ == "__main__":
     if "--package-only" not in sys.argv:
         compile_game()
-    package()
+    if "--spu-test" not in sys.argv: package()

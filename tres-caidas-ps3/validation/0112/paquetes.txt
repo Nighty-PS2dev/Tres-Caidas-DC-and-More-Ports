@@ -1,0 +1,10 @@
+01.11 plus patch matches FULL, including all data and metadata
+FULL exact repack, extracted files match, EBOOT padding 48
+FULL TCPS30001 01.12 16 69273728 46e31401267ad3b1a54c531b17f732dc7bc6171f6338d840c4fab05745b75bda
+PATCH exact repack, extracted files match, EBOOT padding 48
+PATCH TCPS30001 01.12 4 2202384 7c3762c83b18bc566bd11acaf8302891d13fc396e05527b84b6895f203c8105a
+tres-caidas-ps3-01.11.pkg 69274432 b10a558b7506fe7f6b262fe9f9b97e505f074f826734365be758d08520913ae0
+tres-caidas-ps3-01.12.pkg 69273728 46e31401267ad3b1a54c531b17f732dc7bc6171f6338d840c4fab05745b75bda
+tres-caidas-ps3-01.12-patch.pkg 2202384 7c3762c83b18bc566bd11acaf8302891d13fc396e05527b84b6895f203c8105a
+Overlay OK 15 files. Changed: ['PARAM.SFO', 'USRDIR/EBOOT.BIN']
+01.11 retained tree reproduced Desktop PKG byte for byte
