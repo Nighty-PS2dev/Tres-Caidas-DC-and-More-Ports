@@ -190,9 +190,9 @@ int compat_draw(const Fighter &f,float ghost,float rim,V3 eye){
     const uint16_t *index=far?m.lod:m.indices;
     unsigned count=far?m.lowCount:m.source->indices;
     unsigned shade=unsigned(ghost*150);
-    const bool preview=solidPaper && rim>0 && ghost==0;
+    const bool preview=rim>0 && ghost==0;
     // qT specular response indexed by reflected view cosine. No powf
-    // in the visible triangle loop. Apply only to the wardrobe preview.
+    // in the visible triangle loop. Shared by illuminated menu models.
     static unsigned char gloss[257];
     if(preview && !gloss[256]){
         for(int i=0;i<=256;i++){
@@ -245,6 +245,11 @@ int compat_draw(const Fighter &f,float ghost,float rim,V3 eye){
         // and color work until a front face covers a possible pixel center.
         V3 light=localDir(world,v3(5,19,11.5f));
         V3 view=localDir(world,v3_sub(eye,v3(world.m[3],world.m[7],world.m[11])));
+        const V3 up=localDir(world,v3(0,1,0)),side=localDir(world,v3(1,0,0));
+        auto smooth=[](float t){
+            t=clampf(t,0,1);
+            return t*t*(3-2*t);
+        };
         const float lightView=v3_dot(light,view);
         auto color=[&](unsigned i){
             V3 n=m.vertices[i].n;
@@ -257,14 +262,27 @@ int compat_draw(const Fighter &f,float ghost,float rim,V3 eye){
             if(shade)c=blend_pixel(c,0xff2a0a2c,shade);
             if(rim>0){
                 float facing=v3_dot(n,view);
+                // characters.js qT: shape the reflector in world space.
+                float wy=v3_dot(n,up);
                 if(preview){
+                    float lift=.16f*smooth((wy-.35f)/.65f)*lit;
+                    if(lift>0){
+                        // Approximate the linear-light lift in the sRGB buffer.
+                        unsigned gain=unsigned(256+128*lift);
+                        auto channel=[&](unsigned v){return std::min(255u,((v&255)*gain)>>8);};
+                        c=0xff000000|(channel(c>>16)<<16)|(channel(c>>8)<<8)|channel(c);
+                    }
                     float cosine=2*l*facing-lightView;
                     if(cosine>.95f){
                         unsigned iSpec=unsigned(clampf(cosine,0,1)*256);
                         c=blend_pixel(c,0xfffffdf6,unsigned(gloss[iSpec]*lit));
                     }
                 }
-                if(facing<.5f)c=blend_pixel(c,0xffffedc0,unsigned(rim*74*clampf((.5f-facing)*5.55f,0,1)));
+                if(facing<.5f){
+                    float edge=smooth((.5f-facing)/.18f)*smooth((fabsf(v3_dot(n,side))-.12f)/.48f)
+                              *smooth((wy+.75f)/.85f);
+                    c=blend_pixel(c,0xffffedc0,unsigned(rim*255*edge));
+                }
             }
             return c;
         };
