@@ -642,7 +642,8 @@ int main(int argc, char **argv) {
             uint32_t press = btn & ~prev_btn[c];
 #ifndef RSX_COMPAT
             if(choosing){
-                if(press&CONT_CIRCLE)selectRoute(false,false);
+                if(press&CONT_SQUARE){selectRoute(false,false);scale_start();}
+                else if(press&CONT_CIRCLE)selectRoute(false,false);
                 else if(press&CONT_CROSS)selectRoute(true,true);
                 else if(press&CONT_TRIANGLE)selectRoute(true,false);
                 prev_btn[c]=btn;
@@ -1393,13 +1394,14 @@ int main(int argc, char **argv) {
         font_begin();
         if(choosing){
             art::card(72,100,496,280,art::ink);
-            art::label(90,116,460,"TRES CAÍDAS   01.12   /   VÍDEO",art::yellow,art::Display);
+            art::label(90,116,460,"TRES CAÍDAS   01.13   /   VÍDEO",art::yellow,art::Display);
             const char *routes[]={"X    PPU + RSX","TRIÁNGULO    RSX + SKINNING GPU","CÍRCULO    PPU + DMA"};
             for(int i=0;i<3;i++){
                 art::card(100,170+51*i,440,40,i?UI_RO:art::pink);
                 art::label(115,180+51*i,410,routes[i],art::white,art::Slab);
             }
-            art::label(90,336,460,"Intel HD 5500 con error mix   /   Círculo");
+            art::label(90,320,460,"CUADRADO    PPU + SPU + DMA   /   PRUEBA");
+            art::label(90,355,460,"Intel HD 5500 con error mix   /   Círculo");
         }
         if(mode==M_GAME && winner==-1)worldHud();
         if(mode==M_LOBBY && !account.page && !choosing){
@@ -1483,7 +1485,7 @@ int main(int argc, char **argv) {
             art::label(70,439,500,line,art::yellow,art::Slab);
         }
         if (diagnostics) {
-            const char *route="PPU+DMA";
+            const char *route=scale_status();
             unsigned draws=0;
 #ifndef RSX_COMPAT
             if(accelerated){route=hybrid?"PPU+RSX":"GPU+RSX";draws=gpu_draws+1;} // panel adds one batch
@@ -1592,6 +1594,7 @@ int main(int argc, char **argv) {
     if(submitted)while(gcmGetFlipStatus()!=0)usleep(200);
     for (int i = 0; i < 6; i++) fighter_free(&fs[i]);
     fighter_free(&pv);
+    scale_stop();
     compat_shutdown();
     audio_shutdown();
     sysUtilUnregisterCallback(0);

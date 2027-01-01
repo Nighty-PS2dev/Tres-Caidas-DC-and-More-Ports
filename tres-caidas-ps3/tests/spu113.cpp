@@ -1,0 +1,42 @@
+// Replay the exact SPU schedule. Defer transfers until tag completion.
+#include <cassert>
+#include <cstring>
+#include <vector>
+struct Transfer { void *to; const void *from; unsigned size; };
+static std::vector<Transfer> pending[2];
+static unsigned tag,bytes;
+static void mfc_get(void *dst,unsigned long long ea,unsigned n,unsigned t,int,int){
+    assert(n<=16384 && !(n%16) && !(ea%16));bytes+=n;
+    pending[t].push_back({dst,(void*)ea,n});
+}
+static void mfc_put(void *src,unsigned long long ea,unsigned n,unsigned t,int,int){
+    assert(n<=16384 && !(n%16) && !(ea%16));bytes+=n;
+    pending[t].push_back({(void*)ea,src,n});
+}
+static void mfc_write_tag_mask(unsigned mask){assert(mask==1||mask==2);tag=mask-1;}
+static void mfc_read_tag_status_all(){
+    for(auto op:pending[tag])memcpy(op.to,op.from,op.size);
+    pending[tag].clear();
+}
+#define HOST_DMA
+#include "../spu/scale.cpp"
+#include <cstdio>
+alignas(128) static unsigned fb[640*480],bg[912*684],out[912*228];
+int main(){
+    for(unsigned i=0;i<640*480;i++)fb[i]=(i/11)%3?i*1234567u:0;
+    for(unsigned i=0;i<912*684;i++)bg[i]=i*7654321u;
+    for(int lobby=0;lobby<2;lobby++){
+        bytes=0;
+        scaleBand((EA)fb,(EA)bg,(EA)out,lobby);
+        assert(pending[0].empty() && pending[1].empty());
+        for(int y=456;y<684;y++)for(int x=0;x<912;x++){
+            int i=(2*x+1)*640/1824,j=(2*y+1)*480/1368,k=j*640+i;
+            unsigned v=fb[k],paper=bg[y*912+x];
+            if(lobby && !v)v=((i && fb[k-1]) || (i<639 && fb[k+1]) ||
+                fb[k-640] || (j<479 && fb[k+640]))?0xff1d0b1f:paper;
+            else if(lobby && v>>24!=255)v=blend_pixel(paper,v,v>>24);
+            assert(out[(y-456)*912+x]==v);
+        }
+        printf("lobby=%d bytes=%u pixels=%u LS strips=%u\n",lobby,bytes,912*228,unsigned(sizeof(strips)));
+    }
+}

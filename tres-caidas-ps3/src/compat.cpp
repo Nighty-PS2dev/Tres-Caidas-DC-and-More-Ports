@@ -359,7 +359,11 @@ void compat_safe(Pixel *out,bool lobby){
         }
         ready=true;
     }
-    for(int y=0;y<684;y++){
+    int limit=684;
+#ifdef __PS3__
+    if(scale_submit(lobby))limit=456;
+#endif
+    for(int y=0;y<limit;y++){
         int sy=(2*y+1)*480/1368;
         // In gameplay 204 scanlines repeat. Lobby paper has its own sampling grid.
         if((!lobby || solidPaper) && y && sy==(2*y-1)*480/1368){
@@ -397,6 +401,10 @@ void compat_safe(Pixel *out,bool lobby){
             *out++=c;
         }
     }
+#ifdef __PS3__
+    // A timed-out DMA can only write the quarantined private buffer.
+    if(limit==456 && !scale_finish(out))compat_safe(out-456*912,lobby);
+#endif
 }
 
 int compat_draw(const Fighter &f,float ghost,float rim,V3 eye){

@@ -11,3 +11,9 @@ void compat_safe(uint32_t *out,bool lobby);
 void compat_shutdown();
 
 int compat_trio(const Fighter &,const Fighter &,const Fighter &,int,V3);
+
+void scale_start();
+void scale_stop();
+const char *scale_status();
+bool scale_submit(bool lobby);
+bool scale_finish(uint32_t *out);

@@ -55,14 +55,16 @@ def write_image(path):
                     put("game/" + file.relative_to(ROOT).as_posix(), file.read_bytes())
         put("usr/local/ps3dev/portlibs/ppu/include/ft2build.h",
             (SDK / "freetype/include/ft2build.h").read_bytes())
+        for file in ROOT.glob("spu/*.cpp"):
+            put("game/"+file.relative_to(ROOT).as_posix(), file.read_bytes())
+        import tarfile
+        with tarfile.open(SDK/"sdk.tar.gz","r|gz") as archive:
+            for item in archive:
+                if (item.isfile() and item.name.startswith("ps3dev/spu/")
+                    and (item.size < 8000000 or Path(item.name).name in
+                         {"cc1plus","as","ld","spu-as","spu-ld","spu-g++","collect2"})):
+                    put("usr/local/"+item.name,archive.extractfile(item).read())
         if "--spu-test" in sys.argv:
-            import tarfile
-            with tarfile.open(SDK/"sdk.tar.gz","r|gz") as archive:
-                for item in archive:
-                    if (item.isfile() and item.name.startswith("ps3dev/spu/")
-                        and (item.size < 8000000 or Path(item.name).name in
-                             {"cc1plus","as","ld","spu-as","spu-ld","spu-g++","collect2"})):
-                        put("usr/local/"+item.name,archive.extractfile(item).read())
             put("game/ink.cpp",(ROOT/"spu/ink.cpp").read_bytes())
             put("init",INIT.split(b"if make")[0]+b"""
 export PATH=$PS3DEV/spu/bin:$PATH
@@ -95,7 +97,7 @@ def run_vm():
         image = Path(tmp) / "vm.img"
         write_image(image)
         subprocess.run([SDK / "q/qemu-system-x86_64.exe", "-L", SDK / "q/share",
-                        "-m", "2560" if "--spu-test" in sys.argv else "1450", "-smp", "3", "-cpu", "max", "-kernel", SDK / "kernel",
+                        "-m", "2800", "-smp", "3", "-cpu", "max", "-kernel", SDK / "kernel",
                         "-initrd", image, "-append", "console=ttyS0 quiet panic=1 nokaslr",
                         "-display", "none", "-serial", "file:vm.log", "-no-reboot",
                         "-nic", "none"], cwd=tmp, check=True, timeout=1800)
@@ -126,14 +128,14 @@ def package():
         shutil.copyfile(ROOT / "assets" / name, BUILD / "pkg/USRDIR" / name)
     app = "TCPS30001"
     template = (SDK / "psl1ght/tools/sfo_pkg/sfo.xml").read_text()
-    release = template.replace("01.00", "01.12")
+    release = template.replace("01.00", "01.13")
     (BUILD/"pkg.xml").write_text(release)
     run("sfo", "--title", "Tres Caidas PS3", "--appid", app, "-f",
         BUILD/"pkg.xml", BUILD/"pkg/PARAM.SFO")
     shutil.copyfile(ROOT/"assets/ICON0.PNG", BUILD/"pkg/ICON0.PNG")
     for kind, folder, suffix in (("FULL", "pkg", ""), ("PATCH", "patch", "-patch")):
         stage = BUILD / folder
-        target = f"build/tres-caidas-ps3-01.12{suffix}.pkg"
+        target = f"build/tres-caidas-ps3-01.13{suffix}.pkg"
         if kind == "PATCH":
             # The base is a bootable HDD title. Overlay its executable and
             # metadata without replacing its launcher with disc game data.
@@ -146,7 +148,7 @@ def package():
             for name in sorted(PATCH_FILES):
                 shutil.copyfile(BUILD/"pkg"/name, stage/name)
         fields = metadata((stage/"PARAM.SFO").read_bytes())
-        if classify(stage) != kind or fields["APP_VER"] != "01.12" or fields["BOOTABLE"] != 1:
+        if classify(stage) != kind or fields["APP_VER"] != "01.13" or fields["BOOTABLE"] != 1:
             raise ValueError(f"Invalid {kind} metadata")
         run("pkg", "--contentid", f"UP0001-{app}_00-TRESCAIDASPS3001", f"build/{folder}/", target)
         run("pkg", "-l", target)
