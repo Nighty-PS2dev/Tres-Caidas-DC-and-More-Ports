@@ -87,7 +87,7 @@ endif
 	./build/geometry_test.exe
 	$(HOST_CXX) -O2 -std=gnu++11 -Isrc -DTEST_SIMD tests/room110.cpp src/compat.cpp $(HOST_SRCS) -o build/room110.exe
 	./build/room110.exe
-	$(HOST_CXX) -O2 -std=gnu++11 -Isrc -DTEST_SIMD tests/view110.cpp src/compat.cpp src/account.cpp src/profile.cpp src/canvas.cpp src/shop.cpp src/ui.cpp $(HOST_SRCS) -o build/view110.exe
+	$(HOST_CXX) -O2 -std=gnu++11 -Isrc -DTEST_SIMD -DCHECK_WIDE tests/view110.cpp src/compat.cpp src/account.cpp src/profile.cpp src/canvas.cpp src/shop.cpp src/ui.cpp $(HOST_SRCS) -o build/view110.exe
 	./build/view110.exe
 
 clean:

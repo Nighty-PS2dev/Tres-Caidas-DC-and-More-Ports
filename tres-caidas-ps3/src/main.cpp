@@ -1387,6 +1387,7 @@ int main(int argc, char **argv) {
             if(!reuseVest && needsClear[curBuf])memset(r_fb(),0,640*480*4);
         }
 #endif
+        bool arranged=false;
         font_begin();
         if(choosing){
             art::card(72,100,496,280,art::ink);
@@ -1438,7 +1439,10 @@ int main(int argc, char **argv) {
             draw.fade-=frame_dt;
         }
         if(mode==M_LOBBY&&!choosing){
-            if(!accelerated && vestidor && !art::celebrating())vestOverlay(account,vestPhoto.idx);
+            if(!accelerated && vestidor && !art::celebrating()){
+                arranged=option<0 && !draw.active;
+                vestOverlay(account,vestPhoto.idx,arranged);
+            }
 #ifndef RSX_COMPAT
             else if(!reuseVest)
 #else
@@ -1525,19 +1529,26 @@ int main(int argc, char **argv) {
         static unsigned sideVersion[2]={};
         if(accelerated)sideVersion[curBuf]=0;
         static bool wide[2]={};
-        const bool panoramic=vestidor && layerSize>=4*1024*1024;
+        static unsigned sideHud[2]={};
+        const bool panoramic=vestidor && !accelerated && layerSize>=4*1024*1024;
         if((panoramic && !accelerated) || (!panoramic && wide[curBuf])){
             unsigned sideStart=meter.now();
             unsigned base=offset+layerSize-2*sideBytes;
             unsigned previous=sideVersion[curBuf];
+            unsigned hud=arranged?vestSides().generation:0;
+            bool changed=hud!=sideHud[curBuf];
+            sideHud[curBuf]=hud;
             if(panoramic){
-                sideVersion[curBuf]=r_room_wings((unsigned*)(staging+base),sideVersion[curBuf]);
+                unsigned *outer=(unsigned*)(staging+base);
+                sideVersion[curBuf]=r_room_wings(outer,changed?0:previous);
+                if(arranged && (changed || previous!=sideVersion[curBuf]))
+                    vestSides().composite(outer);
             }else{
                 memset(staging+base,0,2*sideBytes);
                 sideVersion[curBuf]=0;
             }
             __asm__ volatile("sync" ::: "memory");
-            if(!panoramic || previous!=sideVersion[curBuf])for(unsigned side=0;side<2;side++)
+            if(!panoramic || changed || previous!=sideVersion[curBuf])for(unsigned side=0;side<2;side++)
                 rsxSetTransferData(context,GCM_TRANSFER_MAIN_TO_LOCAL,
                     colorOffset[curBuf]+(18*1280+32+side*1064)*4,width*4,
                     sourceOffset+base+side*sideBytes,152*4,152*4,684);

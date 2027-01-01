@@ -42,6 +42,30 @@ int main(){
         int faces=compat_draw(f,0,.7f,cam.eye);
         if(i>=0)body+=m.now()-t;
         assert(faces==48396);
+#ifdef CHECK_WIDE
+        if(i==0){
+            std::vector<unsigned> clean(r_fb(),r_fb()+640*480),outer(2*152*684);
+            for(int cat=-1;cat<=2;cat++){
+                account.dressCat=cat;
+                std::copy(clean.begin(),clean.end(),r_fb());
+                vestOverlay(account,0,true);
+                r_room_wings(outer.data(),0);
+                vestSides().composite(outer.data());
+                compat_safe(out.data(),true);
+                char name[64];
+                snprintf(name,sizeof(name),"build/wide111-%d.bgra",cat+1);
+                FILE *file=fopen(name,"wb");assert(file);
+                for(int y=0;y<684;y++){
+                    fwrite(outer.data()+y*152,4,152,file);
+                    fwrite(out.data()+y*912,4,912,file);
+                    fwrite(outer.data()+(684+y)*152,4,152,file);
+                }
+                fclose(file);
+            }
+            account.dressCat=-1;
+            std::copy(clean.begin(),clean.end(),r_fb());
+        }
+#endif
         t=m.now();
 #ifdef BASE109
         account.draw(0);
