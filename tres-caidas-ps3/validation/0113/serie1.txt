@@ -1,0 +1,42 @@
+112 software 2289.92 us/frame 0 vertices
+switch 23363.55 us/frame
+batch 5.84 us/frame 10290 vertices
+112 1688 786 1259 3991 331 165 876 0 us body=6393 total=9122
+113 software 1663.16 us/frame 0 vertices
+switch 1863.60 us/frame
+batch 8.86 us/frame 10290 vertices
+113 1769 816 1295 3921 344 173 933 0 0 us body=6401 total=9276
+113 software 1449.72 us/frame 0 vertices
+switch 1498.74 us/frame
+batch 6.11 us/frame 10290 vertices
+113 1699 737 1207 3727 177 166 878 0 0 us body=5870 total=8613
+112 software 1618.08 us/frame 0 vertices
+switch 24230.92 us/frame
+batch 5.27 us/frame 10290 vertices
+112 1917 827 1333 4195 750 177 1035 0 us body=7131 total=10260
+112 software 2032.56 us/frame 0 vertices
+switch 27871.26 us/frame
+batch 5.86 us/frame 10290 vertices
+112 1559 660 1046 3373 161 152 739 0 us body=5262 total=7712
+113 software 1488.80 us/frame 0 vertices
+switch 1508.73 us/frame
+batch 5.83 us/frame 10290 vertices
+113 1743 755 1214 3683 422 172 817 0 0 us body=6097 total=8829
+113 software 2071.22 us/frame 0 vertices
+switch 1710.08 us/frame
+batch 5.86 us/frame 10290 vertices
+113 1599 684 1124 3457 128 155 786 0 0 us body=5424 total=7964
+112 software 1486.59 us/frame 0 vertices
+switch 24752.92 us/frame
+batch 5.05 us/frame 10290 vertices
+112 1536 648 1014 3298 111 153 739 0 us body=5092 total=7520
+112 median us (room skin light raster ink UI scale DMA body total) 1623.5 723.0 1152.5 3682.0 246.0 159.0 807.5 0.0 5827.5 8417.0
+113 median us (room skin light raster ink UI scale DMA body total) 1721.0 746.0 1210.5 3705.0 260.5 169.0 847.5 0.0 5983.5 8721.0
+112 lobby triangles room skin light raster ink scale total 132228.0 207.5 1133.5 1619.5 5315.5 194.0 1629.0 10217.0
+112 shop triangles room skin light raster ink scale total 132228.0 217.5 1217.5 1800.5 5712.5 376.5 1667.0 11130.0
+112 detail triangles room skin light raster ink scale total 48396.0 202.0 624.0 980.5 3185.5 100.5 1749.5 6849.0
+112 game triangles room skin light raster ink scale total 126974.0 248.5 2106.5 1117.0 7069.0 1043.0 512.5 12055.5
+113 lobby triangles room skin light raster ink scale total 132228.0 228.0 1322.0 1975.0 6178.5 562.0 1924.5 12337.0
+113 shop triangles room skin light raster ink scale total 132228.0 231.0 1399.0 2119.5 6634.5 635.5 1885.5 13127.0
+113 detail triangles room skin light raster ink scale total 48396.0 220.0 772.5 1301.0 3954.5 312.0 2240.5 8904.0
+113 game triangles room skin light raster ink scale total 126974.0 262.0 2287.5 1379.5 7537.5 1073.5 594.0 13190.5

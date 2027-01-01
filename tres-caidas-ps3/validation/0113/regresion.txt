@@ -1,0 +1,57 @@
+lobby=0 bytes=1284864 pixels=207936 LS strips=89088
+lobby=1 bytes=2405888 pixels=207936 LS strips=89088
+20706993 bytes
+OK 8448 furniture triangles, prints, 528 cards with distinct poses per suit and character
+OK: ojos independientes, mirada, boca, altura y alfa
+OK: chile, tamal y silla
+OK: XRGB, mezcla, profundidad y cambio de framebuffer
+RSX batch: 10560 vertices, 337920 bytes
+OK: PCM mono a estereo, fase y buffer circular
+OK: plancha, impactos, protecciones y losas
+OK padData field mapping, L2/SELECT mask and combined buttons
+OK 444 cases, 8841 values compared against V3 modules
+OK 19 quest actions against battlePassView
+{ line: 1830, count: 308040, max: 0.0000019766097860696163 }
+{ line: 240, values: 12891, max: 2.58922193019373e-7 }
+{ blinks: 70, consumed: 25 }
+{ line: 10531, values: 351970, max: 0.000045284923160693324 }
+bpKeyNav + bpTotalBadge 960
+draw.qy 420 { max: 0.00004726299999999184, maxStrip: 0.005088000000029069 }
+OK 12 detail gestures, 3600 frames
+47 shop regions 7508556 bytes
+Shop assets OK
+0 48396 43142
+1 48820 43558
+2 46380 40274
+3 56316 48684
+4 56028 49918
+5 44220 38966
+podium (305.21645115114654, 517.0544941086827) (303, 519)
+podium (480.3757459763248, 498.4318738584169) (480, 500)
+podium (680.0209778723641, 498.30686493292166) (680, 500)
+OK immediate vs deferred ink, 12 frames
+Vestidor RSX: 10290 vertices, 329280 bytes, no overflow
+stage 0 seats 1717 crowd tris 17472 total 21752
+stage 1 seats 804 crowd tris 1214 total 8948
+stage 2 seats 1083 crowd tris 2418 total 7115
+stage 3 seats 362 crowd tris 5458 total 10744
+stage 4 seats 615 crowd tris 8868 total 13882
+stage 5 seats 215 crowd tris 3484 total 11423
+stage 6 seats 456 crowd tris 5146 total 19605
+0 48396 tri 21876 pixels
+0 43142 tri 14741 pixels
+1 48820 tri 22148 pixels
+1 43558 tri 15095 pixels
+2 46380 tri 20443 pixels
+2 40274 tri 13825 pixels
+3 56316 tri 22466 pixels
+3 48684 tri 15208 pixels
+4 56028 tri 19768 pixels
+4 49918 tri 13425 pixels
+5 44220 tri 19625 pixels
+5 38966 tri 13310 pixels
+card loads pass 0: 0
+card loads pass 1: 0
+vp 605 bytes, 8 program slots
+fp 4944 bytes, 290 program slots
+OK 2 full surfaces x success, signal error, stale ack, late result

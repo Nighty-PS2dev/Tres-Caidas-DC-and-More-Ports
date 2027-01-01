@@ -5,6 +5,20 @@ El port usa C++11, PSL1GHT y el compilador PPU. La entrada está en
 la interfaz de la cuenta están en profile y account. Los objetos y ejecutables antiguos de la raíz y de
 `src` quedan fuera de la compilación. El identificador es `TCPS30001`.
 
+## Versión 01.13
+
+Instalar FULL o aplicar PATCH sobre FULL 01.12 (9e5dc28). El parche añade
+wide.argb. El Lobby utiliza 1216 × 684 y conserva 32 columnas y 18 filas
+de margen por lado en 720p. El Vestidor guarda las dos cámaras y reutiliza
+tarjetas entre categorías.
+
+Círculo mantiene PPU + DMA. Cuadrado solicita una SPU para componer el tercio
+inferior de la salida central, también durante el combate. SELECT indica
+SPU+DMA o SPU ERR si se volvió a PPU. ESC incluye la espera SPU y la copia.
+Las dos rutas RSX siguen en X y Triángulo. El SDK necesita los compiladores
+PPU y SPU, incluso para generar el EBOOT normal.
+[Validación y límites](validation/0113/README.md) · [Matriz](EQUIVALENCIA.md).
+
 ## Versión 01.12
 
 Instalar FULL o aplicar PATCH al FULL 01.11 cab52f2.

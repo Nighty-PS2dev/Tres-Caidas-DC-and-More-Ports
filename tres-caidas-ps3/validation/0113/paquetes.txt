@@ -1,0 +1,10 @@
+tres-caidas-ps3-01.12.pkg 69273728 46e31401267ad3b1a54c531b17f732dc7bc6171f6338d840c4fab05745b75bda
+tres-caidas-ps3-01.13.pkg 72621104 589130e4effdc638cae7e77651c8fb1f990af2df4c6d55e8a49123393f2c8a1b
+tres-caidas-ps3-01.13-patch.pkg 5549760 ac72ee64d31d1d40bf4081ca8f8a673289722f4b5fdc66ad209ad601402f0607
+Overlay OK 16 files. Changed: ['PARAM.SFO', 'USRDIR/EBOOT.BIN', 'USRDIR/wide.argb']
+01.12 retained tree reproduced Desktop PKG byte for byte
+01.12 plus patch matches FULL, including all data and metadata
+FULL exact repack, extracted files match, EBOOT padding 0
+FULL TCPS30001 01.13 17 72621104 589130e4effdc638cae7e77651c8fb1f990af2df4c6d55e8a49123393f2c8a1b
+PATCH exact repack, extracted files match, EBOOT padding 0
+PATCH TCPS30001 01.13 5 5549760 ac72ee64d31d1d40bf4081ca8f8a673289722f4b5fdc66ad209ad601402f0607
