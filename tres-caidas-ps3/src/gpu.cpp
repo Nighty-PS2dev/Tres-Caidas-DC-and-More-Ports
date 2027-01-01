@@ -1,7 +1,8 @@
 #include "gpu.h"
 #include "native.h"
 #include "sight.h"
-extern bool sight_submit(const sight::Row*,unsigned,const float*);
+extern bool sight_submit(const sight::Row*,unsigned,const float*,const sight::Motion&);
+extern void crowdMotion(float (*)[3]);
 extern const unsigned *sight_collect(unsigned);
 #include "timing.h"
 #include "vestdata.h"
@@ -20,6 +21,9 @@ ASSET(stands_vp,"stands.vpo");
 ASSET(stands_fp,"stands.fpo");
 ASSET(flat_vp,"flat.vpo");
 ASSET(model_vp,"model.vpo");
+ASSET(fabric_fp,"fabric.fpo");
+ASSET(fabric_game_fp,"fabric_game.fpo");
+ASSET(combat_fp,"combat.fpo");
 ASSET(model_fp,"model.fpo");
 ASSET(canvas_vp,"canvas.vpo");
 ASSET(canvas_fp,"canvas.fpo");
@@ -70,6 +74,7 @@ struct Program {
         rsxLoadFragmentProgramLocation(ctx,&fp,frag,GCM_LOCATION_RSX);
     }
 };
+static Program battle,fabric,fabricGame;
 static Program solid,stands,model,world,flat,layer,dressingProgram;
 static SceneBatch scene;
 static bool cpuSkin;
@@ -86,15 +91,20 @@ struct Entry {Instance value;unsigned next;};
 struct Bin {unsigned vb,length,first,last,count;};
 static Entry items[2048];
 static Bin bins[256];
-static unsigned used,numBins,skyEnd,seatVB[7],puppetVB,fanCount,period,activeSeats;
+static unsigned used,numBins,skyEnd,puppetVB,fanCount,period,packedFans;
 static Show animation;
 alignas(128) static sight::Row bounds[7][512];
 static unsigned rowCount[7],inFlight;
 static const unsigned *visible;
-static void startSight(int map){
+static const Seat *seats;
+static int activeMap;
+static sight::Motion motion;
+static void startSight(int map,float time,float hype){
+    motion.time=time;motion.hype=hype;
+    crowdMotion(motion.rip);
     visible=nullptr;
     inFlight=0;
-    if(unsigned(map)<7 && rowCount[map] && sight_submit(bounds[map],rowCount[map],projection.m))
+    if(unsigned(map)<7 && rowCount[map] && sight_submit(bounds[map],rowCount[map],projection.m,motion))
         inFlight=rowCount[map];
 }
 static_assert(sizeof(Instance)==64 && sizeof(items)<FrameBytes-IndexOffset-2*152*684*4,"flip storage");
@@ -132,21 +142,24 @@ bool rigid(Mesh &m,const Mat4 &world,unsigned tint,Part *group,int count){
 bool audience(int map,const std::vector<Puppet> &model,const std::vector<Seat> &data,const Show &show){
     if(failed || model.empty() || data.empty())return false;
     if(!puppetVB)puppetVB=upload(model.data(),model.size()*sizeof(Puppet));
-    if(!seatVB[map])seatVB[map]=upload(data.data(),data.size()*sizeof(Seat));
-    if(failed || !puppetVB || !seatVB[map])return false;
+    if(data.size()>2048)return false;
+    if(failed || !puppetVB)return false;
     if(!rowCount[map] && data.size()<=2048){
         for(unsigned i=0;i<data.size();i++){
             sight::Row &r=bounds[map][i/4];
             r.x[i%4]=data[i].x;r.y[i%4]=data[i].y;r.z[i%4]=data[i].z;
+            r.speed[i%4]=data[i].speed;r.phase[i%4]=data[i].phase;
+            r.size[i%4]=data[i].size;r.angle[i%4]=data[i].angle;r.wave[i%4]=data[i].wave;
         }
         rowCount[map]=(data.size()+3)/4;
     }
-    activeSeats=seatVB[map];period=model.size();fanCount=data.size();animation=show;
+    activeMap=map;seats=data.data();period=model.size();fanCount=data.size();animation=show;
     return true;
 }
+// End of the UI allocation. Never overlaps the quad or the side strips.
+constexpr unsigned FanOffset=IndexOffset-2048*sizeof(Seat);
 static void stage(){
-    if(inFlight)visible=sight_collect(inFlight);
-    inFlight=0;
+    packedFans=0;
     Instance *out=(Instance*)(frame+IndexOffset);
     for(unsigned k=0;k<numBins;k++){
         const Bin &b=bins[k];
@@ -154,6 +167,25 @@ static void stage(){
         for(unsigned n=0;n<b.count;n++){
             *out++=items[j].value;
             j=items[j].next;
+        }
+    }
+    if(inFlight)visible=sight_collect(inFlight);
+    inFlight=0;
+    if(fanCount){
+        Seat *stream=(Seat*)(frame+FanOffset);
+        sight::Job job={};
+        sight::planes(job,projection.m);
+        job.motion=motion;
+        for(unsigned i=0;i<fanCount;i+=4){
+            sight::Four jumps;
+            if(visible)memcpy(&jumps,visible+i,16);
+            else jumps=sight::animate(job,bounds[activeMap][i/4]);
+            for(unsigned k=0;k<4 && i+k<fanCount;k++){
+                if(jumps[k]<0)continue;
+                Seat &s=stream[packedFans++];
+                s=seats[i+k];
+                s.speed=jumps[k];
+            }
         }
     }
     if(fightWide)for(unsigned j=skyEnd;j<scene.count;j++)scene.data[j].x*=.75f;
@@ -193,23 +225,19 @@ static void draw(){
         }
         src+=64*b.count;
     }
-    if(fanCount){
+    if(packedFans){
         stands.use();
         rsxLoadVertexProgramParameterBlock(ctx,0,4,projection.m);
-        rsxLoadVertexProgramParameterBlock(ctx,4,7,animation.clock);
+        rsxLoadVertexProgramParameterBlock(ctx,4,1,animation.clock);
+        rsxLoadVertexProgramParameterBlock(ctx,5,3,animation.palette[0]);
         divider(5);
         attribute(0,period,puppetVB,32,4,GCM_LOCATION_RSX);
         attribute(2,period,puppetVB+16,32,4,GCM_LOCATION_RSX);
         // Limit each command stream to 256 blocks of 256 vertices.
         unsigned step=65535/period;
-        for(unsigned i=0;i<fanCount;){
-            while(i<fanCount && visible && !visible[i])++i;
-            if(i==fanCount)break;
-            unsigned end=i+1;
-            // Bridge short gaps to amortise the attribute bindings.
-            for(unsigned j=end;j<fanCount && j<i+step && j-end<8;j++)
-                if(!visible || visible[j])end=j+1;
-            instances(activeSeats+64*i,period,GCM_LOCATION_RSX);
+        for(unsigned i=0;i<packedFans;){
+            unsigned end=i+step<packedFans?i+step:packedFans;
+            instances(frameAddress+FanOffset+64*i,period,GCM_LOCATION_CELL);
             rsxDrawVertexArray(ctx,GCM_TYPE_TRIANGLES,0,period*(end-i));
             i=end;
             ++gpu_draws;
@@ -221,13 +249,13 @@ static void draw(){
     flat.use();
 }
 }
-void gpu_scene(void *buffer,bool hybrid,int map){
+void gpu_scene(void *buffer,bool hybrid,int map,float time,float hype){
     native::numBins=native::used=native::fanCount=native::skyEnd=0;
     bool fight=map>=0;
     fightWide=fight;
     projection=r_projection_view();
     if(fight)for(int i=0;i<4;i++)projection.m[i]*=.75f;
-    native::startSight(map);
+    native::startSight(map,time,hype);
     frame=(u8*)buffer;
     cpuSkin=hybrid;
     player=0;
@@ -260,8 +288,11 @@ struct IndexStream {
         }
     }
 };
-struct GpuMesh {IndexStream full,low;u32 vb,ib,lod,count,color[11];bool ready[11];};
+struct GpuMesh {IndexStream full,low;u32 vb,ib,lod,count,cloth,color[11];bool ready[11];};
 static GpuMesh meshes[6];
+static u32 textile[11];
+struct Cloth {float uv[4],mask[2];};
+static_assert(sizeof(Cloth)==24,"fabric stride");
 static int currentStar[2]={-2,-2};
 static const int W=912,H=684,X=(1280-W)/2,Y=(720-H)/2;
 static bool lobbyScene;
@@ -279,17 +310,35 @@ static void cacheColors(int idx,int skin){
     GpuMesh &g=meshes[idx];
     if(g.ready[skin])return;
     Model &m=models[idx];
-    dress(m,skin);
+    // Keep CPU dress state intact. The RSX samples the pattern after interpolation.
     static float linear[256];
     if(!linear[255])for(int i=0;i<256;i++){
         float c=i/255.f;
         linear[i]=c<=.04045f?c/12.92f:powf((c+.055f)/1.055f,2.4f);
     }
     unsigned n=m.source->vertices;
+    if(skin && !textile[skin]){
+        static u32 texels[65536];
+        const void *source=skin<9?(const void*)(patterns+skin*65536):
+            (const void*)(season+(skin-9)*262144);
+        memcpy(texels,source,sizeof(texels));
+        for(auto &c:texels){
+            auto channel=[&](int shift){return unsigned(255*linear[(c>>shift)&255]+.5f);};
+            c=(c&0xff000000)|(channel(16)<<16)|(channel(8)<<8)|channel(0);
+        }
+        textile[skin]=upload(texels,sizeof(texels));
+    }
     static V3 rgb[32768];
     for(unsigned i=0;i<n;i++){
-        u32 c=m.colors[i];
-        rgb[i]=skin?v3(linear[(c>>16)&255],linear[(c>>8)&255],linear[c&255]):m.vertices[i].color;
+        rgb[i]=m.vertices[i].color;
+        if(!skin)continue;
+        const Dress &d=m.dress[i];
+        int part=-1;
+        for(int j=0;j<3;j++)if(d.mask[j])part=j;
+        if(d.mask[0] || (d.mask[3] && SKIN_FULL[skin]))part=0;
+        if(part<0)continue;
+        u32 c=SKIN_C[skin][part];
+        rgb[i]=v3(linear[(c>>16)&255],linear[(c>>8)&255],linear[c&255]);
     }
     g.color[skin]=upload(rgb,n*sizeof(V3));
     __asm__ volatile("sync" ::: "memory");
@@ -298,6 +347,7 @@ static void cacheColors(int idx,int skin){
 
 bool gpu_init(gcmContextData *context){
     ctx=context;
+    static_assert(native::FanOffset>=SceneBytes+SkinBytes+640*480*4+64,"audience stream");
     static_assert(sizeof(Packed)==24 && sizeof(V3)==12,"RSX attribute layout");
     static_assert(3*32768*sizeof(WorldVertex)<=SkinBytes,"three player streams");
     static_assert(150000*sizeof(FlatVertex)<=SceneBytes,"scene budget");
@@ -306,6 +356,9 @@ bool gpu_init(gcmContextData *context){
     stands.init(stands_vp,stands_fp);
     flat.init(flat_vp,layer_fp);
     dressingProgram.init(dressing_vp,dressing_fp);
+    fabric.init(model_vp,fabric_fp);
+    fabricGame.init(model_vp,fabric_game_fp);
+    battle.init(model_vp,combat_fp);
     model.init(model_vp,model_fp);
     layer.init(canvas_vp,canvas_fp);
     depth=upload(nullptr,1280*720*4);
@@ -313,6 +366,15 @@ bool gpu_init(gcmContextData *context){
         Model &m=models[k];
         GpuMesh &g=meshes[k];
         unsigned n=m.source->vertices;
+        static Cloth cloth[32768];
+        if(n>32768)return false;
+        for(unsigned i=0;i<n;i++){
+            const Dress &d=m.dress[i];
+            memcpy(cloth[i].uv,d.uv,sizeof(d.uv));
+            cloth[i].mask[0]=d.mask[0];
+            cloth[i].mask[1]=d.mask[3]*(1-d.mask[0]);
+        }
+        g.cloth=upload(cloth,n*sizeof(Cloth));
         Packed *v=new Packed[n];
         for(int j=0;j<19;j++)
             for(unsigned i=m.first[j];i<m.first[j+1];i++)
@@ -411,11 +473,11 @@ void gpu_begin(u32 target,bool lobby,int star,int slot,u32 *pixels,u32 address){
                 tex.width=512;tex.height=864;tex.depth=1;tex.pitch=512*4;
                 tex.location=GCM_LOCATION_RSX;tex.offset=roomTexture;
                 rsxInvalidateTextureCache(ctx,GCM_INVALIDATE_TEXTURE);
-                rsxLoadTexture(ctx,0,&tex);
-                rsxTextureControl(ctx,0,1,0,0,GCM_TEXTURE_MAX_ANISO_1);
-                rsxTextureFilter(ctx,0,0,GCM_TEXTURE_LINEAR,GCM_TEXTURE_LINEAR,GCM_TEXTURE_CONVOLUTION_QUINCUNX);
+                rsxLoadTexture(ctx,1,&tex);
+                rsxTextureControl(ctx,1,1,0,0,GCM_TEXTURE_MAX_ANISO_1);
+                rsxTextureFilter(ctx,1,0,GCM_TEXTURE_LINEAR,GCM_TEXTURE_LINEAR,GCM_TEXTURE_CONVOLUTION_QUINCUNX);
                 const u8 edge=GCM_TEXTURE_CLAMP_TO_EDGE;
-                rsxTextureWrapMode(ctx,0,edge,edge,edge,0,GCM_TEXTURE_ZFUNC_NEVER,0);
+                rsxTextureWrapMode(ctx,1,edge,edge,edge,0,GCM_TEXTURE_ZFUNC_NEVER,0);
                 bind(0,roomGeometry,32,4);
                 bind(3,roomGeometry+16,32,4);
                 rsxDrawVertexArray(ctx,GCM_TYPE_TRIANGLES,0,vestdata::vertices);
@@ -435,7 +497,7 @@ void gpu_begin(u32 target,bool lobby,int star,int slot,u32 *pixels,u32 address){
             stream(native::skyEnd,opaqueEnd-native::skyEnd);
         }else stream(0,opaqueEnd);
         if(room){
-            rsxTextureControl(ctx,0,0,0,0,GCM_TEXTURE_MAX_ANISO_1);
+            rsxTextureControl(ctx,1,0,0,0,GCM_TEXTURE_MAX_ANISO_1);
             rsxSetViewport(ctx,X,Y,W,H,0,1,scale,bias);
             rsxSetScissor(ctx,X,Y,W,H);
         }
@@ -444,6 +506,7 @@ void gpu_begin(u32 target,bool lobby,int star,int slot,u32 *pixels,u32 address){
     rsxSetFrontFace(ctx,GCM_FRONTFACE_CCW);
     rsxSetCullFaceEnable(ctx,1);
     (cpuSkin?world:model).use();
+
     rsxLoadVertexProgramParameterBlock(ctx,cpuSkin?0:3,4,projection.m);
 }
 
@@ -486,6 +549,24 @@ int gpu_fighter(const Fighter &f,float ghost,float rim,V3 eye){
     timer.end(timing::Skin,start);
     start=timer.now();
     bind(3,g.color[g.ready[f.skin]?f.skin:0],12,3);
+    bind(4,g.cloth,24,4);
+    bind(5,g.cloth+16,24,2);
+    bool cloth=f.skin && g.ready[f.skin];
+    const Program &body=cloth?(lobbyScene?fabric:fabricGame):(lobbyScene?model:battle);
+    if(cloth){
+        gcmTexture tex={};
+        tex.format=GCM_TEXTURE_FORMAT_A8R8G8B8|GCM_TEXTURE_FORMAT_LIN|GCM_TEXTURE_FORMAT_NRM;
+        tex.mipmap=1;tex.dimension=GCM_TEXTURE_DIMS_2D;tex.remap=0xaae4;
+        tex.width=256;tex.height=256;tex.depth=1;tex.pitch=1024;
+        tex.location=GCM_LOCATION_RSX;tex.offset=textile[f.skin];
+        rsxInvalidateTextureCache(ctx,GCM_INVALIDATE_TEXTURE);
+        rsxLoadTexture(ctx,1,&tex);
+        rsxTextureControl(ctx,1,1,0,0,GCM_TEXTURE_MAX_ANISO_1);
+        rsxTextureFilter(ctx,1,0,GCM_TEXTURE_LINEAR,GCM_TEXTURE_LINEAR,GCM_TEXTURE_CONVOLUTION_QUINCUNX);
+        const u8 repeat=GCM_TEXTURE_REPEAT;
+        rsxTextureWrapMode(ctx,1,repeat,repeat,repeat,0,GCM_TEXTURE_ZFUNC_NEVER,0);
+    }
+    rsxLoadFragmentProgramLocation(ctx,&body.fp,body.frag,GCM_LOCATION_RSX);
     const V3 root=f.nodes[N_ROOT].pos;
     float distance=v3_len(v3_sub(eye,root));
     bool far=distance>10 && (!lobbyScene || ghost>.5f);
@@ -493,7 +574,7 @@ int gpu_fighter(const Fighter &f,float ghost,float rim,V3 eye){
     static const V3 colors[]={{1,.07f,.31f},{.01f,.37f,.08f},{.023f,.07f,.75f},
                              {.26f,.036f,.69f},{.93f,.33f,.007f},{.007f,.51f,.46f}};
     V3 bc=colors[f.idx];
-    float params[]={eye.x,eye.y,eye.z,1,0,ghost,rim,0,bc.x,bc.y,bc.z,lobbyScene?1.f:0.f};
+    float params[]={eye.x,eye.y,eye.z,1,0,ghost,float(f.skin==3 || f.skin==6),0,bc.x,bc.y,bc.z,float(SKIN_FULL[f.skin])};
     rsxLoadVertexProgramParameterBlock(ctx,cpuSkin?4:7,3,params);
     rsxSetCullFace(ctx,GCM_CULL_BACK);
     auto draw=[&](bool low){
@@ -503,6 +584,7 @@ int gpu_fighter(const Fighter &f,float ghost,float rim,V3 eye){
         gpu_draws++;
     };
     draw(far);
+    if(cloth)rsxTextureControl(ctx,1,0,0,0,GCM_TEXTURE_MAX_ANISO_1);
     timer.end(timing::Raster,start);
     // Skip the shell for dimmed silhouettes.
     if(ghost<.5f){
@@ -515,8 +597,6 @@ int gpu_fighter(const Fighter &f,float ghost,float rim,V3 eye){
         rsxSetCullFace(ctx,GCM_CULL_FRONT);
         draw(far);
         rsxSetDepthWriteEnable(ctx,1);
-        const Program &body=cpuSkin?world:model;
-        rsxLoadFragmentProgramLocation(ctx,&body.fp,body.frag,GCM_LOCATION_RSX);
         timer.end(timing::Ink,start);
         count*=2;
     }
@@ -551,14 +631,14 @@ void gpu_ui(void *buffer,u32 address){
     tex.location=GCM_LOCATION_CELL;
     tex.offset=address;
     rsxInvalidateTextureCache(ctx,GCM_INVALIDATE_TEXTURE);
-    rsxLoadTexture(ctx,0,&tex);
-    rsxTextureControl(ctx,0,1,0,0,GCM_TEXTURE_MAX_ANISO_1);
-    rsxTextureFilter(ctx,0,0,GCM_TEXTURE_LINEAR,GCM_TEXTURE_LINEAR,GCM_TEXTURE_CONVOLUTION_QUINCUNX);
+    rsxLoadTexture(ctx,1,&tex);
+    rsxTextureControl(ctx,1,1,0,0,GCM_TEXTURE_MAX_ANISO_1);
+    rsxTextureFilter(ctx,1,0,GCM_TEXTURE_LINEAR,GCM_TEXTURE_LINEAR,GCM_TEXTURE_CONVOLUTION_QUINCUNX);
     const u8 edge=GCM_TEXTURE_CLAMP_TO_EDGE;
-    rsxTextureWrapMode(ctx,0,edge,edge,edge,0,GCM_TEXTURE_ZFUNC_NEVER,0);
+    rsxTextureWrapMode(ctx,1,edge,edge,edge,0,GCM_TEXTURE_ZFUNC_NEVER,0);
     rsxInvalidateVertexCache(ctx);
     bind(0,address+size,16,2,GCM_LOCATION_CELL);
     bind(3,address+size+8,16,2,GCM_LOCATION_CELL);
     rsxDrawVertexArray(ctx,GCM_TYPE_QUADS,0,4);
-    rsxTextureControl(ctx,0,0,0,0,GCM_TEXTURE_MAX_ANISO_1);
+    rsxTextureControl(ctx,1,0,0,0,GCM_TEXTURE_MAX_ANISO_1);
 }

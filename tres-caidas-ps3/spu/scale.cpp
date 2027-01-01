@@ -67,7 +67,7 @@ static unsigned scaleBand(EA frame,EA paper,EA output,bool lobby){
 // Produce 80x60 conservative minimum depths, 8 rows at a time.
 // Positive IEEE depths have the same unsigned ordering. Avoid FP rounding.
 static unsigned depthGrid(EA depth,EA output){
-    struct Block { unsigned rows[8*640],grid[80]; };
+    struct __attribute__((aligned(128))) Block { unsigned rows[8*640],grid[80]; };
     static Block blocks[2] __attribute__((aligned(128)));
     // Each tag owns both transfers for a block. Fetch y+1 while reducing y.
     for(unsigned n=0;n<=60;n++){
@@ -82,11 +82,16 @@ static unsigned depthGrid(EA depth,EA output){
         waitTag(t);
         Block &b=blocks[t];
         for(unsigned x=0;x<80;x++){
-            unsigned m=~0u;
-            for(unsigned j=0;j<8;j++)for(unsigned k=0;k<8;k++){
-                unsigned v=b.rows[j*640+8*x+k];
-                if(v<m)m=v;
+            typedef unsigned Quad __attribute__((vector_size(16),may_alias));
+            Quad a={~0u,~0u,~0u,~0u},c=a;
+            for(unsigned j=0;j<8;j++){
+                const Quad *v=(const Quad*)(b.rows+j*640+8*x);
+                a=(a<v[0])?a:v[0];
+                c=(c<v[1])?c:v[1];
             }
+            a=(a<c)?a:c;
+            unsigned m=a[0];
+            for(int k=1;k<4;k++)if(a[k]<m)m=a[k];
             b.grid[x]=m;
         }
         asm volatile("" ::: "memory");
@@ -99,22 +104,29 @@ static unsigned depthGrid(EA depth,EA output){
 #include "sight.h"
 static unsigned visibility(EA output){
     static sight::Job job;
-    static sight::Row rows[256] __attribute__((aligned(128)));
-    static sight::Mask masks[512] __attribute__((aligned(128)));
-    mfc_get(&job,output,128,0,0,0);
+    static sight::Row rows[2][64] __attribute__((aligned(128)));
+    static sight::Four poses[512] __attribute__((aligned(128)));
+    mfc_get(&job,output,sizeof(job),0,0,0);
     waitTag(0);
-    if(!job.source || (job.source&15) || !job.rows || job.rows>512)return 0;
-    for(unsigned i=0;i<job.rows;i+=256){
-        unsigned n=job.rows-i;
-        if(n>256)n=256;
-        mfc_get(rows,job.source+i*48,n*48,0,0,0);
-        waitTag(0);
-        for(unsigned j=0;j<n;j++)masks[i+j]=sight::test(job,rows[j]);
+    if(!job.source || (job.source&127) || !job.rows || job.rows>512)return 0;
+    unsigned blocks=(job.rows+63)/64;
+    for(unsigned b=0;b<=blocks;b++){
+        unsigned t=b&1;
+        if(b<blocks){
+            unsigned n=job.rows-b*64;
+            if(n>64)n=64;
+            mfc_get(rows[t],job.source+b*8192,n*128,t,0,0);
+        }
+        if(!b)continue;
+        waitTag(t^1);
+        unsigned first=(b-1)*64;
+        for(unsigned j=0;j<64 && first+j<job.rows;j++)
+            poses[first+j]=sight::animate(job,rows[t^1][j]);
     }
     asm volatile("" ::: "memory");
-    mfc_put(masks,output,job.rows*16,0,0,0);
+    mfc_put(poses,output,job.rows*16,0,0,0);
     waitTag(0);
-    return 128+job.rows*64;
+    return sizeof(job)+job.rows*144;
 }
 #ifndef HOST_DMA
 #include "boot.h"

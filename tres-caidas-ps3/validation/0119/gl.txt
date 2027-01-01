@@ -1,0 +1,11 @@
+b'Intel(R) HD Graphics 5500' b'4.4.0 - Build 20.19.15.5171'
+5702DB0CC2B347FF.vp captured FAIL b''
+float mix OK b''
+42EC299D55F3FA32.fp captured FAIL b"ERROR: 0:453: 'r8' : syntax error syntax error"
+register alias OK b''
+852CAE4C3E818E2B.vp captured FAIL b''
+float mix OK b''
+F77E80E0B115EBA2.vp captured FAIL b''
+float mix OK b''
+CBB820C00970202.fp captured FAIL b"ERROR: 0:798: 'tex00' : undeclared identifier \nERROR: 0:798: 'texture' : no matching overloaded function found (using implicit conversion) \nERROR: 0:798: 'assign' :  cannot convert from 'const highp float' to '4-component vector of highp float'"
+unit 1 OK b''

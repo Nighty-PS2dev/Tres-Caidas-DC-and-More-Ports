@@ -159,12 +159,13 @@ bool scale_collect(float *grid){
     stage="ZRUN";
     return true;
 }
-bool sight_submit(const sight::Row *rows,unsigned n,const float *vp){
+bool sight_submit(const sight::Row *rows,unsigned n,const float *vp,const sight::Motion &motion){
     if(!enabled || !n || n>512)return false;
     sight::Job job={};
     sight::planes(job,vp);
     job.source=unsigned(u64(rows));
     job.rows=n;
+    job.motion=motion;
     memcpy(result,&job,sizeof(job));
     ticket=((ticket&~3u)+4u)|3;
     if(ticket<4)ticket+=4;
@@ -177,7 +178,7 @@ const unsigned *sight_collect(unsigned rows){
     unsigned start=clockUs();
     bool ok=receive(ticket,done?50000:500000,"VWAIT");
     timing::meter().end(timing::SpuWait,start);
-    if(!ok || ack[1]!=128+rows*64){++replays;return nullptr;}
+    if(!ok || ack[1]!=sizeof(sight::Job)+rows*(sizeof(sight::Row)+16)){++replays;return nullptr;}
     ++done;
     dmaBytes=ack[1];ticks=ack[2];stage="VRUN";
     return result;

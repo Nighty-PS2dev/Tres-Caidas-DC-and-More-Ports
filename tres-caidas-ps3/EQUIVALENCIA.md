@@ -1,4 +1,13 @@
-# Tres Caídas PS3 · Inventario 01.18
+# Tres Caídas PS3 · Inventario 01.19
+
+## 01.19
+
+41/56 (73,2 %), 15 parciales. En 31 y 45 hay muestreo por fragmento
+en RSX con las dos proyecciones UV de dress.bin. La proyección de origen
+por fragmento, el nivel de mip y la inspección visual siguen pendientes.
+En 43 se cotejó la animación del público y se ajustaron los brazos y las
+orejas. Faltan efectos y avisos. Ninguna fila recibe crédito parcial.
+[Pruebas 01.19](validation/0119/README.md).
 
 ## 01.18
 
@@ -389,7 +398,7 @@ La marca C no acredita todos los casos límite ni ejecución en consola.
 | 42 | Seguimiento y encuadres de cámara | S | S | P | P | P | D 32 encuadres F3. I altura de entrada, seguimiento y cierre. Faltan sacudidas y cámaras de presentación. |
 | 43 | Efectos, público, avisos y HUD Rt | P | P | P | P | P | H HUD con retratos, reloj, vidas y estadísticas individuales. Quedan avisos y efectos de Rt. |
 | 44 | Música, mezcla y sonidos It | P | P | P | P | P | H PCM y controles persistentes. Falta cotejar mezclas, ambientes y sincronización de eventos. |
-| 45 | Catálogo Fr, once trajes y aplicación | P | P | P | P | P | H 66 retratos y selección de 11 trajes. I color por vértice en los modelos, falta muestreo por fragmento. |
+| 45 | Catálogo Fr, once trajes y aplicación | P | P | P | P | P | H 66 retratos y selección de 11 trajes. I color por vértice en software y textura por fragmento en RSX. Pendientes costuras, mip y validación visual. |
 | 46 | Propiedad, equipar y compras cr, Cm, Ry, Il | C | C | C | C | C | H profile.cpp, precios, descuento sobre faltantes y equipo por personaje |
 | 47 | Tienda visual y vistas de paquete | S | S | P | P | P | H catálogo de 12 entradas, miniaturas, fichas y vista 3D de traje o festejo. Feria alterna los trajes en un modelo. Falta la escena 3D del trío. |
 | 48 | Economía Cy, qd, t3 y coronas | C | C | C | C | C | D profile.cpp, 46 resultados consecutivos |

@@ -9,7 +9,7 @@ constexpr unsigned MB=1024*1024;
 constexpr unsigned SceneBytes=8*MB, SkinBytes=3*MB, UiBytes=2*MB;
 constexpr unsigned IndexOffset=SceneBytes+SkinBytes+UiBytes;
 constexpr unsigned FrameBytes=IndexOffset+MB;
-void gpu_scene(void *buffer,bool hybrid,int map);
+void gpu_scene(void *buffer,bool hybrid,int map,float time,float hype);
 void gpu_transparent();
 void gpu_effects();
 void gpu_begin(u32 target, bool lobby,int star,int slot,u32 *pixels,u32 address);

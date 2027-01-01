@@ -24,7 +24,7 @@ inline void pack(std::vector<Vertex> &out,const Mesh &m){
 inline void puppet(std::vector<Puppet> &out,Part *parts,const Mat4 *limbs){
     for(int i=0;i<4;i++){
         Mat4 transform=i<2?parts[i].local:limbs[i-2];
-        if(i>=2)transform.m[7]=1.76f;
+        if(i>=2)transform.m[7]=1.35f+.425f*__builtin_cosf(.25f);
         triangles(*parts[i].mesh,[&](V3 p,V3 n,unsigned){
             V3 a,b;float w;
             mat4_point(&transform,p.x,p.y,p.z,&a.x,&a.y,&a.z,&w);

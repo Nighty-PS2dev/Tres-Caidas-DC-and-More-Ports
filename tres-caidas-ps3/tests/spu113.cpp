@@ -8,7 +8,7 @@ static unsigned tag,bytes;
 static const char *mockRows;
 static void mfc_get(void *dst,unsigned long long ea,unsigned n,unsigned t,int,int){
     assert(n<=16384 && !(n%16) && !(ea%16));bytes+=n;
-    pending[t].push_back({dst,ea>=0x10000 && ea<0x16000?mockRows+(ea-0x10000):(void*)ea,n});
+    pending[t].push_back({dst,ea>=0x10000 && ea<0x20000?mockRows+(ea-0x10000):(void*)ea,n});
 }
 static void mfc_put(void *src,unsigned long long ea,unsigned n,unsigned t,int,int){
     assert(n<=16384 && !(n%16) && !(ea%16));bytes+=n;
@@ -27,7 +27,7 @@ int main(){
     alignas(128) static sight::Row rows[512];
     mockRows=(const char*)rows;
     float vp[16]={1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1};
-    for(unsigned n:{1u,255u,256u,257u,430u,512u}){
+    for(unsigned n:{1u,63u,64u,65u,255u,256u,257u,430u,512u}){
         sight::Job job={};
         job.source=0x10000;job.rows=n;
         sight::planes(job,vp);
@@ -36,18 +36,19 @@ int main(){
             rows[i/4].y[i%4]=float(int(i%19)-16);
             rows[i/4].z[i%4]=float(int(i%7)-3);
         }
-        memcpy(out,&job,128);
+        memcpy(out,&job,sizeof(job));
         bytes=0;
         unsigned moved=visibility((EA)out);
-        assert(bytes==moved && moved==128+n*64);
+        assert(bytes==moved && moved==256+n*144);
         for(unsigned i=0;i<n*4;i++){
             auto &r=rows[i/4];unsigned k=i%4;
             bool intersects=r.x[k]>=-2.5f && r.x[k]<=2.5f && r.z[k]>=-2.5f &&
-                            r.z[k]<=2.5f && r.y[k]>=-15 && r.y[k]<=1.5f;
-            assert(out[i]==(intersects?~0u:0u));
+                            r.z[k]<=2.5f && r.y[k]>=-4 && r.y[k]<=1.5f;
+            float jump;memcpy(&jump,out+i,4);
+            assert(jump==(intersects?0.f:-1.f));
         }
     }
-    puts("SIMD visibility: six DMA sizes, 6844 bounds");
+    puts("SIMD visibility: nine DMA sizes, 7612 bounds");
     bytes=0;
     for(unsigned i=0;i<640*480;i++)fb[i]=(i/11)%3?i*1234567u:0;
     for(unsigned i=0;i<912*684;i++)bg[i]=i*7654321u;

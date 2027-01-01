@@ -5,6 +5,15 @@ El port usa C++11, PSL1GHT y el compilador PPU. La entrada está en
 la interfaz de la cuenta están en profile y account. Los objetos y ejecutables antiguos de la raíz y de
 `src` quedan fuera de la compilación. El identificador es `TCPS30001`.
 
+## Versión 01.19
+
+FULL independiente o PATCH sobre 01.18 del mismo título. Con Intel HD 5500
+y OpenGL de RPCS3 20820, empezar por Círculo o Cuadrado. Las rutas X y
+Triángulo siguen expuestas al fallo del decodificador de vértices de RPCS3.
+Cuadrado pide SPU para reducción de profundidad y escalado. X pide SPU para
+visibilidad y animación, con recuperación en PPU. SELECT muestra los contadores.
+[Registro, arquitectura y pruebas](validation/0119/README.md).
+
 ## Versión 01.18
 
 FULL independiente o PATCH sobre 01.17 para TCPS30001. X solicita RSX con

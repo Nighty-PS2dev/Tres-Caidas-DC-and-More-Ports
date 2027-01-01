@@ -53,6 +53,11 @@ void populate(int map){
     }
 }
 }
+void crowdMotion(float rip[][3]){
+    for(int i=0;i<3;i++){
+        rip[i][0]=waves[i].x;rip[i][1]=waves[i].z;rip[i][2]=waves[i].t;
+    }
+}
 void crowdReset(){for(auto &w:waves)w.t=-99;}
 void crowdRipple(float x,float z,float t){waves[nextWave++%3]={x,z,t};}
 int drawCrowd(int map,float time,float hype){
@@ -71,8 +76,8 @@ int drawCrowd(int map,float time,float hype){
     if(!ready){
         for(int ears=0;ears<2;ears++)for(int side=0;side<2;side++){
             float sign=side?1:-1;
-            mat4_compose(&limbs[ears][side],v3(sign*(ears?.255f:.605f),0,0),
-                         v3(0,0,-sign*.25f),v3(ears?.42f:1,1,1));
+            mat4_compose(&limbs[ears][side],v3(sign*(.5f+.425f*sinf(.25f))*(ears?.42f:1.f),0,0),
+                         v3(0,0,-sign*.25f),v3(1,1,1));
         }
         ready=true;
     }
@@ -119,7 +124,10 @@ int drawCrowd(int map,float time,float hype){
         if(x<-margin||x>640+margin||y<-margin||y>480+margin)continue;
         float jump=fabsf(sinf(time*f.speed+f.phase))*(.1f+hype*(.5f+f.size));
         float wave=sinf(f.angle+1.1f*time);
-        if(f.dist>=10 && wave>0)jump+=powf(wave,14)*.9f;
+        if(f.dist>=10 && wave>0){
+            float a=wave*wave,b=a*a;
+            jump+=a*b*b*b*.9f;
+        }
         for(const auto &w:waves){
             float t=time-w.t;
             if(t<=0 || t>=5 || w.t<0)continue;
@@ -144,13 +152,15 @@ int drawCrowd(int map,float time,float hype){
 
             bool ears=map==4;
             float h=ears?1:arms;
-            float top=ears?2.48f+.12f*arms:.62f+1.14f*arms;
+            float rest=1.35f+.425f*cosf(.25f);
+            float top=ears?rest+.72f+.12f*arms:.62f+(rest-.62f)*arms;
             Mat4 &local=parts[i].local;
             local=limbs[ears][i-2];
             local.m[7]=top;
-            local.m[1]*=h;
+            if(ears){local.m[0]*=.42f;local.m[1]*=.42f;}
             local.m[5]*=h;
-            local.m[9]*=h;
+            local.m[4]*=h;
+            local.m[6]*=h;
         }
         parts[0].tint=f.body;
         parts[1].tint=parts[2].tint=parts[3].tint=f.head;

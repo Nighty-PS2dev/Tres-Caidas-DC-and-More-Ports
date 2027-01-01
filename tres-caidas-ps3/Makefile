@@ -36,6 +36,14 @@ assets/model.vpo: shaders/model.vp
 	$(RSX_CGC) -nostdlib -profile rsx_vp -bin -o $@ $<
 assets/world.vpo: shaders/model.vp
 	$(RSX_CGC) -nostdlib -DWORLD_SPACE=1 -profile rsx_vp -bin -o $@ $<
+assets/fabric.fpo: shaders/model.fp
+	$(RSX_CGC) -DFABRIC=1 -profile rsx_fp -bin -o $@ $<
+assets/fabric_game.fpo: shaders/model.fp
+	$(RSX_CGC) -DFABRIC=1 -DCOMBAT=1 -profile rsx_fp -bin -o $@ $<
+assets/combat.fpo: shaders/model.fp
+	$(RSX_CGC) -DCOMBAT=1 -profile rsx_fp -bin -o $@ $<
+assets/canvas.fpo: shaders/canvas.fp
+	$(RSX_CGC) -profile rsx_fp -bin -o $@ $<
 assets/model.fpo: shaders/model.fp
 	$(RSX_CGC) -profile rsx_fp -bin -o $@ $<
 assets/district.vpo: shaders/district.vp
@@ -48,7 +56,7 @@ assets/rigid.vpo assets/stands.vpo: assets/%.vpo: shaders/%.vp
 	$(RSX_CGC) -profile rsx_vp -bin -o $@ $<
 assets/stands.fpo: shaders/stands.fp
 	$(RSX_CGC) -profile rsx_fp -bin -o $@ $<
-build/gpu.o: assets/rigid.vpo assets/stands.vpo assets/stands.fpo assets/model.vpo assets/world.vpo assets/model.fpo assets/dressing.vpo assets/dressing.fpo $(wildcard assets/*po)
+build/gpu.o: assets/fabric.fpo assets/fabric_game.fpo assets/combat.fpo assets/canvas.fpo assets/rigid.vpo assets/stands.vpo assets/stands.fpo assets/model.vpo assets/world.vpo assets/model.fpo assets/dressing.vpo assets/dressing.fpo $(wildcard assets/*po)
 build/font_data.o: assets/font.ttf
 build/props.o: assets/season.bin
 build/music_data.o: assets/music.adpcm
@@ -56,7 +64,7 @@ build/music_data.o: assets/music.adpcm
 SPU_BIN := $(PS3DEV)/spu/bin
 build/%.elf: spu/%.cpp src/blend.h src/boot.h src/sight.h | build
 	$(SPU_BIN)/spu-g++ -std=gnu++0x -O3 -Isrc -I$(PS3DEV)/spu/include -fno-exceptions -fno-rtti -c $< -o build/$*.o
-	$(SPU_BIN)/spu-gcc -fno-use-linker-plugin build/$*.o -L$(PS3DEV)/spu/lib -lsputhread -o $@
+	$(SPU_BIN)/spu-gcc -fno-use-linker-plugin build/$*.o -L$(PS3DEV)/spu/lib -lsputhread -lm -o $@
 	$(SPU_BIN)/spu-size $@
 	$(PS3DEV)/ppu/bin/ppu-readelf -l $@
 

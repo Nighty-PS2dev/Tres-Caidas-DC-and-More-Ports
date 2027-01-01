@@ -1,19 +1,10 @@
-float pulse(float3 seat,float4 ripple,float time){
-    float age=time-ripple.z;
-    float d=length(seat.xz-ripple.xy)-age*11;
-    return ripple.w*exp(-d*d*.22-age*1.1)*2.6;
-}
 void main(float4 p:ATTR0,float4 normal:ATTR2,float4 seat:ATTR8,float4 rnd:ATTR9,
           float4 geo:ATTR10,float4 shirt:ATTR11,
-          uniform float4 vp[4],uniform float4 clock,uniform float4 rip[3],
+          uniform float4 vp[4],uniform float4 clock,
           uniform float4 accent,uniform float4 fog,uniform float4 hi,
           out float4 clip:POSITION,out float4 color:COLOR0,
           out float4 spec:TEXCOORD0,out float4 haze:TEXCOORD1){
-    float jump=abs(sin(clock.x*rnd.x+rnd.y))*(.1+clock.y*(.5+rnd.z));
-    float wave=max(0,sin(geo.x+clock.x*1.1));
-    float a=wave*wave,b=a*a;
-    jump+=a*b*b*b*geo.y;
-    jump+=pulse(seat.xyz,rip[0],clock.x)+pulse(seat.xyz,rip[1],clock.x)+pulse(seat.xyz,rip[2],clock.x);
+    float jump=rnd.x;
     float arms=saturate(jump*1.3+(rnd.w-.6)*1.4);
     float armY=.62+(p.y-.62)*arms;
     p.y+=p.w*((armY-p.y)*(1-clock.z)+clock.z*(.72+.12*arms));

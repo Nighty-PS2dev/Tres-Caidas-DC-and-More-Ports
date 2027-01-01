@@ -9,6 +9,9 @@ __pycache__/
 /assets/model.vpo
 /assets/world.vpo
 /assets/model.fpo
+/assets/combat.fpo
+/assets/fabric.fpo
+/assets/fabric_game.fpo
 
 /assets/rigid.vpo
 /assets/stands.vpo

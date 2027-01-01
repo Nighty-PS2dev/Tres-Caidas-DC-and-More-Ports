@@ -402,7 +402,7 @@ void compat_safe(Pixel *out,bool lobby,const bool *dirty){
     }
     int limit=684;
 #ifdef __PS3__
-    if(scale_submit(lobby))limit=456;
+    if(!dirty && scale_submit(lobby))limit=456;
 #endif
     for(int y=0;y<limit;y++){
         int sy=(2*y+1)*480/1368;

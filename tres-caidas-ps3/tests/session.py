@@ -4,8 +4,8 @@ from tempfile import TemporaryDirectory
 import subprocess
 
 import sys
-revision=next((n for n in (114,115,116,117) if "--base"+str(n) in sys.argv),118)
-src=Path("src" if revision==118 else f"build/base{revision+1}/src")
+revision=next((n for n in (114,115,116,117,118) if "--base"+str(n) in sys.argv),119)
+src=Path("src" if revision==119 else f"build/base{revision+1}/src")
 source = (src/"main.cpp").read_text(encoding="utf8")
 
 
@@ -396,13 +396,20 @@ with TemporaryDirectory(dir="build") as temp:
     folder = Path(temp).resolve()
     cpp = folder / "session.cpp"
     cpp.write_text(source, encoding="utf8")
-    exe = Path({114:"build/ref115.exe",115:"build/ref116b.exe",116:"build/ref117c.exe",117:"build/ref118.exe",118:"build/session118.exe"}[revision]).resolve()
+    exe = Path({114:"build/ref115.exe",115:"build/ref116b.exe",116:"build/ref117c.exe",117:"build/ref118.exe",118:"build/ref119.exe",119:"build/session119.exe"}[revision]).resolve()
+    control="--crowd118" in sys.argv
+    if control:
+        assert revision==119
+        exe=Path("build/isolated119.exe").resolve()
+    def unit(lib):
+        base=Path("build/base119/src") if control and lib=="crowd" else src
+        return str(base/(lib+".cpp"))
     prop=folder/"props.cpp"
     prop.write_text(props,encoding="utf8")
     libs = "account profile sim world cemetery math3d mesh arena rig tiles render compat crowd fx fighter ui canvas shop scenery"
     if "--run" not in sys.argv:
         subprocess.run(["g++", "-static", "-pthread", "-std=gnu++11", "-I"+str(src), "-O2", "-DTEST_SIMD", str(cpp), str(prop),
-                    *[str(src/(lib+".cpp")) for lib in libs.split()], "-o", str(exe)], check=True)
+                    *[unit(lib) for lib in libs.split()], "-o", str(exe)], check=True)
     # Fixture loading is relative to the working directory. Isolate save slots.
     (folder / "build").mkdir()
     import shutil

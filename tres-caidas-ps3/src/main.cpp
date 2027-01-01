@@ -1325,7 +1325,8 @@ int main(int argc, char **argv) {
         if(lobby && !accelerated)compat_begin(lobbyStage);
         u32 offset=curBuf*layerSize;
 #ifndef RSX_COMPAT
-        if(accelerated)gpu_scene(staging+offset,hybrid,mode==M_GAME?stageIndex:-1);
+        if(accelerated)gpu_scene(staging+offset,hybrid,mode==M_GAME?stageIndex:-1,
+            world.elapsed+banner_t,winner>=0?.9f:world.warning?.5f:0);
 #endif
         r_room_slot(curBuf,accelerated && vestidor);
         if(vestidor) r_dressing(account.dressChar,reduced?0.f:float(animationClock));
@@ -1436,14 +1437,14 @@ int main(int argc, char **argv) {
         font_begin();
         if(choosing){
             art::card(72,100,496,280,art::ink);
-            art::label(90,116,460,"TRES CAÍDAS   01.18   /   VÍDEO",art::yellow,art::Display);
+            art::label(90,116,460,"TRES CAÍDAS   01.19   /   VÍDEO",art::yellow,art::Display);
             const char *routes[]={"X    RSX + SPU + SKINNING GPU","TRIÁNGULO    PPU + RSX","CÍRCULO    PPU + DMA"};
             for(int i=0;i<3;i++){
                 art::card(100,170+51*i,440,40,i?UI_RO:art::pink);
                 art::label(115,180+51*i,410,routes[i],art::white,art::Slab);
             }
             art::label(90,320,460,"CUADRADO    PPU + SPU + DMA   /   PRUEBA");
-            art::label(90,355,460,"Intel HD 5500 con error mix   /   Círculo");
+            art::label(90,355,460,"Intel HD 5500 OpenGL   /   Círculo o Cuadrado");
         }
         if(mode==M_GAME && winner==-1)worldHud();
         if(mode==M_LOBBY && !account.page && !choosing){
@@ -1591,8 +1592,18 @@ int main(int argc, char **argv) {
             meter.end(timing::Scale,scaleStart);
             unsigned dmaStart=meter.now();
             __asm__ volatile("sync" ::: "memory");
-            rsxSetTransferData(context,GCM_TRANSFER_MAIN_TO_LOCAL,
-                               colorOffset[curBuf]+(18*1280+184)*4,width*4,sourceOffset+offset,912*4,912*4,684);
+            // Preserve each flip independently. Include the one-row ink halo
+            // already marked above and bridge short gaps to bound FIFO traffic.
+            auto changed=[&](int y){return !reuse || dirty[(2*y+1)*480/1368];};
+            for(int y=0;y<684;){
+                if(!changed(y)){++y;continue;}
+                int end=y+1;
+                for(int j=end;j<684 && j-end<8;j++)if(changed(j))end=j+1;
+                rsxSetTransferData(context,GCM_TRANSFER_MAIN_TO_LOCAL,
+                    colorOffset[curBuf]+((18+y)*1280+184)*4,width*4,
+                    sourceOffset+offset+y*912*4,912*4,912*4,end-y);
+                y=end;
+            }
             meter.end(timing::Dma,dmaStart);
         }
         // Spare space after the UI quad, owned by this flip. Restore

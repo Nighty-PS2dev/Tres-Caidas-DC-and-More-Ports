@@ -1,8 +1,17 @@
 // geometry.qT + characters.GE. Inputs are linear, lighting is per fragment.
 float4 main(float4 rgb:COLOR0,float4 pos:WPOS,float4 n:TEXCOORD0,
-            float4 v:TEXCOORD1,float4 bc:TEXCOORD2,float4 mode:TEXCOORD3):COLOR {
+            float4 v:TEXCOORD1,float4 bc:TEXCOORD2,float4 mode:TEXCOORD3
+#ifdef FABRIC
+            ,float3 cloth:TEXCOORD4,uniform sampler2D pattern:TEXUNIT1
+#endif
+            ):COLOR {
     float3 N=normalize(n.xyz),V=normalize(v.xyz),L=normalize(float3(5,19,11.5));
-    float3 base=rgb.rgb,shade=base*float3(.42,.25,.44);
+    float3 base=rgb.rgb;
+#ifdef FABRIC
+    float4 ink=tex2D(pattern,cloth.xy);
+    base=lerp(base,ink.rgb,ink.a*step(.5,cloth.z));
+#endif
+    float3 shade=base*float3(.42,.25,.44);
     float lit=smoothstep(.02,.62,max(0.0,dot(N,L)));
     float2 hp=float2(pos.x+pos.y,pos.y-pos.x)*.7071/3.0;
     float hd=length(frac(hp)-.5),hr=sqrt(max(0.0,1.0-lit))*.74;
@@ -17,7 +26,9 @@ float4 main(float4 rgb:COLOR0,float4 pos:WPOS,float4 n:TEXCOORD0,
     float fr=1-max(dot(N,V),0.0);
     float rim=smoothstep(.5,.68,fr)*smoothstep(.12,.6,abs(N.x))*smoothstep(-.75,.1,N.y);
     c=lerp(c,float3(1,.87137,.52712),rim*(.7+.25*mode.y));
-    c=lerp(lerp(light,ghost,mode.y),c,bc.w);
+#ifdef COMBAT
+    c=lerp(light,ghost,mode.y);
+#endif
     c=max(c,0.0);
     float3 srgb=lerp(12.92*c,1.055*pow(c,1.0/2.4)-.055,step(.0031308,c));
     return float4(srgb,1);

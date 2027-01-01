@@ -1,6 +1,6 @@
 // presentation.Yv. The mesh carries the palette, tile and trim colours.
 // Screen-space half-tone and light falloff remain continuous across faces.
-float4 main(float4 c:COLOR0, float4 pos:WPOS, float4 q:TEXCOORD0, float2 halo:TEXCOORD1,uniform sampler2D atlas:TEXUNIT0):COLOR {
+float4 main(float4 c:COLOR0, float4 pos:WPOS, float4 q:TEXCOORD0, float2 halo:TEXCOORD1,uniform sampler2D atlas:TEXUNIT1):COLOR {
     if(c.a<.5){
         float4 image=tex2D(atlas,c.xy);
         clip(image.a-.5);

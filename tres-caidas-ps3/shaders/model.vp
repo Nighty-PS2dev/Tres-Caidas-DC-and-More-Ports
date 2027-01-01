@@ -8,14 +8,14 @@ float smooth(float x){float a=sat(x);return a*a*(3-2*a);}
 float3 mix3(float3 a,float3 b,float t){return a+(b-a)*t;}
 void main(float3 pos:ATTR0,
 
-          float3 n:ATTR2,float3 rgb:ATTR3,
+          float3 n:ATTR2,float3 rgb:ATTR3,float4 uv:ATTR4,float2 mask:ATTR5,
           #ifndef WORLD_SPACE
           uniform float4 bones[3],
 #endif
           uniform float4 vp[4],uniform float4 eye,
           uniform float4 style,uniform float4 bounce,
           out float4 clip:POSITION,out float4 color:COLOR0,out float4 normal:TEXCOORD0,
-          out float4 view:TEXCOORD1,out float4 tint:TEXCOORD2,out float4 mode:TEXCOORD3){
+          out float4 view:TEXCOORD1,out float4 tint:TEXCOORD2,out float4 mode:TEXCOORD3,out float3 cloth:TEXCOORD4){
 #ifdef WORLD_SPACE
     float4 w=float4(pos,1);
     float3 N=n;
@@ -33,4 +33,5 @@ void main(float3 pos:ATTR0,
     view=float4(eye.xyz-w.xyz,1);
     tint=bounce;
     mode=style;
+    cloth=float3(uv.xy+(uv.zw-uv.xy)*style.z,mask.x+mask.y*bounce.w);
 }

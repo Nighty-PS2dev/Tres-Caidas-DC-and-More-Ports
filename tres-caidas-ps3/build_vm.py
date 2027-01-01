@@ -20,7 +20,7 @@ export PS3DEV=/usr/local/ps3dev
 export PSL1GHT=$PS3DEV
 export PATH=$PS3DEV/bin:$PS3DEV/ppu/bin:/bin:/usr/bin
 cd /game
-if make -j3 build/pkg/USRDIR/EBOOT.BIN; then
+if make -j3 build/dispatch.o build/gpu.o && make -j3 build/pkg/USRDIR/EBOOT.BIN; then
     echo BEGINOUT
     gzip -c build/pkg/USRDIR/EBOOT.BIN | base64
     echo ENDOUT
@@ -31,7 +31,7 @@ poweroff -f
 
 def write_image(path):
     # Append the sources to the uncompressed newc archive, before its trailer.
-    with path.open("wb") as out, (SDK / "base.img").open("rb") as base:
+    with gzip.open(path,"wb",compresslevel=1) as out, (SDK / "base.img").open("rb") as base:
         shutil.copyfileobj(base, out)
         entries = set()
 
@@ -84,6 +84,14 @@ def compile_game():
     run_vm()
 
 def compile_shaders():
+    for name, flags in [("fabric",[]),("fabric_game",["-DCOMBAT=1"])]:
+        subprocess.run([SDK/"rsx-cgc.exe",*flags,"-DFABRIC=1","-profile","rsx_fp","-bin",
+                        "-o","assets/"+name+".fpo","shaders/model.fp"],cwd=ROOT,check=True)
+    for shader in ("canvas.fp","layer.fp","flat.vp","canvas.vp"):
+        subprocess.run([SDK/"rsx-cgc.exe","-profile","rsx_"+shader[-2:],"-bin",
+                        "-o","assets/"+shader+"o","shaders/"+shader],cwd=ROOT,check=True)
+    subprocess.run([SDK/"rsx-cgc.exe","-DCOMBAT=1","-profile","rsx_fp","-bin",
+                    "-o","assets/combat.fpo","shaders/model.fp"],cwd=ROOT,check=True)
     for shader in ("rigid.vp","stands.vp","stands.fp"):
         subprocess.run([SDK/"rsx-cgc.exe","-profile","rsx_"+shader[-2:],"-bin",
                         "-o","assets/"+shader+"o","shaders/"+shader],cwd=ROOT,check=True)
@@ -97,15 +105,22 @@ def compile_shaders():
         subprocess.run([SDK/'rsx-cgc.exe',*flags,'-profile','rsx_'+profile,'-bin','-o',
                         f'assets/{name}.{profile}o',f'shaders/model.{profile}'],cwd=ROOT,check=True)
 
+    for name in ("model","combat","fabric","fabric_game","dressing","stands","canvas","layer"):
+        b=(ROOT/"assets"/(name+".fpo")).read_bytes()
+        if b[:8]!=b"RSXS\0\1\0\2" or not 2<=b[46]<=8:
+            raise ValueError("Invalid RSXS or register budget: "+name)
+        print(name,"FP registers",b[46],"bytes",int.from_bytes(b[16:20],"big"))
+
+
 def run_vm():
     with tempfile.TemporaryDirectory(dir=BUILD) as tmp:
         image = Path(tmp) / "vm.img"
         write_image(image)
         subprocess.run([SDK / "q/qemu-system-x86_64.exe", "-L", SDK / "q/share",
-                        "-m", "2800", "-smp", "3", "-cpu", "max", "-kernel", SDK / "kernel",
-                        "-initrd", image, "-append", "console=ttyS0 quiet panic=1 nokaslr",
+                        "-m", "1344", "-accel", "tcg,tb-size=64", "-smp", "3", "-cpu", "max", "-kernel", SDK / "kernel",
+                        "-initrd", image, "-append", "console=ttyS0 quiet rootfstype=ramfs panic=1 nokaslr",
                         "-display", "none", "-serial", "file:vm.log", "-no-reboot",
-                        "-nic", "none"], cwd=tmp, check=True, timeout=1800)
+                        "-nic", "none"], cwd=tmp, check=True, timeout=3600)
         log = (Path(tmp) / "vm.log").read_bytes()
         if "--spu-test" in sys.argv:
             print(log.decode(errors="replace"))
@@ -133,14 +148,14 @@ def package():
         shutil.copyfile(ROOT / "assets" / name, BUILD / "pkg/USRDIR" / name)
     app = "TCPS30001"
     template = (SDK / "psl1ght/tools/sfo_pkg/sfo.xml").read_text()
-    release = template.replace("01.00", "01.18")
+    release = template.replace("01.00", "01.19")
     (BUILD/"pkg.xml").write_text(release)
     run("sfo", "--title", "Tres Caidas PS3", "--appid", app, "-f",
         BUILD/"pkg.xml", BUILD/"pkg/PARAM.SFO")
     shutil.copyfile(ROOT/"assets/ICON0.PNG", BUILD/"pkg/ICON0.PNG")
     for kind, folder, suffix in (("FULL", "pkg", ""), ("PATCH", "patch", "-patch")):
         stage = BUILD / folder
-        target = f"build/tres-caidas-ps3-01.18{suffix}.pkg"
+        target = f"build/tres-caidas-ps3-01.19{suffix}.pkg"
         if kind == "PATCH":
             # The base is a bootable HDD title. Overlay its executable and
             # metadata without replacing its launcher with disc game data.
@@ -153,7 +168,7 @@ def package():
             for name in sorted(PATCH_FILES):
                 shutil.copyfile(BUILD/"pkg"/name, stage/name)
         fields = metadata((stage/"PARAM.SFO").read_bytes())
-        if classify(stage) != kind or fields["APP_VER"] != "01.18" or fields["BOOTABLE"] != 1:
+        if classify(stage) != kind or fields["APP_VER"] != "01.19" or fields["BOOTABLE"] != 1:
             raise ValueError(f"Invalid {kind} metadata")
         run("pkg", "--contentid", f"UP0001-{app}_00-TRESCAIDASPS3001", f"build/{folder}/", target)
         run("pkg", "-l", target)
