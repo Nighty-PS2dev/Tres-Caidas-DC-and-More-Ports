@@ -4,8 +4,9 @@ from tempfile import TemporaryDirectory
 import subprocess
 
 import sys
-base="--base114" in sys.argv
-src=Path("build/base115/src" if base else "src")
+legacy="--base114" in sys.argv
+base="--base115" in sys.argv
+src=Path("build/base115/src" if legacy else "build/base116/src" if base else "src")
 source = (src/"main.cpp").read_text(encoding="utf8")
 
 
@@ -259,6 +260,7 @@ replace("        ui_flush();", "    audio_shutdown();", """
         assert(r_fb()[240*640+320]!=0);
     }
     auto capture0108=[&](const char *path){
+        auto captureStart=std::chrono::steady_clock::now();
         int stage=account.page==6?-5:-3;
         screens::prepare(false,0,false,0,0,true);
         if(lobbyLayer && account.page!=6){preparePaper(stage);lobbyLayer(safePaper);}
@@ -305,6 +307,13 @@ replace("        ui_flush();", "    audio_shutdown();", """
         }
         static unsigned output[912*684];
         compat_safe(output,true);
+        if(getenv("TC_COMPARE")){
+            auto elapsed=std::chrono::duration_cast<std::chrono::microseconds>(
+                std::chrono::steady_clock::now()-captureStart).count();
+            unsigned hash=2166136261u;
+            for(unsigned pixel:output)hash=(hash^pixel)*16777619u;
+            printf("capture %s %lld %08x\\n",path,(long long)elapsed,hash);
+        }
         FILE *f=fopen(path,"wb");
         assert(f && fwrite(output,sizeof(output),1,f)==1);
         fclose(f);
@@ -384,7 +393,7 @@ with TemporaryDirectory(dir="build") as temp:
     folder = Path(temp).resolve()
     cpp = folder / "session.cpp"
     cpp.write_text(source, encoding="utf8")
-    exe = Path("build/ref115.exe" if base else "build/session115.exe").resolve()
+    exe = Path("build/ref115.exe" if legacy else "build/ref116b.exe" if base else "build/session116b.exe").resolve()
     prop=folder/"props.cpp"
     prop.write_text(props,encoding="utf8")
     libs = "account profile sim world cemetery math3d mesh arena rig tiles render compat crowd fx fighter ui canvas shop scenery"
