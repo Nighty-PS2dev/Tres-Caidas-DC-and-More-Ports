@@ -1579,6 +1579,7 @@ int main(int argc, char **argv) {
     if(submitted)while(gcmGetFlipStatus()!=0)usleep(200);
     for (int i = 0; i < 6; i++) fighter_free(&fs[i]);
     fighter_free(&pv);
+    compat_shutdown();
     audio_shutdown();
     sysUtilUnregisterCallback(0);
     ioPadEnd();

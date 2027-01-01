@@ -1,6 +1,12 @@
 #include "roster.h"
 #include "timing.h"
 #include <algorithm>
+#ifdef __PS3__
+#include <sys/sem.h>
+#include <sys/thread.h>
+#elif !defined(SERIAL_INK)
+#include <future>
+#endif
 namespace roster {
 Model models[6];
 Pixel *stage,*shopStage,*shopDetailStage,*names,*patterns;
@@ -53,6 +59,119 @@ void preparePaper(int star){
     cached=star;
     revision=lobbyRevision;
 }
+namespace {
+struct InkJob {
+    const Fighter &f;
+    const Model &m;
+    ScreenCache &cache;
+    const uint16_t *index;
+    unsigned count;
+#if !defined(__PS3__) && !defined(SERIAL_INK)
+    std::future<void> result;
+#endif
+    void start();
+    void wait();
+    void run(){
+        r_ink_begin();
+        for(int j=0;j<19;j++){
+            Mat4 clip;
+            mat4_mul(&clip,&r_projection_view(),&f.nodes[boneNode[j]].world);
+            const float *a=clip.m;
+            for(unsigned i=m.first[j];i<m.first[j+1];i++){
+                // geometry.wi: expand in model space before bone transforms.
+                const V3 &shell=cache.shell[i];
+                float cw=a[12]*shell.x+a[13]*shell.y+a[14]*shell.z+a[15];
+                Projected &ink=cache.ink[i];
+                if(cw<.12f || cw>60)ink.z=0;
+                else{
+                    float k=1/cw;
+                    ink.x=320+320*(a[0]*shell.x+a[1]*shell.y+a[2]*shell.z+a[3])*k;
+                    ink.y=240-240*(a[4]*shell.x+a[5]*shell.y+a[6]*shell.z+a[7])*k;
+                    ink.z=64*k;
+                    ink.edges=(pixelEdge(ink.y,480)<<16)|pixelEdge(ink.x,640);
+                }
+            }
+        }
+        for(unsigned i=0;i<count;i+=3){
+            const Projected &a=cache.ink[index[i]],&b=cache.ink[index[i+1]],&c=cache.ink[index[i+2]];
+            if(!a.z || !b.z || !c.z)continue;
+            if((b.x-a.x)*(c.y-a.y)<=(c.x-a.x)*(b.y-a.y))continue;
+            unsigned span=(a.edges^b.edges)|(a.edges^c.edges);
+            if(!(span>>16) || !(span&65535))continue;
+            r_ink_tri(a.x,a.y,a.z,b.x,b.y,b.z,c.x,c.y,c.z);
+        }
+    }
+};
+#ifdef __PS3__
+static sys_sem_t ready,done;
+static sys_ppu_thread_t worker;
+static InkJob *pending;
+static bool online;
+static void processInk(void*){
+    for(;;){
+        while(sysSemWait(ready,0)!=0){}
+        __sync_synchronize();
+        if(!pending)break;
+        pending->run();
+        __sync_synchronize();
+        sysSemPost(done,1);
+    }
+    sysThreadExit(0);
+}
+static bool launch(){
+    sys_sem_attr_t attr={};
+    attr.attr_protocol=SYS_SEM_ATTR_PROTOCOL;
+    attr.attr_pshared=SYS_SEM_ATTR_PSHARED;
+    if(sysSemCreate(&ready,&attr,0,1))return false;
+    if(!sysSemCreate(&done,&attr,0,1)){
+        static char name[]="TC outline";
+        if(!sysThreadCreate(&worker,processInk,nullptr,1000,65536,THREAD_JOINABLE,name))return true;
+        sysSemDestroy(done);
+    }
+    sysSemDestroy(ready);
+    return false;
+}
+#endif
+void InkJob::start(){
+#ifdef __PS3__
+    static bool tried=false;
+    if(!tried){online=launch();tried=true;}
+    if(online){
+        pending=this;
+        __sync_synchronize();
+        sysSemPost(ready,1);
+        return;
+    }
+#elif !defined(SERIAL_INK)
+    result=std::async(std::launch::async,&InkJob::run,this);
+    return;
+#endif
+    run();
+}
+void InkJob::wait(){
+#ifdef __PS3__
+    if(online){
+        while(sysSemWait(done,0)!=0){}
+        __sync_synchronize();
+    }
+#elif !defined(SERIAL_INK)
+    result.get();
+#endif
+}
+}
+void compat_shutdown(){
+#ifdef __PS3__
+    if(!online)return;
+    pending=nullptr;
+    __sync_synchronize();
+    sysSemPost(ready,1);
+    u64 status;
+    sysThreadJoin(worker,&status);
+    sysSemDestroy(done);
+    sysSemDestroy(ready);
+    online=false;
+#endif
+}
 bool compat_init(){return loadRoster();}
 void compat_begin(int star){
     preparePaper(star);
@@ -91,6 +210,10 @@ int compat_draw(const Fighter &f,float ghost,float rim,V3 eye){
     static BoneRanges ranges[6][2];
     BoneRanges &range=ranges[f.idx][far];
     if(!range.first[19] && !range.split(m,index,count))return 0;
+    // Submit before touching body projections. Ghost draws need no shell.
+    const bool outline=ghost<.5f;
+    InkJob job={f,m,cache,index,count};
+    if(outline)job.start();
     timer.end(timing::Skin,prep);
     for(int j=0;j<19;j++){
         unsigned skinStart=timer.now();
@@ -104,18 +227,6 @@ int compat_draw(const Fighter &f,float ghost,float rim,V3 eye){
             cache.valid[j]=true;
             for(unsigned i=m.first[j];i<m.first[j+1];i++){
                 const V3 &v=m.vertices[i].p;
-                // geometry.wi: expand in model space before bone transforms.
-                const V3 &shell=cache.shell[i];
-                float cw=a[12]*shell.x+a[13]*shell.y+a[14]*shell.z+a[15];
-                Projected &ink=cache.ink[i];
-                if(cw<.12f || cw>60)ink.z=0;
-                else{
-                    float k=1/cw;
-                    ink.x=320+320*(a[0]*shell.x+a[1]*shell.y+a[2]*shell.z+a[3])*k;
-                    ink.y=240-240*(a[4]*shell.x+a[5]*shell.y+a[6]*shell.z+a[7])*k;
-                    ink.z=64*k;
-                    ink.edges=(pixelEdge(ink.y,480)<<16)|pixelEdge(ink.x,640);
-                }
                 Projected &p=screen[i];
                 float w=a[12]*v.x+a[13]*v.y+a[14]*v.z+a[15];
                 if(w<.12f || w>60){p.z=0;continue;}
@@ -195,16 +306,9 @@ int compat_draw(const Fighter &f,float ghost,float rim,V3 eye){
         timer.end(timing::Raster,rasterStart);
     }
     unsigned inkStart=timer.now();
-    // Draw back faces only, after all bones, against the body depth.
-    if(ghost<.5f){
-        for(unsigned i=0;i<count;i+=3){
-            const Projected &a=cache.ink[index[i]],&b=cache.ink[index[i+1]],&c=cache.ink[index[i+2]];
-            if(!a.z || !b.z || !c.z)continue;
-            if((b.x-a.x)*(c.y-a.y)<=(c.x-a.x)*(b.y-a.y))continue;
-            unsigned span=(a.edges^b.edges)|(a.edges^c.edges);
-            if(!(span>>16) || !(span&65535))continue;
-            r_rast_tri(a.x,a.y,a.z,0xff1d0b1f,b.x,b.y,b.z,0,c.x,c.y,c.z,0,3);
-        }
+    if(outline){
+        job.wait();
+        r_ink_resolve();
     }
     timer.end(timing::Ink,inkStart);
     return count/3;

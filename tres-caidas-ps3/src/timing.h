@@ -1,6 +1,6 @@
 #pragma once
 #include <sys/time.h>
-// Single render thread. Intervals are PPU wall times, never GPU completion.
+// Main thread only. Ink includes worker wait and resolve. Intervals are PPU wall times, never GPU completion.
 namespace timing {
 enum Phase { Room, Skin, Light, Raster, Ink, UI, Scale, Dma, Count };
 struct Meter {

@@ -56,16 +56,27 @@ void r_fb_clear(void) {
 
 // All meshes and effects use flat shading. Walk half-open spans so shared
 // edges are covered exactly once, including translucent quads.
-void r_rast_tri(float x0, float y0, float z0, uint32_t color,
-                float x1, float y1, float z1, uint32_t,
-                float x2, float y2, float z2, uint32_t, int mode) {
-    if(batch){
-        float a[4],b[4],c[4];
-        screenPoint(a,x0,y0,z0);screenPoint(b,x1,y1,z1);screenPoint(c,x2,y2,z2);
-        if(mode==2)a[2]=b[2]=c[2]=.99999f;
-        batch->triangle(a,b,c,color);
-        return;
+// A monochrome outline needs only the closest shell sample. The worker
+// owns this plane until resolve, never reading the live scene or batch.
+alignas(128) static float shellDepth[W*H];
+static int inkLeft[H],inkRight[H];
+void r_ink_begin(){
+    std::fill_n(inkLeft,H,W);
+    std::fill_n(inkRight,H,0);
+}
+void r_ink_resolve(){
+    for(int y=0;y<H;y++){
+        int end=y*W+inkRight[y];
+        for(int i=y*W+inkLeft[y];i<end;i++){
+            if(shellDepth[i]>zbuf[i])fb[i]=0xff1d0b1f;
+            shellDepth[i]=0;
+        }
     }
+}
+template<bool ink>
+static inline void scan(float x0,float y0,float z0,uint32_t color,
+                       float x1,float y1,float z1,float x2,float y2,float z2,int mode){
+    float *depth=ink?shellDepth:zbuf;
     if (y0>y1) { std::swap(y0,y1); std::swap(x0,x1); std::swap(z0,z1); }
     if (y1>y2) { std::swap(y1,y2); std::swap(x1,x2); std::swap(z1,z2); }
     if (y0>y1) { std::swap(y0,y1); std::swap(x0,x1); std::swap(z0,z1); }
@@ -87,30 +98,34 @@ void r_rast_tri(float x0, float y0, float z0, uint32_t color,
         if(left>=right)continue;
         float z = z0+(fy-y0)*zSlope+(left+.5f-a)*dzdx;
         int i=y*W+left, stop=y*W+right;
+        if(ink){
+            inkLeft[y]=std::min(inkLeft[y],left);
+            inkRight[y]=std::max(inkRight[y],right);
+        }
         if (!mode || mode==3) {
 #if defined(__ALTIVEC__) || defined(TEST_SIMD)
             if(stop-i>=16){
                 typedef float Depth __attribute__((vector_size(16),may_alias));
                 typedef uint32_t Pixels __attribute__((vector_size(16),may_alias));
                 for(;i<stop && (i&3);++i,z+=dzdx)
-                    if(z>zbuf[i]){if(!mode)zbuf[i]=z;fb[i]=color;}
+                    if(z>depth[i]){if(!mode)depth[i]=z;if(!ink)fb[i]=color;}
                 Depth depths={z,z+dzdx,z+2*dzdx,z+3*dzdx};
                 Pixels fill={color,color,color,color};
                 for(;i+4<=stop;i+=4){
-                    Depth &old=*(Depth*)(zbuf+i);
+                    Depth &old=*(Depth*)(depth+i);
                     Pixels dst;
-                    memcpy(&dst,fb+i,16);
+                    if(!ink)memcpy(&dst,fb+i,16);
                     auto mask=depths>old;
                     if(!mode)old=mask?depths:old;
-                    dst=mask?fill:dst;
-                    memcpy(fb+i,&dst,16);
+                    if(!ink)dst=mask?fill:dst;
+                    if(!ink)memcpy(fb+i,&dst,16);
                     depths+=4*dzdx;
                 }
                 z=depths[0];
             }
 #endif
             for (;i<stop;++i,z+=dzdx)
-                if (z>zbuf[i]) { if(!mode)zbuf[i]=z; fb[i]=color; }
+                if (z>depth[i]) { if(!mode)depth[i]=z; if(!ink)fb[i]=color; }
         } else if (mode==1) {
             for (;i<stop;++i) fb[i]=blend_pixel(fb[i],color,color>>24);
         } else {
@@ -121,6 +136,22 @@ void r_rast_tri(float x0, float y0, float z0, uint32_t color,
             }
         }
     }
+}
+
+void r_ink_tri(float x,float y,float z,float u,float v,float w,float a,float b,float c){
+    scan<true>(x,y,z,0,u,v,w,a,b,c,0);
+}
+void r_rast_tri(float x0, float y0, float z0, uint32_t color,
+                float x1, float y1, float z1, uint32_t,
+                float x2, float y2, float z2, uint32_t, int mode) {
+    if(batch){
+        float a[4],b[4],c[4];
+        screenPoint(a,x0,y0,z0);screenPoint(b,x1,y1,z1);screenPoint(c,x2,y2,z2);
+        if(mode==2)a[2]=b[2]=c[2]=.99999f;
+        batch->triangle(a,b,c,color);
+        return;
+    }
+    scan<false>(x0,y0,z0,color,x1,y1,z1,x2,y2,z2,mode);
 }
 
 // Only the crossing path pays for Sutherland-Hodgman. Input x,y,w are

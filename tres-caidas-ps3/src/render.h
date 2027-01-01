@@ -92,4 +92,7 @@ inline uint32_t blend_pixel(uint32_t dst, uint32_t src, unsigned a) {
 int r_fb_w(void);
 int r_fb_h(void);
 
+void r_ink_begin();
+void r_ink_resolve();
+void r_ink_tri(float,float,float,float,float,float,float,float,float);
 #endif
