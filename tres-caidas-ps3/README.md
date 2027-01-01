@@ -5,6 +5,14 @@ El port usa C++11, PSL1GHT y el compilador PPU. La entrada está en
 la interfaz de la cuenta están en profile y account. Los objetos y ejecutables antiguos de la raíz y de
 `src` quedan fuera de la compilación. El identificador es `TCPS30001`.
 
+## Versión 01.15
+
+Instalar FULL o aplicar PATCH sobre FULL 01.14 (0d381dc).
+Círculo usa PPU y Cuadrado solicita la SPU con recuperación automática.
+SELECT muestra el diagnóstico. Los escenarios estáticos de los mapas
+2 a 6 usan índices y posiciones residentes al activar RSX.
+[Mediciones y límites de la validación](validation/0115/README.md).
+
 ## Versión 01.14
 
 Instalar FULL o aplicar PATCH sobre FULL 01.13 (10fa51e).

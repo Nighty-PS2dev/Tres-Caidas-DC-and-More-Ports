@@ -1,6 +1,15 @@
-# Tres Caídas PS3 · Inventario 01.14
+# Tres Caídas PS3 · Inventario 01.15
 
 **41 de 56 unidades funcionales completas (73,2 %), 15 parciales.**
+
+## Cambio 01.15 sobre 0d381dc
+
+La fila 29 conserva la población, los movimientos y los materiales de
+01.14. Se reutilizan las transformaciones de las extremidades y la
+profundidad del escenario. La comparación con el port anterior no
+acredita por sí sola paridad con el motor web. No se reclasifican filas.
+Continúan pendientes las interfaces panorámicas y el cierre de las
+15 unidades parciales. [Validación](validation/0115/README.md).
 
 ## Cambio 01.14 sobre 10fa51e
 
