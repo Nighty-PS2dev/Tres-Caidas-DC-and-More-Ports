@@ -133,7 +133,7 @@ static int paused_inf;          /* pausa de TIEMPO INFINITO (Terminar lucha) */
 static int belt_holder = -1;    /* ply con el cinturon (-1 nadie) */
 static int belt_on;             /* cinturon suelto cayendo/en el piso */
 static float belt_x, belt_y, belt_z, belt_vy, belt_in;
-static float round_over_t;      /* transicion entre rondas (cuenta atras) */
+static double round_over_t;      /* transicion entre rondas (cuenta atras) */
 static int round_winner = -1;   /* ganador de la ultima ronda */
 static int alive_left;          /* VIDAS: jugadores con vidas restantes */
 
@@ -1031,7 +1031,7 @@ int main(int argc, char **argv) {
                     for(int j=0;j<nply;j++)plys[j].sim=all[j];
                     if(gm_mode==GM_RONDAS && plys[falls.won].wins<gm_goal()){
                         round_winner=falls.won;
-                        round_over_t=2.4f;
+                        round_over_t=3.3;
                         audio_sfx(A_BELL,0,0);
                     }else match_end(falls.won);
                     break;
@@ -1091,13 +1091,17 @@ int main(int argc, char **argv) {
                     P->stretch = 1;
                 }
                 if (P->sim.dashT <= 0) P->stretch = 0;
-                if ((winner == p && banner_t > .8f) || (round_over_t>0 && round_winner==p)) {
+                if (((winner == p && banner_t > .9f) || (round_over_t>0 && 3.3-round_over_t>.9 && round_winner==p)) && P->sim.grounded) {
                     fighter_party(P->f,frame_dt,slots[P->slot].fest,cam_yaw);
                     P->f->nodes[N_ROOT].pos = v3(P->sim.x,0,P->sim.z);
                     rig_update(P->f->nodes,F_NODE_COUNT);
                 } else if (!paused_inf) fighter_animate(P->f, &P->sim, frame_dt);
             }
-            if(round_over_t>0 && (round_over_t-=frame_dt)<=0)reset_round(&tiles);
+            // loop.js advances the end clock starting on the following frame.
+            if(frozen && round_over_t>0 && (round_over_t-=frame_dt)<=0){
+                round_over_t=0;
+                reset_round(&tiles);
+            }
             if(winner!=-1)FallStep::restore(tiles);
             if(winner>=0 && plys[winner].sim.out){
                 Sim group[3];
@@ -1248,7 +1252,7 @@ int main(int argc, char **argv) {
                 subjects[p]={q.sim.x,q.sim.z,bool(q.sim.out||q.elim),bool(q.elim)};
             }
             bool end=winner>=0 || round_over_t>0;
-            bool close=end && (winner>=0?banner_t>.25f:round_over_t<2.15f);
+            bool close=end && (winner>=0?banner_t>.75f:3.3-round_over_t>.75);
             if(close && winner>=0)for(int p=0;p<nply;p++)subjects[p].out=p!=winner;
             Camera goal=frameRing(subjects,nply,close,!end && !reduced && world.elapsed<2?world.elapsed:-1);
             goal.eye=v3_add(goal.center,v3_scale(v3_sub(goal.eye,goal.center),cam_radius/11.5f));

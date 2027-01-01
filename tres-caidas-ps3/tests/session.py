@@ -35,7 +35,7 @@ replace("    while (!finished)", "        /* --- input", """
         CONT_CROSS,CONT_SQUARE,CONT_CROSS,CONT_START,CONT_TRIANGLE,
         CONT_CROSS,0,0,0,0,CONT_CROSS,0,0,0,0,0,0,0,0,0,0,0,0
     };
-    const unsigned length=sizeof(script)/sizeof(int);
+    const unsigned length=sizeof(script)/sizeof(int)+32;
     const unsigned local=length+12+35+7*20;
     for(unsigned tick=0;tick<local+12;tick++){
         using Clock=std::chrono::steady_clock;
@@ -72,7 +72,11 @@ replace("    while (!finished)", "        /* --- input", """
         }
         unsigned now=17+100*tick+(tick>=3?700:0);
         float frame_dt=.1f;
-        if(tick==31){winner=round_winner;banner_t=1;round_over_t=0;}
+        if(tick==64){
+            assert(round_over_t==0 && alive_left==3 && winner==-1);
+            assert(plys[round_winner].wins==1);
+            winner=round_winner;banner_t=1;
+        }
         if(tick==30){
             assert(mode==M_GAME && nply==3);
             for(int p=0;p<3;p++){
@@ -90,7 +94,7 @@ replace("        padInfo pinfo", "            ctrls[c].connected", """
         for(int c=0;c<3;c++){
             int connected=pinfo.status[c];
             st=&myst[c];
-            uint32_t btn=connected && tick<length?script[tick]:0;
+            uint32_t btn=connected && tick<sizeof(script)/sizeof(int)?script[tick]:0;
             if(padStep>=0){
                 const int actor[]={0,0,1,1,2,2,2,2,2,0,2,2};
                 const int command[]={CONT_CROSS,CONT_CROSS,CONT_CROSS,CONT_CROSS,
@@ -189,6 +193,8 @@ replace("        ui_flush();", "    audio_shutdown();", """
             assert(out && fwrite(screen,sizeof(screen),1,out)==1);
             fclose(out);
         }
+        if(tick>=30 && tick<63)assert(round_over_t>0);
+        if(tick==63)assert(round_over_t==0 && alive_left==3);
         if(tick==0)assert(option==0);
         if(tick==2)assert(!sound);
         if(tick==4)assert(shop && (photo.skin==3 || photo.skin==7));
