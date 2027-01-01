@@ -148,6 +148,11 @@ static const char *powerName(Power p) {
 
 static World world;
 static bool cameraCut=true;
+static float impulse;
+static bool quietCamera;
+static void cameraImpact(float strength){
+    impulse=clampf(impulse+strength*(quietCamera?.25f:1.f),0.f,1.f);
+}
 static int stageIndex;
 static int knockouts;
 static double played;
@@ -199,6 +204,7 @@ static void hit_hook(int atk_i, int vic_i, float power) {
     }
     Sim *vs = &plys[vic_i].sim;
     Sim *as = &plys[atk_i].sim;
+    cameraImpact(as->power==Power::Silla?.8f:.42f*power);
     audio_sfx(as->power==Power::Silla?A_CHAIR:A_HIT,plys[atk_i].ch,clampf(power,.2f,1.2f));
     float dx = vs->x - as->x, dz = vs->z - as->z;
     float d = sqrtf(dx * dx + dz * dz) + 1e-5f;
@@ -358,6 +364,7 @@ static void reset_round(Tiles *tiles) {
     crowdReset();
     memset(arena.waves,0,sizeof(arena.waves));
     cameraCut=true;
+    impulse=0;
     alive_left=nply;
     tiles_reset(tiles,stageIndex);
     for (int p = 0; p < nply; p++) {
@@ -613,6 +620,7 @@ int main(int argc, char **argv) {
         audio_frame();
         gettimeofday(&tv, NULL);
         unsigned long now = (unsigned long)(tv.tv_sec * 1000 + tv.tv_usec / 1000);
+        quietCamera=reduced;
         double frame_dt = (now - last_ms) / 1000.0;
         last_ms = now;
         if (frame_dt > 0.1) frame_dt = 0.1;
@@ -1038,6 +1046,7 @@ int main(int argc, char **argv) {
                 }
                 for (const auto &b : world.bombs)
                     if (b.on && b.fuse <= FIXED_DT && b.y >= -11) {
+                        cameraImpact(1.f);
                         fx_ko_burst(b.x, b.y, b.z, int(now));
                         audio_sfx(A_BOOM, 0, 1);
                     }
@@ -1252,15 +1261,24 @@ int main(int argc, char **argv) {
                 subjects[p]={q.sim.x,q.sim.z,bool(q.sim.out||q.elim),bool(q.elim)};
             }
             bool end=winner>=0 || round_over_t>0;
-            bool close=end && (winner>=0?banner_t>.75f:3.3-round_over_t>.75);
+            bool close=end && (winner>=0?banner_t>.25f:3.3-round_over_t>.25);
             if(close && winner>=0)for(int p=0;p<nply;p++)subjects[p].out=p!=winner;
             Camera goal=frameRing(subjects,nply,close,!end && !reduced && world.elapsed<2?world.elapsed:-1);
             goal.eye=v3_add(goal.center,v3_scale(v3_sub(goal.eye,goal.center),cam_radius/11.5f));
             if(cameraCut || reduced){tracked=goal;cameraCut=false;}
-            float k=1-expf(-(end?4.5f:3.4f)*frame_dt);
+            float k=1-expf(-(end?4.5f:world.elapsed<2?2.8f:3.4f)*frame_dt);
             tracked.eye=v3_add(tracked.eye,v3_scale(v3_sub(goal.eye,tracked.eye),k));
             tracked.center=v3_add(tracked.center,v3_scale(v3_sub(goal.center,tracked.center),k));
             cam=tracked;
+            // runtime.jy adds displacement after interpolation, never to the target.
+            impulse=fmaxf(0.f,impulse-float(frame_dt)*2.1f);
+            if(impulse>0){
+                float amplitude=impulse*impulse*.55f;
+                double seconds=now*.001;
+                cam.eye.x+=sin(seconds*61)*amplitude;
+                cam.eye.y+=sin(seconds*73+1)*amplitude;
+                cam.eye.z+=sin(seconds*67+2)*amplitude*.6f;
+            }
             cam_yaw=atan2f(cam.eye.x-cam.center.x,cam.eye.z-cam.center.z);
         } else if(shopDetail || vestidor){
             // presentation.js Yv.fit(), measured at the native 640x480
@@ -1418,7 +1436,7 @@ int main(int argc, char **argv) {
         font_begin();
         if(choosing){
             art::card(72,100,496,280,art::ink);
-            art::label(90,116,460,"TRES CAÍDAS   01.16   /   VÍDEO",art::yellow,art::Display);
+            art::label(90,116,460,"TRES CAÍDAS   01.17   /   VÍDEO",art::yellow,art::Display);
             const char *routes[]={"X    PPU + RSX","TRIÁNGULO    RSX + SKINNING GPU","CÍRCULO    PPU + DMA"};
             for(int i=0;i<3;i++){
                 art::card(100,170+51*i,440,40,i?UI_RO:art::pink);
