@@ -69,8 +69,8 @@ void r_rast_tri(float x0, float y0, float z0, uint32_t color,
     if (y0>y1) { std::swap(y0,y1); std::swap(x0,x1); std::swap(z0,z1); }
     if (y1>y2) { std::swap(y1,y2); std::swap(x1,x2); std::swap(z1,z2); }
     if (y0>y1) { std::swap(y0,y1); std::swap(x0,x1); std::swap(z0,z1); }
-    int top = std::max(0, int(ceilf(y0-.5f)));
-    int end = std::min(H, int(ceilf(y2-.5f)));
+    int top = pixelEdge(y0,H);
+    int end = pixelEdge(y2,H);
     if (top >= end) return;
     float area = (x1-x0)*(y2-y0)-(x2-x0)*(y1-y0);
     if (fabsf(area)<1e-7f) return;
@@ -82,8 +82,9 @@ void r_rast_tri(float x0, float y0, float z0, uint32_t color,
         float fy = y+.5f;
         float a = x0+(fy-y0)*longSlope;
         float b = fy<y1 ? x0+(fy-y0)*upper : x1+(fy-y1)*lower;
-        int left = std::max(0,int(ceilf(std::min(a,b)-.5f)));
-        int right = std::min(W,int(ceilf(std::max(a,b)-.5f)));
+        int left = pixelEdge(std::min(a,b),W);
+        int right = pixelEdge(std::max(a,b),W);
+        if(left>=right)continue;
         float z = z0+(fy-y0)*zSlope+(left+.5f-a)*dzdx;
         int i=y*W+left, stop=y*W+right;
         if (!mode || mode==3) {

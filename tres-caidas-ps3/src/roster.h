@@ -14,7 +14,7 @@ struct Bone {uint32_t count; V3 bind;};
 struct Source {uint32_t vertices,indices; Bone joint[19];};
 struct Vertex {V3 p,n,color;};
 struct Dress {float mask[4],uv[4];};
-struct Projected {float x,y,z;Pixel color;};
+struct Projected {float x,y,z;unsigned edges;};
 struct Model {
     Source *source;
     Vertex *vertices;

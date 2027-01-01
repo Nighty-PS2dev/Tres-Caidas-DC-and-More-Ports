@@ -26,6 +26,15 @@ struct SceneBatch {
 };
 void r_room_slot(int index,bool room);
 void r_set_batch(SceneBatch *batch);
+// First pixel centre at or beyond an edge. Clamp before conversion so
+// off-screen triangles never produce invalid row indices.
+inline int pixelEdge(float x,int limit){
+    float v=x-.5f;
+    if(v<=0)return 0;
+    if(v>=limit)return limit;
+    int whole=int(v);
+    return whole+(v>whole);
+}
 void r_rast_tri(float x0, float y0, float z0, uint32_t a0,
                 float x1, float y1, float z1, uint32_t a1,
                 float x2, float y2, float z2, uint32_t a2, int mode);

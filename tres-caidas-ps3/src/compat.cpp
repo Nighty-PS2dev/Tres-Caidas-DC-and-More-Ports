@@ -104,6 +104,7 @@ int compat_draw(const Fighter &f,float ghost,float rim,V3 eye){
                     ink.x=320+320*(a[0]*shell.x+a[1]*shell.y+a[2]*shell.z+a[3])*k;
                     ink.y=240-240*(a[4]*shell.x+a[5]*shell.y+a[6]*shell.z+a[7])*k;
                     ink.z=64*k;
+                    ink.edges=(pixelEdge(ink.y,480)<<16)|pixelEdge(ink.x,640);
                 }
                 Projected &p=screen[i];
                 float w=a[12]*v.x+a[13]*v.y+a[14]*v.z+a[15];
@@ -112,6 +113,7 @@ int compat_draw(const Fighter &f,float ghost,float rim,V3 eye){
                 p.x=320+320*(a[0]*v.x+a[1]*v.y+a[2]*v.z+a[3])*inv;
                 p.y=240-240*(a[4]*v.x+a[5]*v.y+a[6]*v.z+a[7])*inv;
                 p.z=64*inv;
+                p.edges=(pixelEdge(p.y,480)<<16)|pixelEdge(p.x,640);
             }
         }
         timer.end(timing::Skin,skinStart);
@@ -164,11 +166,8 @@ int compat_draw(const Fighter &f,float ghost,float rim,V3 eye){
                 continue;
             }
             if((q.x-p.x)*(r.y-p.y)>=(r.x-p.x)*(q.y-p.y))continue;
-            auto empty=[](float a,float b,float c){
-                float edge=ceilf(a-.5f);
-                return edge==ceilf(b-.5f) && edge==ceilf(c-.5f);
-            };
-            if(empty(p.y,q.y,r.y)||empty(p.x,q.x,r.x))continue;
+            unsigned span=(p.edges^q.edges)|(p.edges^r.edges);
+            if(!(span>>16) || !(span&65535))continue;
             visible[used++]=i;
             if(used==256)flush();
         }
@@ -182,8 +181,8 @@ int compat_draw(const Fighter &f,float ghost,float rim,V3 eye){
             const Projected &a=cache.ink[index[i]],&b=cache.ink[index[i+1]],&c=cache.ink[index[i+2]];
             if(!a.z || !b.z || !c.z)continue;
             if((b.x-a.x)*(c.y-a.y)<=(c.x-a.x)*(b.y-a.y))continue;
-            float row=ceilf(a.y-.5f);
-            if(row==ceilf(b.y-.5f) && row==ceilf(c.y-.5f))continue;
+            unsigned span=(a.edges^b.edges)|(a.edges^c.edges);
+            if(!(span>>16) || !(span&65535))continue;
             r_rast_tri(a.x,a.y,a.z,0xff1d0b1f,b.x,b.y,b.z,0,c.x,c.y,c.z,0,3);
         }
     }
