@@ -2,6 +2,8 @@
 #include "fighter.h"
 #include <cstdio>
 #include <cassert>
+#include <cstdlib>
+#include <initializer_list>
 
 int main(int argc,char **){
     if(argc>1){
@@ -43,6 +45,38 @@ int main(int argc,char **){
             printf("%.9g",f.t);
             for(float a:f.cur)printf(" %.9g",a);
             printf(" %.9g %.9g %.9g %.9g %.9g %.9g %.9g\n",f.hipCur,f.sq,f.eyeCur,f.eyeRight,f.browCur,f.jawCur,f.nodes[N_TAIL].rot.z);
+        }
+    }
+    // Supply the same random stream to the original face controller.
+    srand(113);
+    for(int j=0;j<512;j++)printf("%.9g ",float(rand())/RAND_MAX);
+    puts("");
+    srand(113);
+    for(int i=0;i<6;i++){
+        Fighter f;
+        fighter_build(&f,i);
+        for(int k=0;k<12*12*2;k++){
+            int j=(k&1)?(k/2)%12:k/24;
+            Sim s={};
+            s.scale=1.25f;s.inv=.55f;s.yaw=j*.62f;
+            s.vx=3;s.vz=4;s.vy=j==9?-3:3;
+            s.grounded=j==0;
+            if(j==1)s.dashT=.1f;
+            if(j==2)s.slam=1;
+            if(j==3)s.stun=.2f;
+            if(j==4)s.flat=.08f;
+            if(j==5)s.out=1;
+            if(j==6)s.power=Power::Silla;
+            if(j==7)s.knock=.06f;
+            if(j==10)s.y=-.7f;
+            if(j==11)s.flat=.18f;
+            fighter_animate(&f,&s,k%3?.015625f:.0390625f);
+            printf("%.9g",f.t);
+            for(float a:f.cur)printf(" %.9g",a);
+            for(float a:{f.hipCur,f.sq,f.yaw,f.nodes[N_ROOT].scl.y,f.blinkT,f.blinkV,
+                f.nodes[N_EYEL].scl.y,f.nodes[N_EYER].scl.y,f.nodes[N_BROW].rot.x,
+                f.nodes[N_JAW].scl.y,f.nodes[N_TAIL].rot.z})printf(" %.9g",a);
+            puts("");
         }
     }
     for(int bits=0;bits<32;bits++){

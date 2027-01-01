@@ -271,12 +271,7 @@ void fighter_animate(Fighter *f, Sim *s, float dt) {
     /* face(a): parpadeo + expresion */
     face(f,dt,eyeT,brow,jaw);
 
-    /* invulnerable: parpadeo del cuerpo entero */
-    if (s->inv > 0) {
-        int vis = sinf(s->inv * 20.0f) > 0 ? 1 : 0;
-        if (!vis) N[N_ROOT].scl = v3(0.001f, 0.001f, 0.001f);
-    }
-
+    // gm.update keeps the pose during hit immunity. Respawn visibility is handled by the scene.
     rig_update(f->nodes, F_NODE_COUNT);
 }
 

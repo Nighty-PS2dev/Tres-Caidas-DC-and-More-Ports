@@ -33,6 +33,29 @@ for(let i=0;i<6;i++)for(let action=0;action<=6;action++){
         check([...HE.flatMap(id=>f.cur.slice(3*id,3*id+3)),f.b[0].position.y,f.sq,f.fc.cL,f.fc.cR,f.fc.cb,f.fc.cj,f.b[16].rotation.z],1);
     }
 }
+const random=rows[line++].trim().split(' ').map(Number),originalRandom=Math.random;
+let consumed=0,blinks=0;
+Math.random=()=>random[consumed++];
+for(let i=0;i<6;i++){
+    const f=Object.assign(new Rig(),{i,b:Array.from({length:19},node),cur:Array(57).fill(0),tgt:Array(57).fill(0),
+        fc:{tb:1+i*.7,bl:0,cL:1,cR:1,cx:0,cy:0,cb:0,cj:0,ez:0,vz:0,ex:0,vx:0,lz:0,ly:.6,lx:0},
+        group:node(),squash:node(),chair:{},look:.1,sq:1,sqv:0,phase:0,yaw:0});
+    f.b[0].position.y=.6;
+    for(let k=0;k<288;k++){
+        const j=k%2?(k>>1)%12:Math.floor(k/24),dt=k%3?.015625:.0390625;
+        const t=Number(rows[line].split(' ')[0]),y=j===10?-.7:0;
+        f.update({scale:1.25,inv:.55,yaw:j*.62,y,vx:3,vz:4,vy:j===9?-3:3,grounded:j===0,
+            dashT:j===1?.1:0,slam:j===2,stun:j===3?.2:0,flat:j===4?.08:j===11?.18:0,
+            out:j===5,pu:j===6?2:-1,knock:j===7?.06:0},0,y,0,t,dt);
+        if(f.fc.bl>0)blinks++;
+        check([...HE.flatMap(id=>f.cur.slice(3*id,3*id+3)),f.b[0].position.y,f.sq,f.yaw,
+            1.25*f.squash.scale.y,f.fc.tb,f.fc.bl,f.b[8].scale.y,f.b[9].scale.y,
+            f.b[12].rotation.x,f.b[13].scale.y,f.b[16].rotation.z],1);
+    }
+}
+Math.random=originalRandom;
+assert(blinks && consumed<random.length);
+console.log({blinks,consumed});
 const __dependencies={Ut:{aspect:4/3},pi:{respawn:true}},ts=vec(),Vs=vec();
 let He,Li,es=.75;
 const frame=eval('('+read('runtime').match(/function F3\(\).*$/m)[0]+')');
