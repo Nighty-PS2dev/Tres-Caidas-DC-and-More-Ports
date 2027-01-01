@@ -86,13 +86,13 @@ void r_rast_tri(float x0, float y0, float z0, uint32_t color,
         int right = std::min(W,int(ceilf(std::max(a,b)-.5f)));
         float z = z0+(fy-y0)*zSlope+(left+.5f-a)*dzdx;
         int i=y*W+left, stop=y*W+right;
-        if (!mode) {
+        if (!mode || mode==3) {
 #if defined(__ALTIVEC__) || defined(TEST_SIMD)
             if(stop-i>=16){
                 typedef float Depth __attribute__((vector_size(16),may_alias));
                 typedef uint32_t Pixels __attribute__((vector_size(16),may_alias));
                 for(;i<stop && (i&3);++i,z+=dzdx)
-                    if(z>zbuf[i]){zbuf[i]=z;fb[i]=color;}
+                    if(z>zbuf[i]){if(!mode)zbuf[i]=z;fb[i]=color;}
                 Depth depths={z,z+dzdx,z+2*dzdx,z+3*dzdx};
                 Pixels fill={color,color,color,color};
                 for(;i+4<=stop;i+=4){
@@ -100,7 +100,7 @@ void r_rast_tri(float x0, float y0, float z0, uint32_t color,
                     Pixels dst;
                     memcpy(&dst,fb+i,16);
                     auto mask=depths>old;
-                    old=mask?depths:old;
+                    if(!mode)old=mask?depths:old;
                     dst=mask?fill:dst;
                     memcpy(fb+i,&dst,16);
                     depths+=4*dzdx;
@@ -109,9 +109,7 @@ void r_rast_tri(float x0, float y0, float z0, uint32_t color,
             }
 #endif
             for (;i<stop;++i,z+=dzdx)
-                if (z>zbuf[i]) { zbuf[i]=z; fb[i]=color; }
-        } else if(mode==3){
-            for(;i<stop;++i,z+=dzdx)if(z>zbuf[i])fb[i]=color;
+                if (z>zbuf[i]) { if(!mode)zbuf[i]=z; fb[i]=color; }
         } else if (mode==1) {
             for (;i<stop;++i) fb[i]=blend_pixel(fb[i],color,color>>24);
         } else {

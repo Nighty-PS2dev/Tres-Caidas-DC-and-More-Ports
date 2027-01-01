@@ -150,7 +150,31 @@ void labelScaled(int x,int y,int width,const char *p,unsigned color,Face face,bo
         int id=fonts[face]+next(p);
         const Sprite &s=sprites[id];
         int gw=std::max(1,int(s.w*k+.5f)),gh=std::max(1,int(s.h*k+.5f));
-        blit(id,x+int(at*k+.5f)-2,y,gw,gh,color,0,640);
+        int ox=x+int(at*k+.5f)-2;
+        if(gw==s.w && gh==s.h)blit(id,ox,y,gw,gh,color,0,640);
+        else if(s.w && s.h){
+            // Filter glyph coverage only. RGB comes from the requested ink.
+            uiDirty=true;
+            const unsigned *src=pixels+s.offset;
+            auto coord=[](int i,int size,int target){
+                return std::max(0,std::min((size-1)*256,(2*i+1)*128*size/target-128));
+            };
+            for(int j=std::max(0,-y);j<gh && y+j<480;j++){
+                int v=coord(j,s.h,gh),fy=v&255;
+                const unsigned *a=src+(v>>8)*s.w;
+                const unsigned *b=(v>>8)+1<s.h?a+s.w:a;
+                unsigned *dst=r_fb()+(y+j)*640;
+                for(int i=std::max(0,-ox);i<gw && ox+i<640;i++){
+                    int u=coord(i,s.w,gw),ix=u>>8,fx=u&255;
+                    int right=std::min(ix+1,int(s.w)-1);
+                    auto sample=[&](const unsigned *row){
+                        return (row[ix]>>24)*(256-fx)+(row[right]>>24)*fx;
+                    };
+                    unsigned alpha=(sample(a)*(256-fy)+sample(b)*fy+32768)>>16;
+                    if(alpha)dst[ox+i]=blend_pixel(dst[ox+i],color,alpha);
+                }
+            }
+        }
         at+=s.advance;
     }
 }

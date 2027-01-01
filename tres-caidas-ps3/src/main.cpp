@@ -18,6 +18,7 @@
 #include <string.h>
 #include <sys/time.h>
 #include "timing.h"
+#include "vest_overlay.h"
 #include <io/pad.h>
 #include <rsx/rsx.h>
 #include <sysutil/video.h>
@@ -1437,10 +1438,13 @@ int main(int argc, char **argv) {
             draw.fade-=frame_dt;
         }
         if(mode==M_LOBBY&&!choosing){
+            if(!accelerated && vestidor && !art::celebrating())vestOverlay(account,vestPhoto.idx);
 #ifndef RSX_COMPAT
-            if(!reuseVest)
+            else if(!reuseVest)
+#else
+            else
 #endif
-            account.draw(vestidor?vestPhoto.idx:shop?photo.idx:display[featured]);
+                account.draw(vestidor?vestPhoto.idx:shop?photo.idx:display[featured]);
             if(option>=0){
                 const char *labels[]={"Música","Efectos y público","Movimiento reducido","Intercambiar X y O","Luces del escenario","Ruta de vídeo"};
                 bool values[]={music,sound,reduced,swapButtons,prefs.beams};

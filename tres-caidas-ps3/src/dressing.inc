@@ -159,12 +159,26 @@ static void podium(unsigned a,unsigned b,unsigned c){
             quad(p,u,v,q,((i*36/56)&1)?alt:col);p=u;q=v;
         }
     };
-    const unsigned gold=0xffbc20;
-    band(0,-.34f,1.384f,-.34f,c,c);
+    // presentation.Yv mixes palette colours in linear light.
+    auto mixLinear=[](unsigned x,unsigned y,float gain,float weight){
+        unsigned out=0;
+        for(int shift:{0,8,16}){
+            auto linear=[&](unsigned c){
+                float v=((c>>shift)&255)/255.f;
+                return v<=.04045f?v/12.92f:powf((v+.055f)/1.055f,2.4f);
+            };
+            float v=linear(x)*gain*(1-weight)+linear(y)*weight;
+            float s=v<=.0031308f?v*12.92f:1.055f*powf(v,1/2.4f)-.055f;
+            out|=unsigned(255*s+.5f)<<shift;
+        }
+        return out;
+    };
+    const unsigned gold=0xffc216,top=mixLinear(c,a,1,.35f);
+    band(0,-.34f,1.384f,-.34f,top,top);
     band(1.384f,-.34f,1.416f,-.34f,gold,gold);
-    band(1.416f,-.34f,1.46f,-.34f,a,a);
+    band(1.416f,-.34f,1.46f,-.34f,top,top);
     band(1.46f,-.34f,1.46f,-.36f,a,a);
-    band(1.46f,-.36f,1.48f,-.46f,a,c);
+    band(1.46f,-.36f,1.48f,-.46f,mixLinear(c,a,.8f,0),mixLinear(c,a,.8f,.75f));
     band(1.52f,-.46f,1.54f,-.51f,gold,gold);
     band(1.48f,-.46f,1.52f,-.46f,gold,gold);
     for(int i=0;i<16;i++){
@@ -189,8 +203,23 @@ static void podium(unsigned a,unsigned b,unsigned c){
         tri(v3(0,.002f,0),prev,next,c);prev=next;
     }
     for(int j=0;j<24;j++){
-        V3 p=ring(1.05f,-.11f,j*6.2831853f/24);
-        disk(p.x,p.y,p.z,.042f,0xffde82);
+        // Mount the rings on the cylinder, not parallel to the back wall.
+        float t=j*6.2831853f/24;
+        V3 axis=v3(cosf(t),0,-sinf(t));
+        auto lens=[&](float radius,float offset,unsigned color){
+            V3 center=ring(offset,-.11f,t);
+            V3 prev=v3_add(center,v3_scale(axis,radius));
+            for(int i=1;i<=12;i++){
+                float angle=i*.523598776f;
+                V3 next=v3_add(center,v3_scale(axis,radius*cosf(angle)));
+                next.y+=radius*sinf(angle);
+                tri(center,prev,next,color);
+                prev=next;
+            }
+        };
+        lens(.054f,1.043f,0x40172b);
+        lens(.044f,1.047f,0xffbb45);
+        lens(.032f,1.051f,0xfff4c4);
     }
 }
 }
