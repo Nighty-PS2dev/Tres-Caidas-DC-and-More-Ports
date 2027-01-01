@@ -85,6 +85,10 @@ endif
 	python tests/fixtures.py
 	$(HOST_CXX) -O2 -std=gnu++11 -Isrc -DTEST_SIMD tests/geometry.cpp src/compat.cpp $(HOST_SRCS) -o build/geometry_test.exe
 	./build/geometry_test.exe
+	$(HOST_CXX) -O2 -std=gnu++11 -Isrc -DTEST_SIMD tests/room110.cpp src/compat.cpp $(HOST_SRCS) -o build/room110.exe
+	./build/room110.exe
+	$(HOST_CXX) -O2 -std=gnu++11 -Isrc -DTEST_SIMD tests/view110.cpp src/compat.cpp src/account.cpp src/profile.cpp src/canvas.cpp src/shop.cpp src/ui.cpp $(HOST_SRCS) -o build/view110.exe
+	./build/view110.exe
 
 clean:
 	rm -f $(OBJS) $(OBJS:.o=.d) $(TARGET).elf $(TARGET).self $(TARGET).pkg build/pkg/USRDIR/EBOOT.BIN build/combat_test.exe
@@ -101,7 +105,7 @@ assets/vest.bin: vest_pack.py $(wildcard assets/vest/*)
 pkg: build/pkg/USRDIR/EBOOT.BIN assets/ICON0.PNG assets/vest.bin
 	cp assets/*.argb assets/*.bin build/pkg/USRDIR/
 	cp assets/ICON0.PNG build/pkg/
-	sed 's/01[.]00/01.09/g' $(PS3DEV)/bin/sfo.xml > build/pkg.xml
+	sed 's/01[.]00/01.10/g' $(PS3DEV)/bin/sfo.xml > build/pkg.xml
 	$(PS3DEV)/bin/sfo --title "$(TITLE)" --appid "$(APPID)" -f build/pkg.xml build/pkg/PARAM.SFO
 	$(PS3DEV)/bin/pkg --contentid $(CONTENTID) build/pkg/ $(TARGET).pkg
 	$(PS3DEV)/bin/package_finalize $(TARGET).pkg
