@@ -24,6 +24,7 @@ struct SceneBatch {
     unsigned count,capacity,dropped;
     void triangle(const float *a,const float *b,const float *c,uint32_t color);
 };
+unsigned r_room_wings(unsigned *dst,unsigned previous);
 void r_room_slot(int index,bool room);
 void r_set_batch(SceneBatch *batch);
 // First pixel centre at or beyond an edge. Clamp before conversion so

@@ -229,7 +229,12 @@ void gpu_begin(u32 target,bool lobby,int star,int slot,u32 *pixels,u32 address){
             }
             alignas(16) float sun[4];
             r_dressing_sun(sun);
-            rsxLoadVertexProgramParameterBlock(ctx,0,4,r_projection_view().m);
+            Mat4 wide=r_projection_view();
+            for(int i=0;i<4;i++)wide.m[i]*=.75f;
+            float full[]={608,-H*.5f,.5f,0};
+            rsxSetViewport(ctx,32,Y,1216,H,0,1,full,bias);
+            rsxSetScissor(ctx,32,Y,1216,H);
+            rsxLoadVertexProgramParameterBlock(ctx,0,4,wide.m);
             rsxLoadVertexProgramParameterBlock(ctx,4,1,sun);
             if(roomReady){
                 gcmTexture tex={};
@@ -253,7 +258,11 @@ void gpu_begin(u32 target,bool lobby,int star,int slot,u32 *pixels,u32 address){
         bind(3,address+16,32,4,GCM_LOCATION_CELL);
         rsxDrawVertexArray(ctx,GCM_TYPE_TRIANGLES,0,opaqueEnd);
         gpu_draws++;
-        if(room)rsxTextureControl(ctx,0,0,0,0,GCM_TEXTURE_MAX_ANISO_1);
+        if(room){
+            rsxTextureControl(ctx,0,0,0,0,GCM_TEXTURE_MAX_ANISO_1);
+            rsxSetViewport(ctx,X,Y,W,H,0,1,scale,bias);
+            rsxSetScissor(ctx,X,Y,W,H);
+        }
     }
     rsxSetDepthFunc(ctx,GCM_LESS);
     rsxSetFrontFace(ctx,GCM_FRONTFACE_CCW);

@@ -41,6 +41,16 @@ int main(){
         if(i==0){
             FILE *file=fopen("build/view110.bgra","wb");assert(file);
             fwrite(r_fb(),4,640*480,file);fclose(file);
+            std::vector<unsigned> wings(2*152*684);
+            unsigned generation=r_room_wings(wings.data(),0);
+            assert(generation && r_room_wings(nullptr,generation)==generation);
+            file=fopen("build/wide110.bgra","wb");assert(file);
+            for(int y=0;y<684;y++){
+                fwrite(wings.data()+y*152,4,152,file);
+                fwrite(out.data()+y*912,4,912,file);
+                fwrite(wings.data()+(684+y)*152,4,152,file);
+            }
+            fclose(file);
         }
     }
     m.finish(60);

@@ -234,37 +234,9 @@ namespace dressing {
 struct Slot { FlatVertex *data; unsigned end; int key; };
 static Slot slots[2]={};
 static int retained=-1;
-}
-void r_room_slot(int index,bool room){
-    dressing::retained=room?index:-1;
-    if(!room)dressing::slots[index]={};
-}
-void r_dressing(int fighter,float time){
-    using namespace dressing;
-    // Software stores both colour and reciprocal depth so moving paper and
-    // the doll still occlude correctly. RSX keeps world vertices per flip.
-    alignas(128) static unsigned background[640*480];
-    alignas(128) static float depth[640*480];
-    static Mat4 camera;
-    static int paletteKey=-1;
-    Slot *slot=nullptr;
-    if(batch && !batch->count && retained>=0){
-        slot=&slots[retained];
-        if(slot->data==batch->data && slot->key==fighter && slot->end<=batch->capacity){
-            batch->count=slot->end;
-            flags(time);
-            return;
-        }
-    }else if(!batch){
-        if(paletteKey==fighter && !memcmp(&camera,&s_vp,sizeof(camera))){
-            memcpy(fb,background,sizeof(background));
-            memcpy(zbuf,depth,sizeof(depth));
-            flags(time);
-            return;
-        }
-        memset(fb,0,sizeof(background));
-        memset(zbuf,0,sizeof(depth));
-    }
+alignas(128) static unsigned wings[2*684*152];
+static unsigned generation;
+static void staticRoom(int fighter){
     const unsigned palette[][3]={
         {0xff4b97,0xffd3e2,0xa90f4f},
         {0x17a34f,0xd6f07a,0x0a5a33},
@@ -306,6 +278,70 @@ void r_dressing(int fighter,float time){
     furniture();
     posterPrint();
     podium(p[0],p[1],p[2]);
+    if(!batch){
+        // The diagonal halftone is baked only on cache misses.
+        for(int y=0;y<480;y+=2)
+            for(int x=(y&2);x<640;x+=4){
+                unsigned &pixel=fb[y*640+x];
+                if(pixel)pixel=blend_pixel(pixel,0xff000000,36);
+            }
+    }
+}
+}
+void r_room_slot(int index,bool room){
+    dressing::retained=room?index:-1;
+    if(!room)dressing::slots[index]={};
+}
+void r_dressing(int fighter,float time){
+    using namespace dressing;
+    // Software stores both colour and reciprocal depth so moving paper and
+    // the doll still occlude correctly. RSX keeps world vertices per flip.
+    alignas(128) static unsigned background[640*480];
+    alignas(128) static float depth[640*480];
+    static Mat4 camera;
+    static int paletteKey=-1;
+    Slot *slot=nullptr;
+    if(batch && !batch->count && retained>=0){
+        slot=&slots[retained];
+        if(slot->data==batch->data && slot->key==fighter && slot->end<=batch->capacity){
+            batch->count=slot->end;
+            flags(time);
+            return;
+        }
+    }else if(!batch){
+        if(paletteKey==fighter && !memcmp(&camera,&s_vp,sizeof(camera))){
+            memcpy(fb,background,sizeof(background));
+            memcpy(zbuf,depth,sizeof(depth));
+            flags(time);
+            return;
+        }
+        memset(fb,0,sizeof(background));
+        memset(zbuf,0,sizeof(depth));
+    }
+    if(!batch){
+        // Project the same static room through two shifted frusta. Only
+        // keep the 152 extra output columns on each side of the safe HUD.
+        for(int side=0;side<2;side++){
+            Mat4 saved=s_vp;
+            for(int i=0;i<4;i++)s_vp.m[i]+=(side?-1.f:1.f)*s_vp.m[12+i];
+            staticRoom(fighter);
+            flags(0);
+            s_vp=saved;
+            for(int y=0;y<684;y++){
+                int sy=(2*y+1)*480/1368;
+                for(int x=0;x<152;x++){
+                    int sx=320+(side?0:-107)+(2*x+1)*640/1824;
+                    unsigned c=fb[sy*640+sx];
+                    if(sy<46)c=0xff1d0b1f;
+                    wings[(side*684+y)*152+x]=c?c:0xff166a71;
+                }
+            }
+            memset(fb,0,sizeof(background));
+            memset(zbuf,0,sizeof(depth));
+        }
+        ++generation;
+    }
+    staticRoom(fighter);
     if(slot && !batch->dropped)*slot={batch->data,batch->count,fighter};
     if(!batch && r_furniture() && r_wardrobe_texture()){
         camera=s_vp;
@@ -314,4 +350,8 @@ void r_dressing(int fighter,float time){
         memcpy(depth,zbuf,sizeof(depth));
     }
     flags(time);
+}
+unsigned r_room_wings(unsigned *dst,unsigned previous){
+    if(previous!=dressing::generation)memcpy(dst,dressing::wings,sizeof(dressing::wings));
+    return dressing::generation;
 }

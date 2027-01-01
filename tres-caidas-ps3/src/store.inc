@@ -237,22 +237,20 @@ static void storeTop(const Account &a,bool detail) {
     // The pass is gold while inactive and pink while it is the active tab.
     const float skew=0.1583844403f;
     int active=storeActiveTab(a);
-    bool vest=a.page==6;
-    if(vest)storeTextPx(10,15,124,"VESTIDOR",art::white,art::Slab,17,16,true);
     for(int i=0;i<6;i++){
         bool on=i==active;
         unsigned fill=on?art::pink:i==4?0xfff5a614u:art::sky;
-        int x=vest?166+52*i:(on?7+61*i:12+61*i);
-        int y=on?9:7,w=vest?44:(on?60:52),h=on?34:32;
+        int x=on?7+61*i:12+61*i;
+        int y=on?9:7,w=on?60:52,h=on?34:32;
         if(on)storeRoundBox(x,y,w,h,fill,art::white,9);
         else storeSkewRoundBox(x,y,w,h,fill,art::white,9,skew);
-        int ix=vest?x+14:(on?x+22:x+19),iy=on?18:15,is=on?16:15;
+        int ix=on?x+22:x+19,iy=on?18:15,is=on?16:15;
         art::image(art::navBase+i,ix,iy,is,is,true);
     }
     // bpSyncBadges writes the claimable reward + quest count on the pass tab.
     int badge=a.badge();
     if(badge>0){
-        int cx=vest?416:(active==4?303:302),cy=active==4?17:15;
+        int cx=active==4?303:302,cy=active==4?17:15;
         storeCircle(cx+2,cy+2,11,art::ink);
         storeCircle(cx,cy,11,art::ink);
         storeCircle(cx,cy,8,art::yellow);
@@ -262,11 +260,11 @@ static void storeTop(const Account &a,bool detail) {
     int crowns=0;for(int n:a.data.crowns)crowns+=n;
     const int px[2]={462,544},pw[2]={72,84};
     for(int i=0;i<2;i++){
-        int x=vest?484+72*i:px[i],w=vest?(i?76:65):pw[i];
+        int x=px[i],w=pw[i];
         storeRoundBoxW(x,11,w,24,0xff3a2740u,art::white,9,2);
-        art::image(art::navBase+6+i,x+(vest?4:8),11,24,24,true);
+        art::image(art::navBase+6+i,x+8,11,24,24,true);
         char number[24];snprintf(number,sizeof(number),"%d",i?a.data.coins:crowns);
-        storeTextPx(x+(vest?29:39),15,w-(vest?33:48),number,art::white,art::Slab,18,16,false);
+        storeTextPx(x+39,15,w-48,number,art::white,art::Slab,18,16,false);
     }
 }
 static void storeShelves(const Account &a) {

@@ -105,7 +105,8 @@ static void vestCategories(const Account &a) {
         int current = cat == 0 ? a.dressChar : cat == 1 ? a.data.skin[a.dressChar] : a.data.fest[a.dressChar];
         storeTextPx(x + 26, y + 25, 108, titles[cat], art::white, art::Slab, 20, 16, false);
         const char *name = cat == 0 ? FIGHTER_NAMES[current] : cat == 1 ? SKIN_NAMES[current] : FEST_NAMES[current];
-        storeTextPx(x + 26, y + 54, 110, name, art::white, art::Body, 14, 17, false);
+        if(cat)storeCircle(x+31,y+62,5,passCream);
+        storeTextPx(x + (cat?42:26), y + 54, cat?94:110, name, art::white, art::Body, 14, 17, false);
         int total = cat == 0 ? 6 : cat == 1 ? 11 : 6;
         int owned = cat == 0 ? 6 : vestOwnedCount(a.data, cat);
         char count[32]; snprintf(count, sizeof(count), "%s %d de %d",
@@ -115,7 +116,8 @@ static void vestCategories(const Account &a) {
         vestArt(a, cat, current, x+141, y, 153, h);
 
     }
-    storeTextPx(14, 462, 210, "TRIÁNGULO CAMBIA LUCHADOR", art::white, art::Body, 11, 17, false);
+    // Keep the shortcut next to the player selectors, clear of the plate.
+    storeTextPx(12,198,73,"TRIÁNGULO",art::white,art::Body,11,17,true);
 }
 static void vestShelf(const Account &a) {
     // The sheet starts at x=230 in the 640 px reference, leaving the animated

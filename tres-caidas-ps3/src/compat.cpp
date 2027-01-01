@@ -69,6 +69,16 @@ int compat_draw(const Fighter &f,float ghost,float rim,V3 eye){
     const uint16_t *index=far?m.lod:m.indices;
     unsigned count=far?m.lowCount:m.source->indices;
     unsigned shade=unsigned(ghost*150);
+    const bool preview=solidPaper && rim>0 && ghost==0;
+    // qT specular response indexed by reflected view cosine. No powf
+    // in the visible triangle loop. Apply only to the wardrobe preview.
+    static unsigned char gloss[257];
+    if(preview && !gloss[256]){
+        for(int i=0;i<=256;i++){
+            float t=clampf((powf(i/256.f,26.f)-.35f)/.25f,0,1);
+            gloss[i]=unsigned(107*t*t*(3-2*t)+.5f);
+        }
+    }
     ScreenCache &cache=caches[f.idx];
     auto &timer=timing::meter();
     unsigned prep=timer.now();
@@ -122,15 +132,25 @@ int compat_draw(const Fighter &f,float ghost,float rim,V3 eye){
         // and color work until a front face covers a possible pixel center.
         V3 light=localDir(world,v3(5,19,11.5f));
         V3 view=localDir(world,v3_sub(eye,v3(world.m[3],world.m[7],world.m[11])));
+        const float lightView=v3_dot(light,view);
         auto color=[&](unsigned i){
             V3 n=m.vertices[i].n;
             float l=clampf(v3_dot(n,light),0,1);
-            unsigned k=unsigned(157+98*l);
+            float lit=clampf((l-.02f)/.6f,0,1);
+            lit=lit*lit*(3-2*lit);
+            unsigned k=preview?unsigned(174+82*lit):unsigned(157+98*l);
             Pixel c=m.colors[i];
             c=0xff000000|((((c&0xff00ff)*k)>>8)&0xff00ff)|((((c&0xff00)*k)>>8)&0xff00);
             if(shade)c=blend_pixel(c,0xff2a0a2c,shade);
             if(rim>0){
                 float facing=v3_dot(n,view);
+                if(preview){
+                    float cosine=2*l*facing-lightView;
+                    if(cosine>.95f){
+                        unsigned iSpec=unsigned(clampf(cosine,0,1)*256);
+                        c=blend_pixel(c,0xfffffdf6,unsigned(gloss[iSpec]*lit));
+                    }
+                }
                 if(facing<.5f)c=blend_pixel(c,0xffffedc0,unsigned(rim*74*clampf((.5f-facing)*5.55f,0,1)));
             }
             return c;

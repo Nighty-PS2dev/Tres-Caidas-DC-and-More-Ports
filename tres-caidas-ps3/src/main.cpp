@@ -501,7 +501,7 @@ int main(int argc, char **argv) {
 
     u32 sourceOffset=0;
 #ifdef RSX_COMPAT
-    const u32 layerSize=3*1024*1024;
+    const u32 layerSize=4*1024*1024;
 #else
     u32 layerSize=FrameBytes;
 #endif
@@ -512,7 +512,7 @@ int main(int argc, char **argv) {
         return 1;
 #else
         free(staging);
-        layerSize=3*1024*1024;
+        layerSize=4*1024*1024;
         staging=(u8*)memalign(0x100000,layerSize*2);
         if(!staging || gcmMapMainMemory(staging,layerSize*2,&sourceOffset)!=0)return 1;
 #endif
@@ -1390,7 +1390,7 @@ int main(int argc, char **argv) {
         font_begin();
         if(choosing){
             art::card(72,100,496,280,art::ink);
-            art::label(90,116,460,"TRES CAÍDAS   01.09   /   VÍDEO",art::yellow,art::Display);
+            art::label(90,116,460,"TRES CAÍDAS   01.10   /   VÍDEO",art::yellow,art::Display);
             const char *routes[]={"X    PPU + RSX","TRIÁNGULO    RSX + SKINNING GPU","CÍRCULO    PPU + DMA"};
             for(int i=0;i<3;i++){
                 art::card(100,170+51*i,440,40,i?UI_RO:art::pink);
@@ -1516,6 +1516,34 @@ int main(int argc, char **argv) {
                                colorOffset[curBuf]+(18*1280+184)*4,width*4,sourceOffset+offset,912*4,912*4,684);
             meter.end(timing::Dma,dmaStart);
         }
+        // Spare space after the UI quad, owned by this flip. Restore
+        // black pillars exactly once when a buffer leaves wide mode.
+        constexpr unsigned sideBytes=152*684*4;
+#ifndef RSX_COMPAT
+        static_assert(UiBytes>=640*480*4+64+2*sideBytes,"panorama staging");
+#endif
+        static unsigned sideVersion[2]={};
+        if(accelerated)sideVersion[curBuf]=0;
+        static bool wide[2]={};
+        const bool panoramic=vestidor && layerSize>=4*1024*1024;
+        if((panoramic && !accelerated) || (!panoramic && wide[curBuf])){
+            unsigned sideStart=meter.now();
+            unsigned base=offset+layerSize-2*sideBytes;
+            unsigned previous=sideVersion[curBuf];
+            if(panoramic){
+                sideVersion[curBuf]=r_room_wings((unsigned*)(staging+base),sideVersion[curBuf]);
+            }else{
+                memset(staging+base,0,2*sideBytes);
+                sideVersion[curBuf]=0;
+            }
+            __asm__ volatile("sync" ::: "memory");
+            if(!panoramic || previous!=sideVersion[curBuf])for(unsigned side=0;side<2;side++)
+                rsxSetTransferData(context,GCM_TRANSFER_MAIN_TO_LOCAL,
+                    colorOffset[curBuf]+(18*1280+32+side*1064)*4,width*4,
+                    sourceOffset+base+side*sideBytes,152*4,152*4,684);
+            meter.end(timing::Dma,sideStart);
+        }
+        wide[curBuf]=panoramic;
         unsigned beforeWait=diagnostics?micros():0;
         /* flip */
         if(submitted){
