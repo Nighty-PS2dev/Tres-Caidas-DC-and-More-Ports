@@ -97,6 +97,9 @@ int main(){
         unsigned t=m.now();
         compat_begin(-5);
         r_dressing(0,i/60.f);
+#ifdef SHADOW113
+        r_draw_shadow(f.nodes,N_ROOT,.55f,0x58);
+#endif
         m.end(timing::Room,t);
         t=m.now();
         int faces=compat_draw(f,0,.7f,cam.eye);
@@ -179,6 +182,19 @@ int main(){
         }
     }
     r_set_framebuffer(original);
+#endif
+#ifdef CHECK_WIDE
+    for(int pass=0;pass<2;pass++){
+        unsigned before=shop::cardReads;
+        for(int category=0;category<3;category++){
+            int n=category==1?11:6;
+            for(int i=0;i<n;i++)
+                assert(shop::vestCard(3+i,category==0?i:0,category==1?i:0,
+                    category==2?2+i:category,0,0,1,1,0));
+        }
+        printf("card loads pass %d: %u\n",pass,shop::cardReads-before);
+        if(pass)assert(shop::cardReads==before);
+    }
 #endif
     for(unsigned v:m.avg)printf("%u ",v);
     printf("us body=%u total=%u\n",body/60,body/60+m.avg[timing::Room]+m.avg[timing::UI]+m.avg[timing::Scale]);

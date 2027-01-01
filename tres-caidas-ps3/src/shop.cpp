@@ -75,12 +75,21 @@ void image(int id,int x,int y,int w,int h,bool cover,unsigned tint,int clipKind,
 #include <zlib.h>
 #endif
 namespace shop {
-// One cache entry per visible cell. Read only on a change of costume or pose.
+// One working set across all shelves. Avoid evicting a suit when the
+// same grid position shows a character or a celebration.
+unsigned cardReads;
 bool vestCard(int cell,int ch,int skin,int pose,int x,int y,int w,int h,int slant){
     using namespace vestdata;
     if(unsigned(cell)>=14 || unsigned(ch)>=6 || unsigned(skin)>=11 || unsigned(pose)>=8)return false;
-    static unsigned tiles[14][cardPixels],keys[14];
+    constexpr int slots=24;
+    static unsigned tiles[slots][cardPixels],keys[slots],used[slots],serial;
     const unsigned key=(skin*6+ch)*8+pose;
+    cell=0;
+    for(int i=0;i<slots;i++){
+        if(keys[i]==key+1){cell=i;break;}
+        if(!keys[i] || used[i]<used[cell])cell=i;
+    }
+    used[cell]=++serial;
     unsigned *tile=tiles[cell];
     if(keys[cell]!=key+1){
         FILE *file=vestdata::open();
@@ -105,6 +114,7 @@ bool vestCard(int cell,int ch,int skin,int pose,int x,int y,int w,int h,int slan
         fclose(file);
         if(!ok)return false;
         keys[cell]=key+1;
+        ++cardReads;
     }
     uiDirty=true;
     for(int j=0;j<h && y+j<r_fb_h();j++){
