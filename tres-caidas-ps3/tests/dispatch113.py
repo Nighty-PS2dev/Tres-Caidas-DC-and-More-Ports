@@ -29,20 +29,62 @@ void usleep(unsigned n){timeUs+=n;}
 """
 src+=part("src/dispatch.cpp","alignas(128) unsigned result","sysSpuImage image")
 src+=r"""
-int sysSpuThreadWriteSignal(int,int,unsigned id){
+using u64=unsigned long long;
+struct sysSpuThreadAttribute {const char *name;unsigned n,flags;};
+struct sysSpuThreadGroupAttribute {unsigned n;const char *name;unsigned flags,a[1];};
+struct sysSpuThreadArgument {u64 frame,paper,output,completion;};
+enum {SPU_THREAD_ATTR_NONE,SPU_SIGNAL1_OVERWRITE,SPU_SIGNAL2_OVERWRITE};
+int image,group,scale_image,boot;
+bool imported,created,started;
+unsigned lv2(int step){return boot==step?0x80010000u+step:0;}
+unsigned sysSpuInitialize(int count,int raw){assert(count==6&&!raw);return lv2(1);}
+unsigned sysSpuImageImport(int*,int,int){return lv2(2);}
+unsigned sysSpuThreadGroupCreate(int*,int n,int,sysSpuThreadGroupAttribute *a){
+    assert(n==1 && a->n==strlen(a->name)+1);return lv2(3);
+}
+unsigned sysSpuThreadInitialize(int*,int,int,int*,sysSpuThreadAttribute *a,sysSpuThreadArgument *p){
+    assert(a->n==strlen(a->name)+1);
+    assert(p->frame==u64(fb) && p->paper==u64(safePaper));
+    assert(p->output==u64(result) && p->completion==u64(ack));
+    return lv2(4);
+}
+unsigned sysSpuThreadSetConfiguration(int,int){return lv2(5);}
+unsigned sysSpuThreadGroupStart(int){if(boot!=7)ack[0]=1;return lv2(6);}
+unsigned sysSpuThreadWriteSignal(int,int,unsigned id){
+    if(id==2){
+        if(boot==8)return lv2(8);
+        if(boot==9)return 0;
+        for(unsigned i=0;i<32;i++)result[i]=3*result[i]+i;
+        if(boot==10)result[31]^=1;
+        ack[0]=2;
+        return 0;
+    }
     if(fault==1)return 1;
-    scaleBand((EA)fb,(EA)safePaper,(EA)result,id&1);
+    ack[1]=scaleBand((EA)fb,(EA)safePaper,(EA)result,id&1);
     if(fault==2)ack[0]=id-2;
     else ack[0]=id;
     return 0;
 }
 """
-src+=part("src/dispatch.cpp","namespace {\nconst char *stage","void scale_start")
+src+=part("src/dispatch.cpp","namespace {\nconst char *stage","const char *scale_status")
 src+=part("src/dispatch.cpp","const char *scale_status","void scale_stop")
 src+="#define __PS3__\n"
 src+=part("src/compat.cpp","void compat_safe","int compat_draw")
 src+=r"""
 int main(){
+    const char *expected[]={"READY","INIT","ELF","GROUP","THREAD","CONFIG","START","BOOT","PING","PONG","DATA"};
+    for(boot=10;boot>=0;--boot){
+        attempted=enabled=started=created=imported=false;
+        timeouts=ack[0]=0;
+        scale_start();
+        assert(!strcmp(stage,expected[boot]));
+        assert(enabled==(boot==0));
+        assert(rc==((boot>0 && boot<=6)||boot==8?0x80010000u+boot:0));
+        assert(timeouts==unsigned(boot==7 || boot==9));
+        assert(!sent && !done);
+    }
+    timeUs=0;
+    puts("OK boot: 7 LV2 errors, boot and ping timeouts, bad data, success");
     for(unsigned i=0;i<640*480;i++)fb[i]=i%7?i*98765431u:0;
     for(unsigned i=0;i<912*684;i++)safePaper[i]=i*7654321u;
     for(int lobby=0;lobby<2;lobby++){
@@ -65,6 +107,8 @@ int main(){
             compat_safe(out,lobby,nullptr);
             assert(!memcmp(out,ref,sizeof(ref)));
             assert(enabled==(fault==0));
+            if(!fault)assert(dmaBytes==(lobby?2405888u:1284864u));
+            assert(done==unsigned(lobby+1));
             if(fault){
                 assert(!strcmp(scale_status(),"PPU FALLBACK"));
                 memset(result,0x55,sizeof(result));
@@ -74,7 +118,7 @@ int main(){
             }
         }
     }
-    assert(timeUs>=24000);
+    assert(timeUs>=100000 && timeouts==2 && sent==4 && done==2 && replays==4);
     puts("OK 2 full surfaces x success, signal error, stale ack, late result");
 }
 """

@@ -52,8 +52,8 @@ bool receive(unsigned id,unsigned budget,const char *where){
 void scale_start(){
     if(attempted)return;
     attempted=true;
-    sysSpuThreadAttribute attr={"TCscale",7,SPU_THREAD_ATTR_NONE};
-    sysSpuThreadGroupAttribute ga={8,"TCscale",0,{0}};
+    sysSpuThreadAttribute attr={"TCscale",sizeof("TCscale"),SPU_THREAD_ATTR_NONE};
+    sysSpuThreadGroupAttribute ga={sizeof("TCscale"),"TCscale",0,{0}};
     sysSpuThreadArgument args={u64(r_fb()),u64(safePaper),u64(result),u64(ack)};
     if((u64(r_fb())|u64(safePaper)|u64(result)|u64(ack))&15){stage="EA";return;}
     if(!check("INIT",sysSpuInitialize(6,0)) ||
