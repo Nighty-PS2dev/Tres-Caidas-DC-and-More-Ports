@@ -13,7 +13,15 @@ asm(".section .rodata\n.balign 128\nprobe_image:\n.incbin \"build/probe.elf\"\n.
 extern "C" const char scale_image[],probe_image[];
 namespace {
 alignas(128) unsigned result[912*228];
-alignas(128) volatile unsigned ack[32];
+alignas(128) volatile unsigned ack[128];
+const char *stage="OFF";
+unsigned word,expected,actual;
+bool mismatch;
+bool verifyWord(const char *name,unsigned index,unsigned want,unsigned got){
+    if(want==got)return true;
+    stage=name;word=index;expected=want;actual=got;mismatch=true;
+    return false;
+}
 sysSpuImage image;
 sys_spu_group_t group;
 sys_spu_thread_t thread;
@@ -26,7 +34,7 @@ unsigned clockUs(){
 }
 }
 namespace {
-const char *stage="OFF";
+
 unsigned rc,sent,done,timeouts,replays,dmaBytes,ticks,lastAck;
 bool check(const char *where,unsigned code){
     stage=where;
@@ -69,10 +77,10 @@ void scale_start(){
         started=check("START",sysSpuThreadGroupStart(group));
         return started;
     };
-    sysSpuThreadArgument smoke={u64(ack),u64(result),0x116,0xace};
+    sysSpuThreadArgument smoke={u64(ack),u64(result),0x117,0xace};
     for(unsigned i=0;i<32;i++)result[i]=i+7;
     __sync_synchronize();
-    if(!launch(probe_image,smoke,false) || !receive(0x116,2000000,"PROBE"))return;
+    if(!launch(probe_image,smoke,false) || !receive(0x117,2000000,"PROBE"))return;
     u32 cause,status;
     if(!check("JOIN",sysSpuThreadGroupJoin(group,&cause,&status)))return;
     started=false;
@@ -80,7 +88,17 @@ void scale_start(){
     created=false;
     if(!check("CLOSE",sysSpuImageClose(&image)))return;
     imported=false;
-    for(unsigned i=1;i<32;i++)if(ack[i]!=((i+7)^0xace)){stage="GETPUT";return;}
+    const u64 values[]={u64(ack),u64(result),0x117,0xace};
+    for(unsigned i=0;i<4;i++){
+        if(!verifyWord("ARGHI",i,values[i]>>32,ack[1+i*2]) ||
+           !verifyWord("ARGLO",i,unsigned(values[i]),ack[2+i*2]))return;
+    }
+    for(unsigned i=0;i<32;i++)
+        if(!verifyWord("PUT",i,0x504f5400u+i,ack[32+i]))return;
+    for(unsigned i=0;i<32;i++)
+        if(!verifyWord("GET",i,i+7,ack[64+i]))return;
+    for(unsigned i=0;i<32;i++)
+        if(!verifyWord("XOR",i,i?((i+7)^0xace):0x117,ack[96+i]))return;
     ack[0]=0;
     __sync_synchronize();
     if(!launch(scale_image,args,true))return;
@@ -101,7 +119,7 @@ void scale_start(){
     __sync_synchronize();
     if(!check("PING",sysSpuThreadWriteSignal(thread,0,2)) ||
        !receive(2,1000000,"PONG"))return;
-    for(unsigned i=0;i<32;i++)if(result[i]!=0x369c0000+4*i){stage="DATA";return;}
+    for(unsigned i=0;i<32;i++)if(!verifyWord("DATA",i,0x369c0000+4*i,result[i]))return;
     ticket=2;
     stage="READY";
     enabled=true;
@@ -113,6 +131,7 @@ void scale_report(char *line,unsigned size){
     snprintf(line,size,"%s %08X J%u/%u A%u T%u R%u",stage,rc,done,sent,lastAck,timeouts,replays);
 }
 void scale_work(char *line,unsigned size){
+    if(mismatch){snprintf(line,size,"W%u EXP %08X GOT %08X",word,expected,actual);return;}
     snprintf(line,size,"DMA %u B  SPU %u ticks",dmaBytes,ticks);
 }
 // One outstanding job. The PPU never consumes partial DMA output.

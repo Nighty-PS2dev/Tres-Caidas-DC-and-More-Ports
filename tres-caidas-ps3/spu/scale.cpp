@@ -14,6 +14,7 @@ static unsigned sx[912];
 static void waitTag(unsigned t){
     mfc_write_tag_mask(1u<<t);
     mfc_read_tag_status_all();
+    asm volatile("" ::: "memory");
 }
 static int source(int y){return (2*y+1)*480/1368;}
 static unsigned scaleBand(EA frame,EA paper,EA output,bool lobby){
@@ -55,6 +56,7 @@ static unsigned scaleBand(EA frame,EA paper,EA output,bool lobby){
                 dst[x]=c;
             }
         }
+        asm volatile("" ::: "memory");
         mfc_put(b.dst,output+(n-1)*14592,14592,t,0,0);
     }
     waitTag(0);
@@ -65,23 +67,33 @@ static unsigned scaleBand(EA frame,EA paper,EA output,bool lobby){
 // Produce 80x60 conservative minimum depths, 8 rows at a time.
 // Positive IEEE depths have the same unsigned ordering. Avoid FP rounding.
 static unsigned depthGrid(EA depth,EA output){
-    static unsigned rows[8*640] __attribute__((aligned(128)));
-    static unsigned grid[80] __attribute__((aligned(128)));
-    for(unsigned y=0;y<60;y++){
-        for(unsigned i=0;i<2;i++)
-            mfc_get(rows+2560*i,depth+y*20480+i*10240,10240,0,0,0);
-        waitTag(0);
+    struct Block { unsigned rows[8*640],grid[80]; };
+    static Block blocks[2] __attribute__((aligned(128)));
+    // Each tag owns both transfers for a block. Fetch y+1 while reducing y.
+    for(unsigned n=0;n<=60;n++){
+        unsigned t=n&1;
+        if(n<60){
+            if(n>=2)waitTag(t);
+            for(unsigned i=0;i<2;i++)
+                mfc_get(blocks[t].rows+2560*i,depth+n*20480+i*10240,10240,t,0,0);
+        }
+        if(!n)continue;
+        t^=1;
+        waitTag(t);
+        Block &b=blocks[t];
         for(unsigned x=0;x<80;x++){
             unsigned m=~0u;
             for(unsigned j=0;j<8;j++)for(unsigned k=0;k<8;k++){
-                unsigned v=rows[j*640+8*x+k];
+                unsigned v=b.rows[j*640+8*x+k];
                 if(v<m)m=v;
             }
-            grid[x]=m;
+            b.grid[x]=m;
         }
-        mfc_put(grid,output+y*320,320,0,0,0);
-        waitTag(0);
+        asm volatile("" ::: "memory");
+        mfc_put(b.grid,output+(n-1)*320,320,t,0,0);
     }
+    waitTag(0);
+    waitTag(1);
     return 60*(20480+320);
 }
 #ifndef HOST_DMA
@@ -109,6 +121,7 @@ int main(EA completion,EA frame,EA paper,EA output){
             mfc_get(ack,output,128,0,0,0);
             waitTag(0);
             for(unsigned i=0;i<32;i++)ack[i]=ack[i]*3u+i;
+            asm volatile("" ::: "memory");
             mfc_put(ack,output,128,0,0,0);
             waitTag(0);
         }else{
