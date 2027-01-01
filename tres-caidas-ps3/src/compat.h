@@ -15,5 +15,7 @@ int compat_trio(const Fighter &,const Fighter &,const Fighter &,int,V3);
 void scale_start();
 void scale_stop();
 const char *scale_status();
+void scale_report(char*,unsigned);
+void scale_work(char*,unsigned);
 bool scale_submit(bool lobby);
 bool scale_finish(uint32_t *out);

@@ -16,7 +16,8 @@ static void waitTag(unsigned t){
     mfc_read_tag_status_all();
 }
 static int source(int y){return (2*y+1)*480/1368;}
-static void scaleBand(EA frame,EA paper,EA output,bool lobby){
+static unsigned scaleBand(EA frame,EA paper,EA output,bool lobby){
+    unsigned bytes=57*14592*(1+unsigned(lobby));
     for(int x=0;x<912;x++)sx[x]=(2*x+1)*640/1824;
     for(int n=0;n<=57;n++){
         int t=n&1,y=456+n*4;
@@ -26,6 +27,7 @@ static void scaleBand(EA frame,EA paper,EA output,bool lobby){
             int end=source(y+3)+1;
             if(lobby && end<480)++end;
             if(n>=2)waitTag(t);
+            bytes+=(end-top)*2560;
             mfc_get(b.src,frame+top*2560,(end-top)*2560,t,0,0);
             if(lobby)mfc_get(b.paper,paper+y*3648,14592,t,0,0);
         }
@@ -57,14 +59,28 @@ static void scaleBand(EA frame,EA paper,EA output,bool lobby){
     }
     waitTag(0);
     waitTag(1);
+    return bytes;
 }
 #ifndef HOST_DMA
 int main(EA frame,EA paper,EA output,EA completion){
     static unsigned ack[32] __attribute__((aligned(128)));
+    ack[0]=1; // boot, before reading signal 1
+    mfc_put(ack,completion,128,0,0,0);
+    waitTag(0);
     for(;;){
         unsigned ticket=spu_read_signal1();
         if(!ticket)break;
-        scaleBand(frame,paper,output,ticket&1);
+        if(ticket==2){
+            mfc_get(ack,output,128,0,0,0);
+            waitTag(0);
+            for(unsigned i=0;i<32;i++)ack[i]=ack[i]*3u+i;
+            mfc_put(ack,output,128,0,0,0);
+            waitTag(0);
+        }else{
+            unsigned begin=spu_read_decrementer();
+            ack[1]=scaleBand(frame,paper,output,ticket&1);
+            ack[2]=begin-spu_read_decrementer();
+        }
         ack[0]=ticket;
         mfc_put(ack,completion,128,0,0,0);
         waitTag(0);

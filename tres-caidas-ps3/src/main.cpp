@@ -1495,7 +1495,7 @@ int main(int argc, char **argv) {
 #endif
             snprintf(line,sizeof(line),"%s  %d FPS  %u.%u ms  %d tri  %u DC",route,fps_show,
                      frameAvg/1000,(frameAvg/100)%10,caras,draws);
-            ui_quad(6,4,634,101,0xe01d0b1f);
+            ui_quad(6,4,634,170,0xe01d0b1f);
             ui_text(12,5,0xff2ee66b,line);
             snprintf(line,sizeof(line),"PPU %u.%u ms   flip %u.%u ms",
                      renderAvg/1000,(renderAvg/100)%10,waitAvg/1000,(waitAvg/100)%10);
@@ -1505,6 +1505,10 @@ int main(int argc, char **argv) {
             ui_text(12,51,0xff2ee66b,line);
             snprintf(line,sizeof(line),"B %u UI %u ESC %u DMA %u SPU %u",t[4],t[5],t[6],t[7],t[8]);
             ui_text(12,74,0xff2ee66b,line);
+            scale_report(line,sizeof(line));
+            ui_text(12,120,0xff2ee66b,line);
+            scale_work(line,sizeof(line));
+            ui_text(12,143,0xff2ee66b,line);
         }
         ui_flush();
 #ifndef RSX_COMPAT

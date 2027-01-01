@@ -1,3 +1,4 @@
+#include <cstdio>
 #ifdef __PS3__
 #include "compat.h"
 #include "timing.h"
@@ -23,43 +24,84 @@ unsigned clockUs(){
     return unsigned(v.tv_sec)*1000000u+v.tv_usec;
 }
 }
-void scale_start(){
-    if(attempted)return;
-    attempted=true;
-    sysSpuThreadAttribute attr={"TCscale",8,SPU_THREAD_ATTR_NONE};
-    sysSpuThreadGroupAttribute ga={8,"TCscale",0,{0}};
-    sysSpuThreadArgument args={u64(r_fb()),u64(safePaper),u64(result),u64(ack)};
-    if(sysSpuInitialize(1,0) || sysSpuImageImport(&image,scale_image,0))return;
-    imported=true;
-    if(sysSpuThreadGroupCreate(&group,1,100,&ga))return;
-    created=true;
-    if(sysSpuThreadInitialize(&thread,group,0,&image,&attr,&args) ||
-       sysSpuThreadSetConfiguration(thread,SPU_SIGNAL1_OVERWRITE|SPU_SIGNAL2_OVERWRITE) ||
-       sysSpuThreadGroupStart(group))return;
-    enabled=started=true;
+namespace {
+const char *stage="OFF";
+unsigned rc,sent,done,timeouts,replays,dmaBytes,ticks,lastAck;
+bool check(const char *where,unsigned code){
+    stage=where;
+    rc=code;
+    if(code)enabled=false;
+    return !code;
 }
-const char *scale_status(){
-    return enabled?(ticket?"SPU+DMA":"SPU INIT"):attempted?"SPU ERR":"PPU+DMA";
-}
-bool scale_submit(bool lobby){
-    if(!enabled)return false;
-    ticket=((ticket&~1u)+2u)|unsigned(lobby);
-    if(ticket<2)ticket+=2;
-    __sync_synchronize();
-    if(sysSpuThreadWriteSignal(thread,0,ticket))enabled=false;
-    return enabled;
-}
-bool scale_finish(uint32_t *out){
+bool receive(unsigned id,unsigned budget,const char *where){
     unsigned start=clockUs();
-    while(ack[0]!=ticket){
-        if(clockUs()-start>12000){
+    while(ack[0]!=id){
+        if(clockUs()-start>budget){
+            ++timeouts;
+            stage=where;
             enabled=false;
             return false;
         }
         usleep(50);
     }
     __sync_synchronize();
+    lastAck=id;
+    return true;
+}
+}
+void scale_start(){
+    if(attempted)return;
+    attempted=true;
+    sysSpuThreadAttribute attr={"TCscale",7,SPU_THREAD_ATTR_NONE};
+    sysSpuThreadGroupAttribute ga={8,"TCscale",0,{0}};
+    sysSpuThreadArgument args={u64(r_fb()),u64(safePaper),u64(result),u64(ack)};
+    if((u64(r_fb())|u64(safePaper)|u64(result)|u64(ack))&15){stage="EA";return;}
+    if(!check("INIT",sysSpuInitialize(6,0)) ||
+       !check("ELF",sysSpuImageImport(&image,scale_image,0)))return;
+    imported=true;
+    if(!check("GROUP",sysSpuThreadGroupCreate(&group,1,100,&ga)))return;
+    created=true;
+    if(!check("THREAD",sysSpuThreadInitialize(&thread,group,0,&image,&attr,&args)) ||
+       !check("CONFIG",sysSpuThreadSetConfiguration(thread,SPU_SIGNAL1_OVERWRITE|SPU_SIGNAL2_OVERWRITE)) ||
+       !check("START",sysSpuThreadGroupStart(group)))return;
+    started=true;
+    if(!receive(1,2000000,"BOOT"))return;
+    for(unsigned i=0;i<32;i++)result[i]=0x12340000+i;
+    __sync_synchronize();
+    if(!check("PING",sysSpuThreadWriteSignal(thread,0,2)) ||
+       !receive(2,1000000,"PONG"))return;
+    for(unsigned i=0;i<32;i++)if(result[i]!=0x369c0000+4*i){stage="DATA";return;}
+    ticket=2;
+    stage="READY";
+    enabled=true;
+}
+const char *scale_status(){
+    return enabled?"SPU+DMA":attempted?"PPU FALLBACK":"PPU+DMA";
+}
+void scale_report(char *line,unsigned size){
+    snprintf(line,size,"%s %08X J%u/%u A%u T%u R%u",stage,rc,done,sent,lastAck,timeouts,replays);
+}
+void scale_work(char *line,unsigned size){
+    snprintf(line,size,"DMA %u B  SPU %u ticks",dmaBytes,ticks);
+}
+bool scale_submit(bool lobby){
+    if(!enabled)return false;
+    ticket=((ticket&~1u)+2u)|unsigned(lobby);
+    if(ticket<4)ticket+=4;
+    __sync_synchronize();
+    if(!check("SIGNAL",sysSpuThreadWriteSignal(thread,0,ticket))){++replays;return false;}
+    ++sent;
+    return true;
+}
+bool scale_finish(uint32_t *out){
+    unsigned start=clockUs();
+    bool ok=receive(ticket,done?50000:500000,"WAIT");
     timing::meter().end(timing::SpuWait,start);
+    if(!ok){++replays;return false;}
+    dmaBytes=ack[1];
+    ticks=ack[2];
+    ++done;
+    stage="RUN";
     memcpy(out,result,sizeof(result));
     return true;
 }

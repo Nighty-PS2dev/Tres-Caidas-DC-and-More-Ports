@@ -37,6 +37,7 @@ int sysSpuThreadWriteSignal(int,int,unsigned id){
     return 0;
 }
 """
+src+=part("src/dispatch.cpp","namespace {\nconst char *stage","void scale_start")
 src+=part("src/dispatch.cpp","const char *scale_status","void scale_stop")
 src+="#define __PS3__\n"
 src+=part("src/compat.cpp","void compat_safe","int compat_draw")
@@ -54,7 +55,7 @@ int main(){
             assert(!memcmp(out,ref,sizeof(ref)));
             assert(enabled==(fault==0));
             if(fault){
-                assert(!strcmp(scale_status(),"SPU ERR"));
+                assert(!strcmp(scale_status(),"PPU FALLBACK"));
                 memset(result,0x55,sizeof(result));
                 ack[0]=ticket; // delayed completion after quarantine
                 compat_safe(out,lobby);
