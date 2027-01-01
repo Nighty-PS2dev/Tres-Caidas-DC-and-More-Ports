@@ -4,8 +4,8 @@ from tempfile import TemporaryDirectory
 import subprocess
 
 import sys
-revision=next((n for n in (114,115,116) if "--base"+str(n) in sys.argv),117)
-src=Path("src" if revision==117 else f"build/base{revision+1}/src")
+revision=next((n for n in (114,115,116,117) if "--base"+str(n) in sys.argv),118)
+src=Path("src" if revision==118 else f"build/base{revision+1}/src")
 source = (src/"main.cpp").read_text(encoding="utf8")
 
 
@@ -396,7 +396,7 @@ with TemporaryDirectory(dir="build") as temp:
     folder = Path(temp).resolve()
     cpp = folder / "session.cpp"
     cpp.write_text(source, encoding="utf8")
-    exe = Path({114:"build/ref115.exe",115:"build/ref116b.exe",116:"build/ref117c.exe",117:"build/session117c.exe"}[revision]).resolve()
+    exe = Path({114:"build/ref115.exe",115:"build/ref116b.exe",116:"build/ref117c.exe",117:"build/ref118.exe",118:"build/session118.exe"}[revision]).resolve()
     prop=folder/"props.cpp"
     prop.write_text(props,encoding="utf8")
     libs = "account profile sim world cemetery math3d mesh arena rig tiles render compat crowd fx fighter ui canvas shop scenery"
@@ -406,6 +406,11 @@ with TemporaryDirectory(dir="build") as temp:
     # Fixture loading is relative to the working directory. Isolate save slots.
     (folder / "build").mkdir()
     import shutil
-    shutil.copytree("build/fixtures", folder / "build/fixtures")
+    # Immutable local assets. Save slots remain private to this session.
+    import os
+    def fixture(src,dst):
+        try:os.link(src,dst)
+        except OSError:shutil.copy2(src,dst)
+    shutil.copytree("build/fixtures", folder / "build/fixtures",copy_function=fixture)
     if "--compile" in sys.argv: sys.exit()
     subprocess.run([exe], cwd=folder, check=True, timeout=180)
