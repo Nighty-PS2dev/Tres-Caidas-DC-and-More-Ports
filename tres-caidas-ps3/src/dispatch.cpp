@@ -1,5 +1,6 @@
 #ifdef __PS3__
 #include "compat.h"
+#include "timing.h"
 #include "render.h"
 #include <sys/spu.h>
 #include <sys/time.h>
@@ -58,6 +59,7 @@ bool scale_finish(uint32_t *out){
         usleep(50);
     }
     __sync_synchronize();
+    timing::meter().end(timing::SpuWait,start);
     memcpy(out,result,sizeof(result));
     return true;
 }
