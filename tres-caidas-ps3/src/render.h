@@ -53,6 +53,8 @@ int r_tris_total(void);
 void r_draw_shadow(Node *nodes, int node, float half, uint8_t alpha);
 int r_project_ex(float wx, float wy, float wz, float *sx, float *sy, float *iz);
 void r_draw_belt(float x, float y, float z, float yaw, float sc);
+void r_depth_begin();
+bool r_seat_hidden(V3 center,float scale);
 bool r_hidden(float x,float y,float radius,float nearest);
 void crowdReset();
 void crowdRipple(float x,float z,float t);

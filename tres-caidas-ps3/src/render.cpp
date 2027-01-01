@@ -263,6 +263,42 @@ void r_set_camera(Camera *cam) {
     s_eye = cam->eye;
 }
 
+static float tileMin[60*80];
+void r_depth_begin(){
+    if(batch)return;
+#ifdef __PS3__
+    extern bool scale_depth(const float*,float*);
+    if(scale_depth(zbuf,tileMin))return;
+#endif
+    std::fill_n(tileMin,4800,-1.f);
+}
+// Depth can only increase during the crowd pass. A stale minimum is safe.
+static inline float lowerBound(int x,int y){
+    float &m=tileMin[(y>>3)*80+(x>>3)];
+    if(m<0){
+        m=1e30f;
+        for(int j=y&~7;j<(y&~7)+8 && m>0;j++){
+            const float *row=zbuf+j*W+(x&~7);
+            for(int i=0;i<8;i++)m=std::min(m,row[i]);
+        }
+    }
+    return m;
+}
+// The limb tips stay inside +/-0.96 in XZ and [0,2.62] in Y
+// before seat scale. Project the box using homogeneous interval bounds.
+bool r_seat_hidden(V3 center,float scale){
+    float x,y,z,w;
+    mat4_point(&s_vp,center.x,center.y,center.z,&x,&y,&z,&w);
+    auto extent=[&](int offset){
+        const float *r=s_vp.m+offset;
+        return scale*(.97f*(fabsf(r[0])+fabsf(r[2]))+1.34f*fabsf(r[1]));
+    };
+    float dw=extent(12),nearW=w-dw;
+    if(nearW<=.12f)return false;
+    float rx=320*(extent(0)+fabsf(x/w)*dw)/nearW;
+    float ry=240*(extent(4)+fabsf(y/w)*dw)/nearW;
+    return r_hidden(320+320*x/w,240-240*y/w,1+fmaxf(rx,ry),64/nearW);
+}
 // The depth buffer already contains the opaque ring. Reject a spectator
 // only if every sample in its conservative screen bounds is closer.
 bool r_hidden(float x,float y,float radius,float nearest){
@@ -270,8 +306,12 @@ bool r_hidden(float x,float y,float radius,float nearest){
     int t=std::max(0,int(floorf(y-radius))),b=std::min(H,int(ceilf(y+radius)));
     if(l>=r || t>=b)return true;
     if(batch)return false;
-    for(int j=t;j<b;j++)for(int i=l;i<r;i++)
-        if(zbuf[j*W+i]<=nearest)return false;
+    for(int j=t;j<b;j=(j|7)+1)for(int i=l;i<r;i=(i|7)+1){
+        if(lowerBound(i,j)>nearest)continue;
+        int endX=std::min(r,(i|7)+1),endY=std::min(b,(j|7)+1);
+        for(int y0=j;y0<endY;y0++)for(int x0=i;x0<endX;x0++)
+            if(zbuf[y0*W+x0]<=nearest)return false;
+    }
     return true;
 }
 

@@ -65,6 +65,17 @@ int drawCrowd(int map,float time,float hype){
         mat4_compose(&parts[0].local,v3(0,1.1f,0),{},v3(1,1,1));
         mat4_compose(&parts[1].local,v3(0,1.42f,0),{},v3(1,1,1));
     }
+    static Mat4 limbs[2][2];
+    static bool ready;
+    if(!ready){
+        for(int ears=0;ears<2;ears++)for(int side=0;side<2;side++){
+            float sign=side?1:-1;
+            mat4_compose(&limbs[ears][side],v3(sign*(ears?.255f:.605f),0,0),
+                         v3(0,0,-sign*.25f),v3(ears?.42f:1,1,1));
+        }
+        ready=true;
+    }
+    r_depth_begin();
     for(const Fan &f:seats){
         float x,y,iz;
         if(!r_project_ex(f.base.x,f.base.y+1.4f,f.base.z,&x,&y,&iz))continue;
@@ -84,14 +95,20 @@ int drawCrowd(int map,float time,float hype){
         if(!r_project_ex(f.base.x,f.base.y+jump+1.4f,f.base.z,&x,&y,&iz))continue;
         float nearW=1/iz-2;
         if(nearW>.12f && r_hidden(x,y,2*(790+fmaxf(fabsf(x-320),fabsf(y-240)))/nearW,64/nearW))continue;
+        float scale=.92f+f.size*.24f;
+        if(r_seat_hidden(v3(f.base.x,f.base.y+jump+1.31f*scale,f.base.z),scale))continue;
         float arms=clampf(jump*1.3f+(f.tone-.6f)*1.4f,0,1);
         for(int i=2;i<4;i++){
-            float sign=i==2?-1:1;
+
             bool ears=map==4;
             float h=ears?1:arms;
             float top=ears?2.48f+.12f*arms:.62f+1.14f*arms;
-            mat4_compose(&parts[i].local,v3(sign*(ears?.255f:.605f),top,0),
-                         v3(0,0,-sign*.25f),v3(ears?.42f:1,h,1));
+            Mat4 &local=parts[i].local;
+            local=limbs[ears][i-2];
+            local.m[7]=top;
+            local.m[1]*=h;
+            local.m[5]*=h;
+            local.m[9]*=h;
         }
         parts[0].tint=f.body;
         parts[1].tint=parts[2].tint=parts[3].tint=f.head;
