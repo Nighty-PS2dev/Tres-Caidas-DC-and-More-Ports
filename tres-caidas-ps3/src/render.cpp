@@ -103,13 +103,34 @@ void r_actor_begin(){
 }
 void r_actor_merge(bool commit){
     for(int y=0;y<H;y++){
-        for(int i=y*W+actorLeft[y];i<y*W+actorRight[y];i++){
-            if(commit && actorDepth[i]>zbuf[i]){
+        int i=y*W+actorLeft[y],end=y*W+actorRight[y];
+        if(!commit){
+            if(i<end)std::fill(actorDepth+i,actorDepth+end,0.f);
+            continue;
+        }
+#if defined(__ALTIVEC__) || defined(TEST_SIMD)
+        // Round outward only for the private plane, whose unused lanes are
+        // clear. Scene depth is nonnegative and ties belong to the scene.
+        for(i &= ~3;i<end;i+=4){
+            Depth4 &src=*(Depth4*)(actorDepth+i);
+            Depth4 &dst=*(Depth4*)(zbuf+i);
+            Color4 old;
+            memcpy(&old,fb+i,16);
+            auto win=src>dst;
+            Color4 out=win?*(Color4*)(actorPixels+i):old;
+            dst=win?src:dst;
+            memcpy(fb+i,&out,16);
+            src=Depth4{};
+        }
+#else
+        for(;i<end;i++){
+            if(actorDepth[i]>zbuf[i]){
                 zbuf[i]=actorDepth[i];
                 fb[i]=actorPixels[i];
             }
             actorDepth[i]=0;
         }
+#endif
     }
 }
 template<bool ink,bool actor=false>
@@ -128,8 +149,8 @@ static inline void scan(float x0,float y0,float z0,uint32_t color,
     float dzdx=0,zSlope=0;
     bool pendingDepth=true;
     float longSlope = (x2-x0)/(y2-y0);
-    float upper = y1>y0 ? (x1-x0)/(y1-y0) : 0;
-    float lower = y2>y1 ? (x2-x1)/(y2-y1) : 0;
+    float upper = top+.5f<y1 && y1>y0 ? (x1-x0)/(y1-y0) : 0;
+    float lower = end-.5f>=y1 && y2>y1 ? (x2-x1)/(y2-y1) : 0;
     for (int y=top; y<end; ++y) {
         float fy = y+.5f;
         float a = x0+(fy-y0)*longSlope;
