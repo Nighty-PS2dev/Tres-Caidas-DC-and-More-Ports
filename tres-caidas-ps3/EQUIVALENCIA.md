@@ -1,5 +1,7 @@
 # Tres Caídas PS3 · Inventario 01.15
 
+01.16 conserva 41/56 (73,2 %). [Pruebas y resultados](validation/0116/README.md).
+
 **41 de 56 unidades funcionales completas (73,2 %), 15 parciales.**
 
 ## Cambio 01.15 sobre 0d381dc
