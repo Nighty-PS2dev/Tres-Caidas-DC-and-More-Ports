@@ -54,7 +54,7 @@ void scale_start(){
     attempted=true;
     sysSpuThreadAttribute attr={"TCscale",sizeof("TCscale"),SPU_THREAD_ATTR_NONE};
     sysSpuThreadGroupAttribute ga={sizeof("TCscale"),"TCscale",0,{0}};
-    sysSpuThreadArgument args={u64(r_fb()),u64(safePaper),u64(result),u64(ack)};
+    sysSpuThreadArgument args={u64(ack),u64(r_fb()),u64(safePaper),u64(result)};
     if((u64(r_fb())|u64(safePaper)|u64(result)|u64(ack))&15){stage="EA";return;}
     if(!check("INIT",sysSpuInitialize(6,0)) ||
        !check("ELF",sysSpuImageImport(&image,scale_image,0)))return;
@@ -65,7 +65,19 @@ void scale_start(){
        !check("CONFIG",sysSpuThreadSetConfiguration(thread,SPU_SIGNAL1_OVERWRITE|SPU_SIGNAL2_OVERWRITE)) ||
        !check("START",sysSpuThreadGroupStart(group)))return;
     started=true;
-    if(!receive(1,2000000,"BOOT"))return;
+    if(!receive(1,2000000,"BOOT")){
+        u64 probe=0;
+        rc=sysSpuThreadReadLocalStorage(thread,0x30000,&probe,4);
+        if(rc)stage="LSREAD";
+        else {
+            rc=unsigned(probe);
+            stage=rc==0xbad?"ARGS":rc==0x116?"PUT":rc==0x117?"VIS":"ENTRY";
+        }
+        return;
+    }
+    if(ack[1]!=u64(r_fb()) || ack[2]!=u64(safePaper) || ack[3]!=u64(result)){
+        stage="ECHO";return;
+    }
     for(unsigned i=0;i<32;i++)result[i]=0x12340000+i;
     __sync_synchronize();
     if(!check("PING",sysSpuThreadWriteSignal(thread,0,2)) ||
@@ -84,9 +96,24 @@ void scale_report(char *line,unsigned size){
 void scale_work(char *line,unsigned size){
     snprintf(line,size,"DMA %u B  SPU %u ticks",dmaBytes,ticks);
 }
+// One outstanding job. The PPU never consumes partial DMA output.
+bool scale_depth(const float *depth,float *grid){
+    if(!enabled)return false;
+    result[0]=unsigned(u64(depth));
+    ticket=((ticket&~3u)+4u)|2u;
+    if(ticket<4)ticket+=4;
+    __sync_synchronize();
+    if(!check("ZSEND",sysSpuThreadWriteSignal(thread,0,ticket)))return false;
+    ++sent;
+    if(!receive(ticket,done?50000:500000,"ZWAIT")){++replays;return false;}
+    ++done;
+    memcpy(grid,result,80*60*4);
+    stage="ZRUN";
+    return true;
+}
 bool scale_submit(bool lobby){
     if(!enabled)return false;
-    ticket=((ticket&~1u)+2u)|unsigned(lobby);
+    ticket=((ticket&~3u)+4u)|unsigned(lobby);
     if(ticket<4)ticket+=4;
     __sync_synchronize();
     if(!check("SIGNAL",sysSpuThreadWriteSignal(thread,0,ticket))){++replays;return false;}

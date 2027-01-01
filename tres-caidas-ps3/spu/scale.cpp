@@ -61,12 +61,47 @@ static unsigned scaleBand(EA frame,EA paper,EA output,bool lobby){
     waitTag(1);
     return bytes;
 }
+
+// Produce 80x60 conservative minimum depths, 8 rows at a time.
+// Positive IEEE depths have the same unsigned ordering. Avoid FP rounding.
+static unsigned depthGrid(EA depth,EA output){
+    static unsigned rows[8*640] __attribute__((aligned(128)));
+    static unsigned grid[80] __attribute__((aligned(128)));
+    for(unsigned y=0;y<60;y++){
+        for(unsigned i=0;i<2;i++)
+            mfc_get(rows+2560*i,depth+y*20480+i*10240,10240,0,0,0);
+        waitTag(0);
+        for(unsigned x=0;x<80;x++){
+            unsigned m=~0u;
+            for(unsigned j=0;j<8;j++)for(unsigned k=0;k<8;k++){
+                unsigned v=rows[j*640+8*x+k];
+                if(v<m)m=v;
+            }
+            grid[x]=m;
+        }
+        mfc_put(grid,output+y*320,320,0,0,0);
+        waitTag(0);
+    }
+    return 60*(20480+320);
+}
 #ifndef HOST_DMA
-int main(EA frame,EA paper,EA output,EA completion){
+int main(EA completion,EA frame,EA paper,EA output){
+    volatile unsigned *probe=(volatile unsigned*)0x30000;
+    probe[0]=0x115;
+    if(!completion || !frame || !paper || !output ||
+       ((completion|frame|paper|output)&0xffffffff0000000fULL)){
+        probe[0]=0xbad;
+        spu_thread_exit(1);
+        return 1;
+    }
+    probe[0]=0x116;
     static unsigned ack[32] __attribute__((aligned(128)));
-    ack[0]=1; // boot, before reading signal 1
+    ack[1]=frame;ack[2]=paper;ack[3]=output;
+    ack[0]=1;
+    asm volatile("" ::: "memory"); // boot, before reading signal 1
     mfc_put(ack,completion,128,0,0,0);
     waitTag(0);
+    probe[0]=0x117;
     for(;;){
         unsigned ticket=spu_read_signal1();
         if(!ticket)break;
@@ -78,10 +113,15 @@ int main(EA frame,EA paper,EA output,EA completion){
             waitTag(0);
         }else{
             unsigned begin=spu_read_decrementer();
-            ack[1]=scaleBand(frame,paper,output,ticket&1);
+            if((ticket&3)==2){
+                mfc_get(ack,output,128,0,0,0);
+                waitTag(0);
+                ack[1]=depthGrid(ack[0],output);
+            }else ack[1]=scaleBand(frame,paper,output,ticket&1);
             ack[2]=begin-spu_read_decrementer();
         }
         ack[0]=ticket;
+        asm volatile("" ::: "memory");
         mfc_put(ack,completion,128,0,0,0);
         waitTag(0);
     }

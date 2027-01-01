@@ -25,6 +25,16 @@ alignas(128) static unsigned fb[640*480],bg[912*684],out[912*228];
 int main(){
     for(unsigned i=0;i<640*480;i++)fb[i]=(i/11)%3?i*1234567u:0;
     for(unsigned i=0;i<912*684;i++)bg[i]=i*7654321u;
+    unsigned gridBytes=depthGrid((EA)fb,(EA)out);
+    assert(gridBytes==bytes);
+    for(int y=0;y<60;y++)for(int x=0;x<80;x++){
+        unsigned m=~0u;
+        for(int j=0;j<8;j++)for(int i=0;i<8;i++){
+            unsigned v=fb[(8*y+j)*640+8*x+i];
+            if(v<m)m=v;
+        }
+        assert(out[y*80+x]==m);
+    }
     for(int lobby=0;lobby<2;lobby++){
         bytes=0;
         scaleBand((EA)fb,(EA)bg,(EA)out,lobby);
