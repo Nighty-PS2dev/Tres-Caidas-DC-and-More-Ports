@@ -96,6 +96,26 @@ static unsigned depthGrid(EA depth,EA output){
     waitTag(1);
     return 60*(20480+320);
 }
+#include "sight.h"
+static unsigned visibility(EA output){
+    static sight::Job job;
+    static sight::Row rows[256] __attribute__((aligned(128)));
+    static sight::Mask masks[512] __attribute__((aligned(128)));
+    mfc_get(&job,output,128,0,0,0);
+    waitTag(0);
+    if(!job.source || (job.source&15) || !job.rows || job.rows>512)return 0;
+    for(unsigned i=0;i<job.rows;i+=256){
+        unsigned n=job.rows-i;
+        if(n>256)n=256;
+        mfc_get(rows,job.source+i*48,n*48,0,0,0);
+        waitTag(0);
+        for(unsigned j=0;j<n;j++)masks[i+j]=sight::test(job,rows[j]);
+    }
+    asm volatile("" ::: "memory");
+    mfc_put(masks,output,job.rows*16,0,0,0);
+    waitTag(0);
+    return 128+job.rows*64;
+}
 #ifndef HOST_DMA
 #include "boot.h"
 int main(EA descriptor){
@@ -133,7 +153,8 @@ int main(EA descriptor){
             waitTag(0);
         }else{
             unsigned begin=spu_read_decrementer();
-            if((ticket&3)==2){
+            if((ticket&3)==3)ack[1]=visibility(output);
+            else if((ticket&3)==2){
                 mfc_get(ack,output,128,0,0,0);
                 waitTag(0);
                 ack[1]=depthGrid(ack[0],output);

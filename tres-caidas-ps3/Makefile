@@ -54,7 +54,7 @@ build/props.o: assets/season.bin
 build/music_data.o: assets/music.adpcm
 
 SPU_BIN := $(PS3DEV)/spu/bin
-build/%.elf: spu/%.cpp src/blend.h src/boot.h | build
+build/%.elf: spu/%.cpp src/blend.h src/boot.h src/sight.h | build
 	$(SPU_BIN)/spu-g++ -std=gnu++0x -O3 -Isrc -I$(PS3DEV)/spu/include -fno-exceptions -fno-rtti -c $< -o build/$*.o
 	$(SPU_BIN)/spu-gcc -fno-use-linker-plugin build/$*.o -L$(PS3DEV)/spu/lib -lsputhread -o $@
 	$(SPU_BIN)/spu-size $@

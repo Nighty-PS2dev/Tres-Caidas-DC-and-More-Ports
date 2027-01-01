@@ -1,5 +1,8 @@
 #include "gpu.h"
 #include "native.h"
+#include "sight.h"
+extern bool sight_submit(const sight::Row*,unsigned,const float*);
+extern const unsigned *sight_collect(unsigned);
 #include "timing.h"
 #include "vestdata.h"
 #include "roster.h"
@@ -85,6 +88,15 @@ static Entry items[2048];
 static Bin bins[256];
 static unsigned used,numBins,skyEnd,seatVB[7],puppetVB,fanCount,period,activeSeats;
 static Show animation;
+alignas(128) static sight::Row bounds[7][512];
+static unsigned rowCount[7],inFlight;
+static const unsigned *visible;
+static void startSight(int map){
+    visible=nullptr;
+    inFlight=0;
+    if(unsigned(map)<7 && rowCount[map] && sight_submit(bounds[map],rowCount[map],projection.m))
+        inFlight=rowCount[map];
+}
 static_assert(sizeof(Instance)==64 && sizeof(items)<FrameBytes-IndexOffset-2*152*684*4,"flip storage");
 bool rigid(Mesh &m,const Mat4 &world,unsigned tint,Part *group,int count){
     if(used==2048 || failed)return false;
@@ -122,10 +134,19 @@ bool audience(int map,const std::vector<Puppet> &model,const std::vector<Seat> &
     if(!puppetVB)puppetVB=upload(model.data(),model.size()*sizeof(Puppet));
     if(!seatVB[map])seatVB[map]=upload(data.data(),data.size()*sizeof(Seat));
     if(failed || !puppetVB || !seatVB[map])return false;
+    if(!rowCount[map] && data.size()<=2048){
+        for(unsigned i=0;i<data.size();i++){
+            sight::Row &r=bounds[map][i/4];
+            r.x[i%4]=data[i].x;r.y[i%4]=data[i].y;r.z[i%4]=data[i].z;
+        }
+        rowCount[map]=(data.size()+3)/4;
+    }
     activeSeats=seatVB[map];period=model.size();fanCount=data.size();animation=show;
     return true;
 }
 static void stage(){
+    if(inFlight)visible=sight_collect(inFlight);
+    inFlight=0;
     Instance *out=(Instance*)(frame+IndexOffset);
     for(unsigned k=0;k<numBins;k++){
         const Bin &b=bins[k];
@@ -181,9 +202,16 @@ static void draw(){
         attribute(2,period,puppetVB+16,32,4,GCM_LOCATION_RSX);
         // Limit each command stream to 256 blocks of 256 vertices.
         unsigned step=65535/period;
-        for(unsigned i=0;i<fanCount;i+=step){
+        for(unsigned i=0;i<fanCount;){
+            while(i<fanCount && visible && !visible[i])++i;
+            if(i==fanCount)break;
+            unsigned end=i+1;
+            // Bridge short gaps to amortise the attribute bindings.
+            for(unsigned j=end;j<fanCount && j<i+step && j-end<8;j++)
+                if(!visible || visible[j])end=j+1;
             instances(activeSeats+64*i,period,GCM_LOCATION_RSX);
-            rsxDrawVertexArray(ctx,GCM_TYPE_TRIANGLES,0,period*(fanCount-i<step?fanCount-i:step));
+            rsxDrawVertexArray(ctx,GCM_TYPE_TRIANGLES,0,period*(end-i));
+            i=end;
             ++gpu_draws;
         }
     }
@@ -193,11 +221,13 @@ static void draw(){
     flat.use();
 }
 }
-void gpu_scene(void *buffer,bool hybrid,bool fight){
+void gpu_scene(void *buffer,bool hybrid,int map){
     native::numBins=native::used=native::fanCount=native::skyEnd=0;
+    bool fight=map>=0;
     fightWide=fight;
     projection=r_projection_view();
     if(fight)for(int i=0;i<4;i++)projection.m[i]*=.75f;
+    native::startSight(map);
     frame=(u8*)buffer;
     cpuSkin=hybrid;
     player=0;

@@ -652,7 +652,7 @@ int main(int argc, char **argv) {
             if(choosing){
                 if(press&CONT_SQUARE){selectRoute(false,false);scale_start();}
                 else if(press&CONT_CIRCLE)selectRoute(false,false);
-                else if(press&CONT_CROSS)selectRoute(true,false);
+                else if(press&CONT_CROSS){selectRoute(true,false);if(accelerated)scale_start();}
                 else if(press&CONT_TRIANGLE)selectRoute(true,true);
                 prev_btn[c]=btn;
                 continue;
@@ -1325,7 +1325,7 @@ int main(int argc, char **argv) {
         if(lobby && !accelerated)compat_begin(lobbyStage);
         u32 offset=curBuf*layerSize;
 #ifndef RSX_COMPAT
-        if(accelerated)gpu_scene(staging+offset,hybrid,mode==M_GAME);
+        if(accelerated)gpu_scene(staging+offset,hybrid,mode==M_GAME?stageIndex:-1);
 #endif
         r_room_slot(curBuf,accelerated && vestidor);
         if(vestidor) r_dressing(account.dressChar,reduced?0.f:float(animationClock));
@@ -1437,7 +1437,7 @@ int main(int argc, char **argv) {
         if(choosing){
             art::card(72,100,496,280,art::ink);
             art::label(90,116,460,"TRES CAÍDAS   01.18   /   VÍDEO",art::yellow,art::Display);
-            const char *routes[]={"X    RSX + SKINNING GPU","TRIÁNGULO    PPU + RSX","CÍRCULO    PPU + DMA"};
+            const char *routes[]={"X    RSX + SPU + SKINNING GPU","TRIÁNGULO    PPU + RSX","CÍRCULO    PPU + DMA"};
             for(int i=0;i<3;i++){
                 art::card(100,170+51*i,440,40,i?UI_RO:art::pink);
                 art::label(115,180+51*i,410,routes[i],art::white,art::Slab);

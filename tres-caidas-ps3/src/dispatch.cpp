@@ -2,6 +2,7 @@
 #ifdef __PS3__
 #include "compat.h"
 #include "boot.h"
+#include "sight.h"
 #include "timing.h"
 #include "render.h"
 #include <sys/spu.h>
@@ -157,6 +158,29 @@ bool scale_collect(float *grid){
     memcpy(grid,result,80*60*4);
     stage="ZRUN";
     return true;
+}
+bool sight_submit(const sight::Row *rows,unsigned n,const float *vp){
+    if(!enabled || !n || n>512)return false;
+    sight::Job job={};
+    sight::planes(job,vp);
+    job.source=unsigned(u64(rows));
+    job.rows=n;
+    memcpy(result,&job,sizeof(job));
+    ticket=((ticket&~3u)+4u)|3;
+    if(ticket<4)ticket+=4;
+    __sync_synchronize();
+    if(!check("VSEND",sysSpuThreadWriteSignal(thread,0,ticket)))return false;
+    ++sent;
+    return true;
+}
+const unsigned *sight_collect(unsigned rows){
+    unsigned start=clockUs();
+    bool ok=receive(ticket,done?50000:500000,"VWAIT");
+    timing::meter().end(timing::SpuWait,start);
+    if(!ok || ack[1]!=128+rows*64){++replays;return nullptr;}
+    ++done;
+    dmaBytes=ack[1];ticks=ack[2];stage="VRUN";
+    return result;
 }
 bool scale_submit(bool lobby){
     if(!enabled)return false;
