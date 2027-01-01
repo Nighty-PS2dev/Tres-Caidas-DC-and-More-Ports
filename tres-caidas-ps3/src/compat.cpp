@@ -4,6 +4,7 @@
 #include <new>
 #ifdef __PS3__
 #include <sys/sem.h>
+#include <unistd.h>
 #include <sys/thread.h>
 #elif !defined(SERIAL_INK)
 #include <future>
@@ -123,13 +124,21 @@ static sys_sem_t ready,done;
 static sys_ppu_thread_t worker;
 static InkJob *pending;
 static bool online;
-static void processInk(void*){
-    for(;;){
-        while(sysSemWait(ready,0)!=0){}
-        __sync_synchronize();
-        if(!pending)break;
+enum {Idle,Queued,Running,Complete};
+static volatile unsigned state;
+static void claimInk(){
+    if(__sync_bool_compare_and_swap(&state,Queued,Running)){
         pending->run();
         __sync_synchronize();
+        state=Complete;
+    }
+}
+static void processInk(void*){
+    for(;;){
+        if(sysSemWait(ready,0))break;
+        __sync_synchronize();
+        if(!pending)break;
+        claimInk();
         sysSemPost(done,1);
     }
     sysThreadExit(0);
@@ -155,7 +164,9 @@ void InkJob::start(){
     if(online){
         pending=this;
         __sync_synchronize();
-        sysSemPost(ready,1);
+        state=Queued;
+        __sync_synchronize();
+        if(sysSemPost(ready,1))claimInk();
         return;
     }
 #elif !defined(SERIAL_INK)
@@ -167,7 +178,14 @@ void InkJob::start(){
 void InkJob::wait(){
 #ifdef __PS3__
     if(online){
-        while(sysSemWait(done,0)!=0){}
+        while(state!=Complete){
+            if(sysSemWait(done,50000)){
+                claimInk(); // only reclaim a job that has not started
+                if(state==Running)usleep(100);
+            }
+        }
+        __sync_synchronize();
+        state=Idle;
         __sync_synchronize();
     }
 #elif !defined(SERIAL_INK)
