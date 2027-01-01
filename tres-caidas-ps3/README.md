@@ -5,6 +5,14 @@ El port usa C++11, PSL1GHT y el compilador PPU. La entrada está en
 la interfaz de la cuenta están en profile y account. Los objetos y ejecutables antiguos de la raíz y de
 `src` quedan fuera de la compilación. El identificador es `TCPS30001`.
 
+## Versión 01.11
+
+Instalar el FULL o aplicar el PATCH al FULL 01.10 (727e43d).
+El parche incluye EBOOT, PARAM.SFO y el icono sin cambios. Requiere los
+datos de 01.10. En PPU + DMA el contorno usa un segundo hilo y el HUD
+del Vestidor distribuye los grupos entre los dos bordes seguros.
+[Mediciones, capturas y límites de la validación](validation/0111/README.md).
+
 ## Versión 01.10
 
 Base FULL 01.09 (60e556d). El PATCH actualiza el ejecutable, el icono,
