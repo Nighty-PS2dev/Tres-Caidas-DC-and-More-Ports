@@ -1,4 +1,6 @@
-# Tres Caídas PS3 · Inventario 01.15
+# Tres Caídas PS3 · Inventario 01.17
+
+01.17 mantiene 41/56. La fila 42 incorpora impulsos de cámara y ajuste temporal de entrada y cierre. Se compararon 180 desplazamientos con el original. Siguen pendientes las cámaras de presentación y eventos adicionales. [Validación 01.17](validation/0117/README.md).
 
 01.16 conserva 41/56 (73,2 %). [Pruebas y resultados](validation/0116/README.md).
 
