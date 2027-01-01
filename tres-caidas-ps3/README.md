@@ -5,6 +5,14 @@ El port usa C++11, PSL1GHT y el compilador PPU. La entrada está en
 la interfaz de la cuenta están en profile y account. Los objetos y ejecutables antiguos de la raíz y de
 `src` quedan fuera de la compilación. El identificador es `TCPS30001`.
 
+## Versión 01.12
+
+Instalar FULL o aplicar PATCH al FULL 01.11 cab52f2.
+En PPU + DMA el Lobby y la Tienda procesan dos luchadores secundarios
+en paralelo. El contorno se compone con AltiVec también en combate.
+El prototipo SPU se compila por separado y no se activa en el juego.
+[Pruebas, comparación visual y límites](validation/0112/README.md).
+
 ## Versión 01.11
 
 Instalar el FULL o aplicar el PATCH al FULL 01.10 (727e43d).

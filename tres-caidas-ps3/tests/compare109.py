@@ -54,11 +54,11 @@ with sync_playwright() as pw:
     p.screenshot(path='build/web109.png')
 from PIL import Image,ImageChops,ImageStat
 from pathlib import Path
-out=Path('validation/0109')
+out=Path(sys.argv[2] if len(sys.argv)>2 else 'validation/0109')
 out.mkdir(exist_ok=True)
 web=Image.open('build/web109.png').convert('RGB')
 assert web.size==(640,480)
-host=Image.frombytes('RGBA',(640,480),Path('build/vest-640.bgra').read_bytes(),'raw','BGRA').convert('RGB')
+host=Image.frombytes('RGBA',(640,480),Path(sys.argv[3] if len(sys.argv)>3 else 'build/vest-640.bgra').read_bytes(),'raw','BGRA').convert('RGB')
 
 diff=ImageChops.difference(web,host)
 pair=Image.new('RGB',(1290,480),'#282032')

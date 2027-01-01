@@ -1,0 +1,8 @@
+b'Intel(R) HD Graphics 5500' b'4.4.0 - Build 20.19.15.5171'
+int mix FAIL b''
+float operands OK b''
+component selects OK b''
+unused selector FAIL b"ERROR: 0:5: 'return' : function return is not matching type:"
+extension OK b''
+GLSL 440 FAIL b"ERROR: 0:5: 'return' : function return is not matching type:"
+unsigned mix FAIL b"ERROR: 0:5: 'return' : function return is not matching type:"

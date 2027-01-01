@@ -1,0 +1,7 @@
+OK 444 cases, 8841 values compared against V3 modules
+OK 19 quest actions against battlePassView
+{ line: 1830, count: 308040, max: 0.0000019766097860696163 }
+{ line: 240, values: 12891, max: 2.58922193019373e-7 }
+{ line: 8802, values: 281122, max: 0.000045284923160693324 }
+bpKeyNav + bpTotalBadge 960
+draw.qy 420 { max: 0.00004726299999999184, maxStrip: 0.005088000000029069 }
