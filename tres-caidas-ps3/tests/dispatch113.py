@@ -32,7 +32,7 @@ src+=r"""
 using u64=unsigned long long;
 struct sysSpuThreadAttribute {const char *name;unsigned n,flags;};
 struct sysSpuThreadGroupAttribute {unsigned n;const char *name;unsigned flags,a[1];};
-struct sysSpuThreadArgument {u64 frame,paper,output,completion;};
+struct sysSpuThreadArgument {u64 completion,frame,paper,output;};
 enum {SPU_THREAD_ATTR_NONE,SPU_SIGNAL1_OVERWRITE,SPU_SIGNAL2_OVERWRITE};
 int image,group,scale_image,boot;
 bool imported,created,started;
@@ -49,7 +49,17 @@ unsigned sysSpuThreadInitialize(int*,int,int,int*,sysSpuThreadAttribute *a,sysSp
     return lv2(4);
 }
 unsigned sysSpuThreadSetConfiguration(int,int){return lv2(5);}
-unsigned sysSpuThreadGroupStart(int){if(boot!=7)ack[0]=1;return lv2(6);}
+unsigned sysSpuThreadReadLocalStorage(int,unsigned address,u64 *v,unsigned size){
+    assert(address==0x30000 && size==4);
+    *v=boot==11?0xbad:boot==12?0x116:boot==13?0x117:0;
+    return boot==14?1:0;
+}
+unsigned sysSpuThreadGroupStart(int){
+    if(boot!=7 && (boot<11 || boot==15))ack[0]=1;
+    ack[1]=unsigned(u64(fb));ack[2]=unsigned(u64(safePaper));ack[3]=unsigned(u64(result));
+    if(boot==15)ack[3]^=1;
+    return lv2(6);
+}
 unsigned sysSpuThreadWriteSignal(int,int,unsigned id){
     if(id==2){
         if(boot==8)return lv2(8);
@@ -72,19 +82,19 @@ src+="#define __PS3__\n"
 src+=part("src/compat.cpp","void compat_safe","int compat_draw")
 src+=r"""
 int main(){
-    const char *expected[]={"READY","INIT","ELF","GROUP","THREAD","CONFIG","START","BOOT","PING","PONG","DATA"};
-    for(boot=10;boot>=0;--boot){
+    const char *expected[]={"READY","INIT","ELF","GROUP","THREAD","CONFIG","START","ENTRY","PING","PONG","DATA","ARGS","PUT","VIS","LSREAD","ECHO"};
+    for(boot=15;boot>=0;--boot){
         attempted=enabled=started=created=imported=false;
         timeouts=ack[0]=0;
         scale_start();
         assert(!strcmp(stage,expected[boot]));
         assert(enabled==(boot==0));
-        assert(rc==((boot>0 && boot<=6)||boot==8?0x80010000u+boot:0));
-        assert(timeouts==unsigned(boot==7 || boot==9));
+        if(boot<11)assert(rc==((boot>0 && boot<=6)||boot==8?0x80010000u+boot:0));
+        assert(timeouts==unsigned(boot==7 || boot==9 || (boot>=11 && boot<=14)));
         assert(!sent && !done);
     }
     timeUs=0;
-    puts("OK boot: 7 LV2 errors, boot and ping timeouts, bad data, success");
+    puts("OK boot: LV2, entry, arguments, PUT, visibility, LS read, echo, ping and data");
     for(unsigned i=0;i<640*480;i++)fb[i]=i%7?i*98765431u:0;
     for(unsigned i=0;i<912*684;i++)safePaper[i]=i*7654321u;
     for(int lobby=0;lobby<2;lobby++){
@@ -123,6 +133,9 @@ int main(){
 }
 """
 Path("build/dispatch113.cpp").write_text(src,encoding="utf8")
-sp.run(["g++","-std=gnu++11","-O2","-static","-Isrc","-Itests","build/dispatch113.cpp",
+# Use 32-bit effective addresses as on the PPU, even with a 64-bit host.
+import sys
+flags=["-Wl,--image-base,0x400000,--disable-dynamicbase"] if sys.platform=="win32" else ["-no-pie"]
+sp.run(["g++",*flags,"-std=gnu++11","-O2","-static","-Isrc","-Itests","build/dispatch113.cpp",
         "-o","build/dispatch113.exe"],check=True)
 sp.run(["build/dispatch113.exe"],check=True)

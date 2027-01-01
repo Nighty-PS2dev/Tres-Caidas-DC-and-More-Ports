@@ -1,3 +1,4 @@
+import sys
 import subprocess as sp, re, zipfile, hashlib, statistics
 from pathlib import Path
 base=Path("build/base115")
@@ -6,8 +7,10 @@ sp.run(["git","archive","--format=zip","-o","build/base115/src.zip","0d381dc","s
 with zipfile.ZipFile(base/"src.zip") as z: z.extractall(base)
 sources=re.search(r"HOST_SRCS := (.+)",Path("Makefile").read_text())[1].split()
 for rev,folder in [(114,base),(115,Path("."))]:
+    if "--run" in sys.argv: continue
     sp.run(["g++","-std=gnu++11","-O3","-DTEST_SIMD","-static","-pthread","-I"+str(folder/"src"),
             "tests/room114.cpp",*(folder/p for p in sources+["src/compat.cpp"]),"-o",f"build/env{rev}.exe"],check=True)
+if "--compile" in sys.argv: sys.exit()
 samples={114:[],115:[]}
 for rev in [114,115,115,114]*2:
     run=sp.run([f"build/env{rev}.exe"],capture_output=True,check=True)

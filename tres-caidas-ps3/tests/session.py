@@ -3,7 +3,10 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import subprocess
 
-source = Path("src/main.cpp").read_text(encoding="utf8")
+import sys
+base="--base114" in sys.argv
+src=Path("build/base115/src" if base else "src")
+source = (src/"main.cpp").read_text(encoding="utf8")
 
 
 def replace(start, end, body):
@@ -104,6 +107,12 @@ replace("        padInfo pinfo", "            ctrls[c].connected", """
             prev_btn[c]=0;
 """)
 replace("        ui_flush();", "    audio_shutdown();", """
+        if(getenv("TC_COMPARE") && tick<length+47){
+            static unsigned pixels[912*684];
+            compat_safe(pixels,lobby);
+            printf("screen %d %d %d %lld\\n",tick,mode,int(vestidor),
+                   (long long)std::chrono::duration_cast<std::chrono::microseconds>(Clock::now()-frameStart).count());
+        }
         if(tick>=length+47 && tick<local){
             static unsigned frame[912*684];
             auto scaleStart=Clock::now();
@@ -369,19 +378,19 @@ season=array("I",Path("assets/season.bin").read_bytes())
 if sys.byteorder=="little":
     season.byteswap()
 Path("build/season113.bin").write_bytes(season.tobytes())
-props=Path("src/props.cpp").read_text(encoding="utf8").replace("assets/season.bin","build/season113.bin")
+props=(src/"props.cpp").read_text(encoding="utf8").replace("assets/season.bin","build/season113.bin")
 props=props.replace(".section .rodata",".section .rdata$season")
 with TemporaryDirectory(dir="build") as temp:
     folder = Path(temp).resolve()
     cpp = folder / "session.cpp"
     cpp.write_text(source, encoding="utf8")
-    exe = Path("build/session114.exe").resolve()
+    exe = Path("build/ref115.exe" if base else "build/session115.exe").resolve()
     prop=folder/"props.cpp"
     prop.write_text(props,encoding="utf8")
     libs = "account profile sim world cemetery math3d mesh arena rig tiles render compat crowd fx fighter ui canvas shop scenery"
     if "--run" not in sys.argv:
-        subprocess.run(["g++", "-static", "-pthread", "-std=gnu++11", "-Isrc", "-O2", "-DTEST_SIMD", str(cpp), str(prop),
-                    *["src/"+lib+".cpp" for lib in libs.split()], "-o", str(exe)], check=True)
+        subprocess.run(["g++", "-static", "-pthread", "-std=gnu++11", "-I"+str(src), "-O2", "-DTEST_SIMD", str(cpp), str(prop),
+                    *[str(src/(lib+".cpp")) for lib in libs.split()], "-o", str(exe)], check=True)
     # Fixture loading is relative to the working directory. Isolate save slots.
     (folder / "build").mkdir()
     import shutil
