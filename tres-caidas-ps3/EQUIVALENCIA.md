@@ -1,4 +1,13 @@
-# Tres Caídas PS3 · Inventario 01.17
+# Tres Caídas PS3 · Inventario 01.18
+
+## 01.18
+
+Se mantienen 41 de 56 sistemas acreditados. La ruta RSX amplía el
+encuadre de combate y mueve materiales de sala y animación de público
+a shaders. Se han contrastado fórmulas de Pv y lotes de siete mapas.
+Falta comprobar los píxeles de la ruta acelerada, las transiciones y
+el resto de los efectos. [Evidencias y límites](validation/0118/README.md).
+
 
 01.17 mantiene 41/56. La fila 42 incorpora impulsos de cámara y ajuste temporal de entrada y cierre. Se compararon 180 desplazamientos con el original. Siguen pendientes las cámaras de presentación y eventos adicionales. [Validación 01.17](validation/0117/README.md).
 

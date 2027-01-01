@@ -5,6 +5,15 @@ El port usa C++11, PSL1GHT y el compilador PPU. La entrada está en
 la interfaz de la cuenta están en profile y account. Los objetos y ejecutables antiguos de la raíz y de
 `src` quedan fuera de la compilación. El identificador es `TCPS30001`.
 
+## Versión 01.18
+
+FULL independiente o PATCH sobre 01.17 para TCPS30001. X solicita RSX con
+skinning en GPU y visibilidad SPU. Triángulo usa RSX y skinning en PPU.
+Círculo conserva PPU y DMA. Cuadrado solicita SPU para profundidad y escalado.
+SELECT activa los contadores. En combate con X, comprobar VRUN después del
+primer cuadro. La ejecución en consola y RPCS3 queda pendiente.
+[Arquitectura, mediciones y pruebas](validation/0118/README.md).
+
 ## Versión 01.15
 
 Instalar FULL o aplicar PATCH sobre FULL 01.14 (0d381dc).

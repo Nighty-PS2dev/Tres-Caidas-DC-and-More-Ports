@@ -1,0 +1,20 @@
+117 ../shot-vestidor.bgra 80 12257.5
+117 ../shot-vestidor-trajes.bgra 80 11115.0
+118 ../shot-vestidor.bgra 80 8424.0
+118 ../shot-vestidor-trajes.bgra 80 8357.5
+118 ../shot-vestidor.bgra 80 8223.0
+118 ../shot-vestidor-trajes.bgra 80 8145.5
+117 ../shot-vestidor.bgra 80 7983.5
+117 ../shot-vestidor-trajes.bgra 80 8127.0
+118 ../shot-vestidor.bgra 80 12249.0
+118 ../shot-vestidor-trajes.bgra 80 9503.5
+117 ../shot-vestidor.bgra 80 7960.0
+117 ../shot-vestidor-trajes.bgra 80 10915.5
+117 ../shot-vestidor.bgra 80 10050.5
+117 ../shot-vestidor-trajes.bgra 80 8120.0
+118 ../shot-vestidor.bgra 80 8039.0
+118 ../shot-vestidor-trajes.bgra 80 8171.0
+total 117 ../shot-vestidor.bgra 320 9687.5
+total 117 ../shot-vestidor-trajes.bgra 320 9483.0
+total 118 ../shot-vestidor.bgra 320 8510.5
+total 118 ../shot-vestidor-trajes.bgra 320 8342.5

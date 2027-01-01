@@ -259,7 +259,7 @@ replace("        ui_flush();", "    audio_shutdown();", """
         assert(r_fb()[240*640+320]!=0);
     }
     auto capture0108=[&](const char *path){
-        const int passes=getenv("TC_COMPARE")?12:1;
+        const int passes=getenv("TC_VEST_LONG") && account.page==6?80:getenv("TC_COMPARE")?12:1;
         for(int pass=0;pass<passes;pass++){
         auto captureStart=std::chrono::steady_clock::now();
         int stage=account.page==6?-5:-3;
