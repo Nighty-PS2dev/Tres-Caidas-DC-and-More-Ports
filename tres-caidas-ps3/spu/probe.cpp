@@ -13,12 +13,19 @@ static void send(unsigned *p,EA dst){
     mfc_put(p,dst,128,0,0,0);
     drain();
 }
-int main(EA dst,EA src,EA token,EA key){
+#include "boot.h"
+int main(EA descriptor){
+    static Launch boot;
+    if(!descriptor || (descriptor&0xffffffff0000007fULL)){spu_thread_exit(2);return 2;}
+    mfc_get(&boot,descriptor,128,0,0,0);
+    drain();
+    if(!boot.valid(1)){spu_thread_exit(3);return 3;}
+    EA dst=boot.ack,src=boot.result,token=boot.token,key=boot.key;
     if(!dst || (dst&0xffffffff0000007fULL)){
         spu_thread_exit(1);
         return 1;
     }
-    report[0]=0x117;
+    report[0]=boot.token;
     EA args[]={dst,src,token,key};
     for(unsigned i=0;i<4;i++){
         report[1+i*2]=args[i]>>32;

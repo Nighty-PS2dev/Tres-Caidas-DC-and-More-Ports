@@ -1,6 +1,7 @@
 #include <cstdio>
 #ifdef __PS3__
 #include "compat.h"
+#include "boot.h"
 #include "timing.h"
 #include "render.h"
 #include <sys/spu.h>
@@ -63,7 +64,11 @@ void scale_start(){
     attempted=true;
     sysSpuThreadAttribute attr={"TCscale",sizeof("TCscale"),SPU_THREAD_ATTR_NONE};
     sysSpuThreadGroupAttribute ga={sizeof("TCscale"),"TCscale",0,{0}};
-    sysSpuThreadArgument args={u64(ack),u64(r_fb()),u64(safePaper),u64(result)};
+    static Launch boot;
+    boot={0x54435350,1,128,1,unsigned(u64(ack)),unsigned(u64(r_fb())),
+          unsigned(u64(safePaper)),unsigned(u64(result)),0x118,0xace,0,{}};
+    boot.check=boot.checksum();
+    sysSpuThreadArgument args={u64(&boot),0,0,0};
     if((u64(r_fb())|u64(safePaper)|u64(result)|u64(ack))&15){stage="EA";return;}
     if(!check("INIT",sysSpuInitialize(6,0)))return;
     // A separate image and group keep the smoke test independent of scale.
@@ -77,10 +82,10 @@ void scale_start(){
         started=check("START",sysSpuThreadGroupStart(group));
         return started;
     };
-    sysSpuThreadArgument smoke={u64(ack),u64(result),0x117,0xace};
+
     for(unsigned i=0;i<32;i++)result[i]=i+7;
     __sync_synchronize();
-    if(!launch(probe_image,smoke,false) || !receive(0x117,2000000,"PROBE"))return;
+    if(!launch(probe_image,args,false) || !receive(0x118,2000000,"PROBE"))return;
     u32 cause,status;
     if(!check("JOIN",sysSpuThreadGroupJoin(group,&cause,&status)))return;
     started=false;
@@ -88,7 +93,7 @@ void scale_start(){
     created=false;
     if(!check("CLOSE",sysSpuImageClose(&image)))return;
     imported=false;
-    const u64 values[]={u64(ack),u64(result),0x117,0xace};
+    const u64 values[]={u64(ack),u64(result),0x118,0xace};
     for(unsigned i=0;i<4;i++){
         if(!verifyWord("ARGHI",i,values[i]>>32,ack[1+i*2]) ||
            !verifyWord("ARGLO",i,unsigned(values[i]),ack[2+i*2]))return;
@@ -98,7 +103,8 @@ void scale_start(){
     for(unsigned i=0;i<32;i++)
         if(!verifyWord("GET",i,i+7,ack[64+i]))return;
     for(unsigned i=0;i<32;i++)
-        if(!verifyWord("XOR",i,i?((i+7)^0xace):0x117,ack[96+i]))return;
+        if(!verifyWord("XOR",i,i?((i+7)^0xace):0x118,ack[96+i]))return;
+    boot.role=2;boot.check=boot.checksum();
     ack[0]=0;
     __sync_synchronize();
     if(!launch(scale_image,args,true))return;
@@ -135,7 +141,7 @@ void scale_work(char *line,unsigned size){
     snprintf(line,size,"DMA %u B  SPU %u ticks",dmaBytes,ticks);
 }
 // One outstanding job. The PPU never consumes partial DMA output.
-bool scale_depth(const float *depth,float *grid){
+bool scale_depth(const float *depth){
     if(!enabled)return false;
     result[0]=unsigned(u64(depth));
     ticket=((ticket&~3u)+4u)|2u;
@@ -143,6 +149,9 @@ bool scale_depth(const float *depth,float *grid){
     __sync_synchronize();
     if(!check("ZSEND",sysSpuThreadWriteSignal(thread,0,ticket)))return false;
     ++sent;
+    return true;
+}
+bool scale_collect(float *grid){
     if(!receive(ticket,done?50000:500000,"ZWAIT")){++replays;return false;}
     ++done;
     memcpy(grid,result,80*60*4);

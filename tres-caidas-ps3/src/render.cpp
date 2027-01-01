@@ -286,11 +286,19 @@ void r_set_camera(Camera *cam) {
 }
 
 static float tileMin[60*80];
+static bool depthPending;
 void r_depth_begin(){
     if(batch)return;
 #ifdef __PS3__
-    extern bool scale_depth(const float*,float*);
-    if(scale_depth(zbuf,tileMin))return;
+    extern bool scale_depth(const float*);
+    depthPending=scale_depth(zbuf);
+#endif
+}
+void r_depth_collect(){
+    if(batch)return;
+#ifdef __PS3__
+    extern bool scale_collect(float*);
+    if(depthPending && scale_collect(tileMin))return;
 #endif
     std::fill_n(tileMin,4800,-1.f);
 }

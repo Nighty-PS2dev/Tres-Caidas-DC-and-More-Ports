@@ -97,7 +97,14 @@ static unsigned depthGrid(EA depth,EA output){
     return 60*(20480+320);
 }
 #ifndef HOST_DMA
-int main(EA completion,EA frame,EA paper,EA output){
+#include "boot.h"
+int main(EA descriptor){
+    static Launch boot;
+    if(!descriptor || (descriptor&0xffffffff0000007fULL)){spu_thread_exit(2);return 2;}
+    mfc_get(&boot,descriptor,128,0,0,0);
+    waitTag(0);
+    if(!boot.valid(2)){spu_thread_exit(3);return 3;}
+    EA completion=boot.ack,frame=boot.frame,paper=boot.paper,output=boot.result;
     volatile unsigned *probe=(volatile unsigned*)0x30000;
     probe[0]=0x115;
     if(!completion || !frame || !paper || !output ||

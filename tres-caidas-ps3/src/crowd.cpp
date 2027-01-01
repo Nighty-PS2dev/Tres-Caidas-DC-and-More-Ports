@@ -76,6 +76,10 @@ int drawCrowd(int map,float time,float hype){
         ready=true;
     }
     r_depth_begin();
+    // Do not touch depth while the SPU reads the opaque pass.
+    struct Pose {const Fan *fan;float x,y,iz,jump;};
+    static std::vector<Pose> visible;
+    visible.clear();visible.reserve(seats.size());
     for(const Fan &f:seats){
         float x,y,iz;
         if(!r_project_ex(f.base.x,f.base.y+1.4f,f.base.z,&x,&y,&iz))continue;
@@ -91,6 +95,12 @@ int drawCrowd(int map,float time,float hype){
             float d=sqrtf(dx*dx+dz*dz)-t*11;
             jump+=expf(-d*d*.22f-t*1.1f)*2.6f;
         }
+        visible.push_back({&f,x,y,iz,jump});
+    }
+    r_depth_collect();
+    for(const Pose &p:visible){
+        const Fan &f=*p.fan;
+        float x=p.x,y=p.y,iz=p.iz,jump=p.jump;
         // Radius two encloses the arms, torso and lunar ears at maximum scale.
         if(!r_project_ex(f.base.x,f.base.y+jump+1.4f,f.base.z,&x,&y,&iz))continue;
         float nearW=1/iz-2;
