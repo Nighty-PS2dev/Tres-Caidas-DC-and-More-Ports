@@ -6,7 +6,41 @@
 #include <cmath>
 #include <vector>
 
+// Compare the new deferred depth reduction with the original immediate
+// mode 3 on intersecting, clipped, thin, degenerate and empty spans.
+static void checkInk(){
+    std::vector<unsigned> expected(640*480);
+    for(unsigned frame=0;frame<12;frame++){
+        for(int deferred=0;deferred<=1;deferred++){
+            r_fb_clear();
+            std::fill_n(r_fb(),640*480,0xff337799);
+            r_rast_tri(-40,0,3,0xff669922,690,30,6,0,300,500,9,0,0);
+            unsigned seed=frame+1;
+            auto sample=[&](int range){
+                seed=1664525u*seed+1013904223u;
+                return float((seed>>8)%(range*16))/16;
+            };
+            if(deferred)r_ink_begin();
+            for(unsigned j=0;j<(frame%3?1500u:0u);j++){
+                float x=sample(720)-40,y=sample(560)-40,z=1+sample(10);
+                float u=x+sample(80),v=y+sample(80),w=1+sample(10);
+                float a=x-sample(80),b=y+sample(60),c=1+sample(10);
+                if(j%7==0)v=b=y;
+                if(j%5==0)u=x+.1f;
+                if(deferred)r_ink_tri(x,y,z,u,v,w,a,b,c);
+                else r_rast_tri(x,y,z,0xff1d0b1f,u,v,w,0,a,b,c,0,3);
+            }
+            if(deferred){
+                r_ink_resolve();
+                assert(std::equal(expected.begin(),expected.end(),r_fb()));
+            }else std::copy_n(r_fb(),expected.size(),expected.begin());
+        }
+    }
+    puts("OK immediate vs deferred ink, 12 frames");
+}
+
 int main(){
+    checkInk();
     using namespace roster;
     assert(compat_init() && loadScenery());
     FlatVertex buffer[4]={};

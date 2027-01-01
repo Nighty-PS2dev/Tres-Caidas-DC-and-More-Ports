@@ -29,6 +29,43 @@ int main(){
     r_set_camera(&cam);
     std::vector<unsigned> out(912*684);
     auto &m=timing::meter();
+#ifdef SCENES111
+    Fighter actors[3]={};
+    for(int s=0;s<3;s++)fighter_build_ext(&actors[s],s,0);
+    for(int stage:{0,-3,-4,-1}){
+        bool game=stage==-1,detail=stage==-4;
+        Camera scene={v3(-.053372f,1.25663f,9.10809f),v3(-.00746f,1.196f,0),.593412f};
+        if(detail)scene=cam;
+        if(game)scene={v3(0,5,10),v3(0,1,0),.7f};
+        r_set_camera(&scene);
+        unsigned elapsed=0,triangles=0;
+        m.active=true;
+        for(int frame=-1;frame<30;frame++){
+            for(int s=0;s<3;s++){
+                Fighter &actor=actors[s];
+                fighter_menu(&actor,1.f/60,0,-.2f-(s?.26f:.1f)*(s-1),-s);
+                const float x[]={-1.309477f,.000809f,1.717523f};
+                actor.nodes[N_ROOT].pos=detail?v3(0,0,0):v3(x[s],s?0:.03f,s?-1:.35f);
+                rig_update(actor.nodes,F_NODE_COUNT);
+            }
+            unsigned start=m.now();
+            if(game)r_fb_clear();else compat_begin(stage);
+            m.end(timing::Room,start);
+            triangles=0;
+            for(int s=0;s<(detail?1:3);s++)
+                triangles+=compat_draw(actors[s],game||!s?0:.74f,game?0:s?.885f:.7f,scene.eye);
+            unsigned scale=m.now();
+            compat_safe(out.data(),!game);
+            m.end(timing::Scale,scale);
+            if(frame>=0)elapsed+=m.now()-start;
+            else m.finish(1);
+        }
+        m.finish(30);
+        printf("%s %u %u %u %u %u %u %u %u\n",game?"game":detail?"detail":stage?"shop":"lobby",
+               triangles,m.avg[0],m.avg[1],m.avg[2],m.avg[3],m.avg[4],m.avg[6],elapsed/30);
+    }
+    r_set_camera(&cam);
+#endif
     m.active=true;
     unsigned body=0;
     for(int i=-1;i<60;i++){
