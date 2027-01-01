@@ -1,6 +1,7 @@
 #include "roster.h"
 #include "timing.h"
 #include <algorithm>
+#include <new>
 #ifdef __PS3__
 #include <sys/sem.h>
 #include <sys/thread.h>
@@ -75,12 +76,16 @@ struct InkJob {
     bool actor;
     V3 eye;
     int faces;
+    bool combat;
+    unsigned workerUs;
     void start();
     void wait();
     void run(){
         if(actor){
+            unsigned start=combat?timing::meter().now():0;
             r_actor_begin();
-            faces=drawBody(f,.74f,.885f,eye,true);
+            faces=combat?drawBody(f,0,0,eye,true):drawBody(f,.74f,.885f,eye,true);
+            if(combat)workerUs=timing::meter().now()-start;
             return;
         }
         r_ink_begin();
@@ -233,7 +238,7 @@ static int drawBody(const Fighter &f,float ghost,float rim,V3 eye,bool isolated)
     // Submit before touching body projections. Ghost draws need no shell.
     const bool outline=ghost<.5f;
     InkJob job={f,m,cache,index,count};
-    if(outline)job.start();
+    if(outline && !isolated)job.start();
     timer.end(timing::Skin,prep);
     for(int j=0;j<19;j++){
         unsigned skinStart=timer.now();
@@ -354,7 +359,11 @@ static int drawBody(const Fighter &f,float ghost,float rim,V3 eye,bool isolated)
         timer.end(timing::Raster,rasterStart);
     }
     unsigned inkStart=timer.now();
-    if(outline){
+    if(outline && isolated){
+        // No nested submission to our single PPU worker. The shell remains
+        // private until the room and the actor have both finished.
+        job.run();
+    }else if(outline){
         job.wait();
         r_ink_resolve();
     }
@@ -424,6 +433,37 @@ void compat_safe(Pixel *out,bool lobby,const bool *dirty){
 
 int compat_draw(const Fighter &f,float ghost,float rim,V3 eye){
     return drawBody(f,ghost,rim,eye,false);
+}
+
+// The room reads the pose for shadows but never writes the pose or the
+// model caches. Merge once, before the next actor, preserving depth ties.
+namespace {
+alignas(InkJob) unsigned char combatStorage[sizeof(InkJob)];
+InkJob *combatJob;
+}
+bool compat_prepare_fighter(const Fighter &f,V3 eye){
+    if(combatJob || unsigned(f.idx)>=6 || unsigned(f.skin)>=11)return false;
+    combatJob=new(combatStorage) InkJob{f,models[f.idx],caches[f.idx],nullptr,0};
+    combatJob->actor=combatJob->combat=true;
+    combatJob->eye=eye;
+    combatJob->start();
+    return true;
+}
+int compat_commit_fighter(){
+    InkJob &task=*combatJob;
+    auto &timer=timing::meter();
+    unsigned start=timer.now();
+    task.wait();
+    if(timer.active)timer.sum[timing::Worker]+=task.workerUs;
+    r_actor_merge(task.faces>0);
+    if(task.faces>0)r_ink_resolve();
+    int count=task.faces;
+    const Fighter &f=task.f;
+    V3 eye=task.eye;
+    task.~InkJob();
+    combatJob=nullptr;
+    timer.end(timing::Raster,start);
+    return count<0?compat_draw(f,0,0,eye):count;
 }
 
 int compat_trio(const Fighter &a,const Fighter &b,const Fighter &c,int focus,V3 eye){

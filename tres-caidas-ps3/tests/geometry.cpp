@@ -145,6 +145,15 @@ int main(){
                 assert(v3_len(v3_sub(n,stream[i].n))<1e-5);
             }
             compat_begin(k);
+            assert(compat_prepare_fighter(f,cam.eye));
+            r_draw_sky(0);
+            int asyncCount=compat_commit_fighter();
+            std::vector<unsigned> asyncFrame(r_fb(),r_fb()+640*480);
+            compat_begin(k);
+            r_draw_sky(0);
+            assert(asyncCount==compat_draw(f,0,0,cam.eye));
+            assert(std::equal(asyncFrame.begin(),asyncFrame.end(),r_fb()));
+            compat_begin(k);
             int tris=compat_draw(f,pass?.74f:0,.7f,cam.eye);
             assert(3u*tris==(pass?models[k].lowCount:models[k].source->indices));
             int pixels=0;

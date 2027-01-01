@@ -20,6 +20,7 @@ using u32=uint32_t;
 #define RSX_COMPAT
 """)
 source = source.replace('#include "gpu.h"', '')
+source = source.replace('if(compat_prepare_fighter(', 'if(!getenv("TC_SERIAL") && compat_prepare_fighter(')
 replace("    /* PS3 init */", "    int fps_frames", """
     assert(compat_init());
     bool accelerated=false,choosing=false;
@@ -104,6 +105,11 @@ replace("        ui_flush();", "    audio_shutdown();", """
             auto scaleStart=Clock::now();
             compat_safe(frame,false);
             auto stop=Clock::now();
+            if(getenv("TC_COMPARE")){
+                unsigned hash=2166136261u;
+                for(unsigned pixel:frame)hash=(hash^pixel)*16777619u;
+                printf("frame %08x\\n",hash);
+            }
             auto us=[](Clock::time_point a,Clock::time_point b){
                 return (int)std::chrono::duration_cast<std::chrono::microseconds>(b-a).count();
             };
@@ -363,7 +369,7 @@ with TemporaryDirectory(dir="build") as temp:
     folder = Path(temp).resolve()
     cpp = folder / "session.cpp"
     cpp.write_text(source, encoding="utf8")
-    exe = Path("build/session113.exe").resolve()
+    exe = Path("build/session114.exe").resolve()
     prop=folder/"props.cpp"
     prop.write_text(props,encoding="utf8")
     libs = "account profile sim world cemetery math3d mesh arena rig tiles render compat crowd fx fighter ui canvas shop scenery"

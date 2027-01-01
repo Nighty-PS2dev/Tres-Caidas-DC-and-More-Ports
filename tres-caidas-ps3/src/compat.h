@@ -10,6 +10,8 @@ int compat_draw(const Fighter &f,float ghost,float rim,V3 eye);
 void compat_safe(uint32_t *out,bool lobby,const bool *dirty=nullptr);
 void compat_shutdown();
 
+bool compat_prepare_fighter(const Fighter &f,V3 eye);
+int compat_commit_fighter();
 int compat_trio(const Fighter &,const Fighter &,const Fighter &,int,V3);
 
 void scale_start();

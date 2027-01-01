@@ -1309,6 +1309,18 @@ int main(int argc, char **argv) {
         if(vestidor) r_dressing(account.dressChar,reduced?0.f:float(animationClock));
         if(vestidor && !accelerated)
             r_draw_shadow(vestPhoto.nodes,N_ROOT,.55f,0x58);
+        auto visibleFighter=[&](int p){
+            const Ply &q=plys[p];
+            return !q.elim && !q.sim.out &&
+                !(winner<0 && round_over_t<=0 && q.sim.safe>0 && sinf(q.sim.safe*34)>.35f);
+        };
+        int prepared=-1;
+        if(mode==M_GAME && !accelerated){
+            for(int p=0;p<nply;p++)if(visibleFighter(p)){
+                if(compat_prepare_fighter(*plys[p].f,cam.eye))prepared=p;
+                break;
+            }
+        }
         unsigned sceneStart=meter.now();
         if(!lobby) r_draw_sky(mode==M_GAME?stageIndex:0);
         if (mode == M_GAME) {
@@ -1364,8 +1376,8 @@ int main(int argc, char **argv) {
         meter.end(timing::Room,beginRender);
         caras=0;
         if(mode==M_GAME){
-            for(int p=0;p<nply;p++) if(!plys[p].elim&&!plys[p].sim.out&&!(winner<0&&round_over_t<=0&&plys[p].sim.safe>0&&sinf(plys[p].sim.safe*34)>.35f))
-                caras+=drawModel(*plys[p].f,0,0,cam.eye);
+            for(int p=0;p<nply;p++)if(visibleFighter(p))
+                caras+=p==prepared?compat_commit_fighter():drawModel(*plys[p].f,0,0,cam.eye);
         } else if(shopDetail)caras=drawModel(photo,0,.7f,cam.eye);
         else if(vestidor)caras=drawModel(vestPhoto,0,.7f,cam.eye);
         else if(lobby && !choosing && !draw.active && (!account.page || (shop && !account.detail))){
@@ -1503,8 +1515,8 @@ int main(int argc, char **argv) {
                      frameAvg/1000,(frameAvg/100)%10,caras,draws);
             ui_quad(6,4,634,170,0xe01d0b1f);
             ui_text(12,5,0xff2ee66b,line);
-            snprintf(line,sizeof(line),"PPU %u.%u ms   flip %u.%u ms",
-                     renderAvg/1000,(renderAvg/100)%10,waitAvg/1000,(waitAvg/100)%10);
+            snprintf(line,sizeof(line),"PPU %u.%u ms  flip %u.%u ms  H2 %u us",
+                     renderAvg/1000,(renderAvg/100)%10,waitAvg/1000,(waitAvg/100)%10,meter.avg[timing::Worker]);
             ui_text(12,28,0xff2ee66b,line);
             const unsigned *t=meter.avg;
             snprintf(line,sizeof(line),"us SALA %u SKIN %u LUZ %u RAST %u",t[0],t[1],t[2],t[3]);
