@@ -40,7 +40,7 @@ int main(){
         r_set_camera(&scene);
         unsigned elapsed=0,triangles=0;
         m.active=true;
-        for(int frame=-1;frame<30;frame++){
+        for(int frame=-3;frame<30;frame++){
             for(int s=0;s<3;s++){
                 Fighter &actor=actors[s];
                 fighter_menu(&actor,1.f/60,0,-.2f-(s?.26f:.1f)*(s-1),-s);
@@ -52,14 +52,37 @@ int main(){
             if(game)r_fb_clear();else compat_begin(stage);
             m.end(timing::Room,start);
             triangles=0;
+#ifdef PAIR112
+            if(!game&&!detail)triangles=compat_trio(actors[0],actors[1],actors[2],(frame+4)%3,scene.eye);
+            else
+#endif
             for(int s=0;s<(detail?1:3);s++)
-                triangles+=compat_draw(actors[s],game||!s?0:.74f,game?0:s?.885f:.7f,scene.eye);
+                triangles+=compat_draw(actors[s],game||detail||s==(frame+4)%3?0:.74f,game?0:detail||s==(frame+4)%3?.7f:.885f,scene.eye);
             unsigned scale=m.now();
             compat_safe(out.data(),!game);
             m.end(timing::Scale,scale);
+#ifdef PAIR112
+            if(frame<0 && !game && !detail){
+                std::vector<unsigned> parallel(r_fb(),r_fb()+640*480);
+                compat_begin(stage);
+                int count=0;
+                for(int k=0;k<3;k++){
+                    bool selected=k==(frame+4)%3;
+                    count+=compat_draw(actors[k],selected?0:.74f,selected?.7f:.885f,scene.eye);
+                }
+                assert(count==triangles && std::equal(parallel.begin(),parallel.end(),r_fb()));
+            }
+#endif
             if(frame>=0)elapsed+=m.now()-start;
             else m.finish(1);
         }
+        static int shot;
+        char path[64];
+        sprintf(path,"build/pair112-%d.raw",shot++);
+        FILE *capture=fopen(path,"wb");
+        assert(capture);
+        fwrite(r_fb(),4,640*480,capture);
+        fclose(capture);
         m.finish(30);
         printf("%s %u %u %u %u %u %u %u %u\n",game?"game":detail?"detail":stage?"shop":"lobby",
                triangles,m.avg[0],m.avg[1],m.avg[2],m.avg[3],m.avg[4],m.avg[6],elapsed/30);

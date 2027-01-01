@@ -7,6 +7,7 @@
 #elif !defined(SERIAL_INK)
 #include <future>
 #endif
+static int drawBody(const Fighter &,float,float,V3,bool);
 namespace roster {
 Model models[6];
 Pixel *stage,*shopStage,*shopDetailStage,*names,*patterns;
@@ -71,9 +72,17 @@ struct InkJob {
 #if !defined(__PS3__) && !defined(SERIAL_INK)
     std::future<void> result;
 #endif
+    bool actor;
+    V3 eye;
+    int faces;
     void start();
     void wait();
     void run(){
+        if(actor){
+            r_actor_begin();
+            faces=drawBody(f,.74f,.885f,eye,true);
+            return;
+        }
         r_ink_begin();
         for(int j=0;j<19;j++){
             Mat4 clip;
@@ -182,7 +191,7 @@ void compat_begin(int star){
     memset(r_fb(),0,640*480*4);
 }
 
-int compat_draw(const Fighter &f,float ghost,float rim,V3 eye){
+static int drawBody(const Fighter &f,float ghost,float rim,V3 eye,bool isolated){
     if(unsigned(f.idx)>=6 || unsigned(f.skin)>=11)return 0;
     Model &m=models[f.idx];
     dress(m,f.skin);
@@ -201,7 +210,8 @@ int compat_draw(const Fighter &f,float ghost,float rim,V3 eye){
         }
     }
     ScreenCache &cache=caches[f.idx];
-    auto &timer=timing::meter();
+    timing::Meter scratch={};
+    auto &timer=isolated?scratch:timing::meter();
     unsigned prep=timer.now();
     if(ghost<.5f && !cache.shellReady){
         for(unsigned i=0;i<m.source->vertices;i++)
@@ -299,7 +309,8 @@ int compat_draw(const Fighter &f,float ghost,float rim,V3 eye){
             for(unsigned k=0;k<used;k++){
                 const uint16_t *ix=index+visible[k];
                 const Projected &p=screen[ix[0]],&q=screen[ix[1]],&r=screen[ix[2]];
-                r_rast_tri(p.x,p.y,p.z,colors[k],q.x,q.y,q.z,0,r.x,r.y,r.z,0,0);
+                if(isolated)r_actor_tri(p.x,p.y,p.z,colors[k],q.x,q.y,q.z,r.x,r.y,r.z);
+                else r_rast_tri(p.x,p.y,p.z,colors[k],q.x,q.y,q.z,0,r.x,r.y,r.z,0,0);
             }
             used=0;
         };
@@ -307,6 +318,9 @@ int compat_draw(const Fighter &f,float ghost,float rim,V3 eye){
             const uint16_t *ix=index+i;
             const Projected &p=screen[ix[0]],&q=screen[ix[1]],&r=screen[ix[2]];
             if(!p.z || !q.z || !r.z){
+                // Clipping targets the main framebuffer. Replay the whole
+                // actor there after discarding any partial private spans.
+                if(isolated)return -1;
                 flush();
                 float v[3][4];
                 for(int k=0;k<3;k++){
@@ -383,4 +397,42 @@ void compat_safe(Pixel *out,bool lobby){
             *out++=c;
         }
     }
+}
+
+int compat_draw(const Fighter &f,float ghost,float rim,V3 eye){
+    return drawBody(f,ghost,rim,eye,false);
+}
+
+int compat_trio(const Fighter &a,const Fighter &b,const Fighter &c,int focus,V3 eye){
+    const Fighter *actors[]={&a,&b,&c};
+    auto draw=[&](int i){
+        return compat_draw(*actors[i],i==focus?0:.74f,i==focus?.7f:.885f,eye);
+    };
+    // Each model owns its dress, projection cache and bone partitions.
+    // Never submit overlapping writes when a roster entry repeats.
+    if(a.idx==b.idx || b.idx==c.idx || a.idx==c.idx ||
+       unsigned(a.idx)>=6 || unsigned(b.idx)>=6 || unsigned(c.idx)>=6){
+        int total=0;
+        for(int i=0;i<3;i++)total+=draw(i);
+        return total;
+    }
+    int first=focus==0?1:0,last=focus==2?1:2;
+    int total=focus==0?draw(0):0;
+    const Fighter &other=*actors[last];
+    InkJob task={other,models[other.idx],caches[other.idx],nullptr,0};
+    task.actor=true;
+    task.eye=eye;
+    task.start();
+    total+=draw(first);
+    auto &timer=timing::meter();
+    unsigned start=timer.now();
+    task.wait();
+    timer.end(timing::Ink,start);
+    if(focus==1)total+=draw(1);
+    start=timer.now();
+    r_actor_merge(task.faces>=0);
+    timer.end(timing::Raster,start);
+    total+=task.faces<0?draw(last):task.faces;
+    if(focus==2)total+=draw(2);
+    return total;
 }

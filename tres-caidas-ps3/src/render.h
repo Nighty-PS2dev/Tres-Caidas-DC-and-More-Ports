@@ -96,3 +96,7 @@ void r_ink_begin();
 void r_ink_resolve();
 void r_ink_tri(float,float,float,float,float,float,float,float,float);
 #endif
+
+void r_actor_begin();
+void r_actor_merge(bool commit);
+void r_actor_tri(float,float,float,uint32_t,float,float,float,float,float,float);

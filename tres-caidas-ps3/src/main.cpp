@@ -1360,7 +1360,9 @@ int main(int argc, char **argv) {
         } else if(shopDetail)caras=drawModel(photo,0,.7f,cam.eye);
         else if(vestidor)caras=drawModel(vestPhoto,0,.7f,cam.eye);
         else if(lobby && !choosing && !draw.active && (!account.page || (shop && !account.detail))){
-            for(int s=0;s<3;s++)
+            if(drawModel==compat_draw)
+                caras=compat_trio(fs[display[0]],fs[display[1]],fs[display[2]],featured,cam.eye);
+            else for(int s=0;s<3;s++)
                 caras+=drawModel(fs[display[s]],s==featured?0:.74f,s==featured?.7f:.885f,cam.eye);
         } else if(mode==M_CHARSEL && pv_ch>=0) caras=drawModel(pv,0,.6f,cam.eye);
 

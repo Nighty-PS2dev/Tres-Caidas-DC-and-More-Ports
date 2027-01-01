@@ -73,10 +73,31 @@ void r_ink_resolve(){
         }
     }
 }
-template<bool ink>
+// Separate depth allows the featured fighter to use shellDepth between
+// the two background actors. Strict > preserves submission order on ties.
+alignas(128) static float actorDepth[W*H];
+alignas(128) static uint32_t actorPixels[W*H];
+static int actorLeft[H],actorRight[H];
+void r_actor_begin(){
+    std::fill_n(actorLeft,H,W);
+    std::fill_n(actorRight,H,0);
+}
+void r_actor_merge(bool commit){
+    for(int y=0;y<H;y++){
+        for(int i=y*W+actorLeft[y];i<y*W+actorRight[y];i++){
+            if(commit && actorDepth[i]>zbuf[i]){
+                zbuf[i]=actorDepth[i];
+                fb[i]=actorPixels[i];
+            }
+            actorDepth[i]=0;
+        }
+    }
+}
+template<bool ink,bool actor=false>
 static inline void scan(float x0,float y0,float z0,uint32_t color,
                        float x1,float y1,float z1,float x2,float y2,float z2,int mode){
-    float *depth=ink?shellDepth:zbuf;
+    float *depth=actor?actorDepth:ink?shellDepth:zbuf;
+    uint32_t *pixels=actor?actorPixels:fb;
     if (y0>y1) { std::swap(y0,y1); std::swap(x0,x1); std::swap(z0,z1); }
     if (y1>y2) { std::swap(y1,y2); std::swap(x1,x2); std::swap(z1,z2); }
     if (y0>y1) { std::swap(y0,y1); std::swap(x0,x1); std::swap(z0,z1); }
@@ -105,6 +126,10 @@ static inline void scan(float x0,float y0,float z0,uint32_t color,
         }
         float z = z0+(fy-y0)*zSlope+(left+.5f-a)*dzdx;
         int i=y*W+left, stop=y*W+right;
+        if(actor){
+            actorLeft[y]=std::min(actorLeft[y],left);
+            actorRight[y]=std::max(actorRight[y],right);
+        }
         if(ink){
             inkLeft[y]=std::min(inkLeft[y],left);
             inkRight[y]=std::max(inkRight[y],right);
@@ -115,36 +140,39 @@ static inline void scan(float x0,float y0,float z0,uint32_t color,
                 typedef float Depth __attribute__((vector_size(16),may_alias));
                 typedef uint32_t Pixels __attribute__((vector_size(16),may_alias));
                 for(;i<stop && (i&3);++i,z+=dzdx)
-                    if(z>depth[i]){if(!mode)depth[i]=z;if(!ink)fb[i]=color;}
+                    if(z>depth[i]){if(!mode)depth[i]=z;if(!ink)pixels[i]=color;}
                 Depth depths={z,z+dzdx,z+2*dzdx,z+3*dzdx};
                 Pixels fill={color,color,color,color};
                 for(;i+4<=stop;i+=4){
                     Depth &old=*(Depth*)(depth+i);
                     Pixels dst;
-                    if(!ink)memcpy(&dst,fb+i,16);
+                    if(!ink)memcpy(&dst,pixels+i,16);
                     auto mask=depths>old;
                     if(!mode)old=mask?depths:old;
                     if(!ink)dst=mask?fill:dst;
-                    if(!ink)memcpy(fb+i,&dst,16);
+                    if(!ink)memcpy(pixels+i,&dst,16);
                     depths+=4*dzdx;
                 }
                 z=depths[0];
             }
 #endif
             for (;i<stop;++i,z+=dzdx)
-                if (z>depth[i]) { if(!mode)depth[i]=z; if(!ink)fb[i]=color; }
+                if (z>depth[i]) { if(!mode)depth[i]=z; if(!ink)pixels[i]=color; }
         } else if (mode==1) {
-            for (;i<stop;++i) fb[i]=blend_pixel(fb[i],color,color>>24);
+            for (;i<stop;++i) pixels[i]=blend_pixel(pixels[i],color,color>>24);
         } else {
             for (;i<stop;++i) {
-                unsigned sum=(fb[i]&0xfefefe)+(color&0xfefefe);
+                unsigned sum=(pixels[i]&0xfefefe)+(color&0xfefefe);
                 unsigned carry=sum&0x1010100;
-                fb[i]=0xff000000u | sum | (carry-(carry>>8));
+                pixels[i]=0xff000000u | sum | (carry-(carry>>8));
             }
         }
     }
 }
 
+void r_actor_tri(float x,float y,float z,uint32_t color,float u,float v,float w,float a,float b,float c){
+    scan<false,true>(x,y,z,color,u,v,w,a,b,c,0);
+}
 void r_ink_tri(float x,float y,float z,float u,float v,float w,float a,float b,float c){
     scan<true>(x,y,z,0,u,v,w,a,b,c,0);
 }

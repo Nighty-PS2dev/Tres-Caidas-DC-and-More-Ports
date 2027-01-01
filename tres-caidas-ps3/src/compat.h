@@ -9,3 +9,5 @@ void compat_begin(int star);
 int compat_draw(const Fighter &f,float ghost,float rim,V3 eye);
 void compat_safe(uint32_t *out,bool lobby);
 void compat_shutdown();
+
+int compat_trio(const Fighter &,const Fighter &,const Fighter &,int,V3);
