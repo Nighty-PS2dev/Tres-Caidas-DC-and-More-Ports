@@ -5,6 +5,15 @@ El port usa C++11, PSL1GHT y el compilador PPU. La entrada está en
 la interfaz de la cuenta están en profile y account. Los objetos y ejecutables antiguos de la raíz y de
 `src` quedan fuera de la compilación. El identificador es `TCPS30001`.
 
+## Versión 01.10
+
+Base FULL 01.09 (60e556d). El PATCH actualiza el ejecutable, el icono,
+los metadatos y vest.bin. Las 528 tarjetas se comprimen individualmente.
+La [validación de 01.10](validation/0110/README.md) explica el panel SELECT,
+las mediciones del PC y la comparación con el Vestidor original.
+El escenario del Vestidor ocupa 1216 × 684 en la salida de 720p.
+Los controles y el luchador conservan su escala en el centro.
+
 ## Versión 01.09
 
 La [comparación del Vestidor](validation/0109/README.md) usa el módulo original

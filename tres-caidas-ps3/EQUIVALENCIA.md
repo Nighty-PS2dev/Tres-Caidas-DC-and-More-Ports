@@ -1,10 +1,18 @@
-# Tres Caídas PS3 · Inventario 01.09
+# Tres Caídas PS3 · Inventario 01.10
 
 **40 de 56 unidades funcionales completas (71,4 %), 16 parciales.**
 La base PS3 es 307df59, con 36 de 56. Las altas son 13, 20, 41 y 54.
 Se conserva el peso original de cada fila. La cifra describe la cobertura
 de la matriz. Quedan pendientes la fidelidad visual y el rendimiento
 en consola. No se ejecutó RPCS3.
+
+## Continuidad 01.10 sobre 60e556d
+
+Se mantienen las 16 parciales. Las filas 31, 40 y 45 avanzan con la
+iluminación del modelo, el escenario panorámico del Vestidor y los retratos
+sin pérdida. Faltan materiales por fragmento en PPU, navegación local y
+transiciones. El cambio de almacenamiento no añade funciones al catálogo.
+Véanse las [pruebas 01.10](validation/0110/README.md).
 
 ## Continuidad 01.09 sobre a825026
 
