@@ -43,6 +43,25 @@ if sys.argv[1:] == ["--probe"]:
             gl_Position=vec4("""+expression+""");
         }""")
         if label!="int mix": assert ok
+    # Test injection at shader parse time separately from actual use. Keep
+    # the game and emulator unchanged. An unsupported extension may fail.
+    for label,header,body in [
+        ("unused selector", "", "vec4(1.)"),
+        ("extension", "#extension GL_EXT_shader_integer_mix : require", "vec4(decode(bits))"),
+        ("GLSL 440", "", "vec4(decode(bits))"),
+        ("unsigned mix", "", "vec4(decode(bits))"),
+    ]:
+        version="440" if label=="GLSL 440" else "430"
+        ty="uvec4" if label=="unsigned mix" else "ivec4"
+        source=f"""#version {version}
+        {header}
+        uniform {ty} bits;
+        {ty} decode({ty} value){{
+            return mix(value-{ty}(65536),value,lessThan(value,{ty}(32768)));
+        }}
+        void main(){{gl_Position={body};}}"""
+        print(label,end=" ")
+        test(source)
 else:
     log = Path(sys.argv[1]).read_text(encoding="utf8", errors="replace")
     end = log.rindex("// RPCS3 hash: 8CAA542CC7EE9955.vp")
