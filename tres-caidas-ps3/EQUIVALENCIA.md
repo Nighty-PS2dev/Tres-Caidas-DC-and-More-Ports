@@ -1,6 +1,16 @@
-# Tres Caídas PS3 · Inventario 01.13
+# Tres Caídas PS3 · Inventario 01.14
 
 **41 de 56 unidades funcionales completas (73,2 %), 15 parciales.**
+
+## Cambio 01.14 sobre 10fa51e
+
+La fila 34 avanza con el contraste de las cinco configuraciones Ci,
+la espera de 3,3 s entre rondas y el festejo en suelo tras 0,9 s.
+La sesión fuerza tres caídas simultáneas y comprueba el reinicio
+con una victoria acumulada. Siguen pendientes la secuencia final
+de resultados y la temporización completa de entrada y salida.
+La fila 29 cambia el procesamiento del público sin alterar su imagen.
+Se conserva el recuento anterior. [Mediciones](validation/0114/README.md).
 
 ## Cambio 01.13 sobre 9e5dc28
 
@@ -346,7 +356,7 @@ La marca C no acredita todos los casos límite ni ejecución en consola.
 | 31 | Plantel y deformación de seis luchadores | P | P | P | P | P | H seis modelos, huesos, LOD y dos rutas de skinning compiladas. Quedan materiales y deformación fina. |
 | 32 | Gestos, daño y poses en juego | P | P | P | P | C | D gm.update, apply y face en tests/presentation.cjs. Seis luchadores, 144 pares de transición por luchador y parpadeo con azar compartido. |
 | 33 | Seis festejos Or | P | P | C | C | C | D fighter_party frente a idle y party de characters.js. 6.480 pasos con cadera, capa, cola, cara y diez articulaciones |
-| 34 | Rondas Ci, HT, bd y xv | P | P | P | P | P | D xv, bd y HT en falls.h. H una sola ronda tras tres caídas. Pendiente cotejar Ci y la secuencia temporal de cierre. |
+| 34 | Rondas Ci, HT, bd y xv | P | P | P | P | P | D xv, bd y HT en falls.h. H una sola ronda tras tres caídas. Ci verificado en 01.14. Falta el cierre completo de la partida. |
 | 35 | Contrarreloj Qp y punto de oro | C | C | C | C | C | I main.cpp, 1, 2, 3 o 5 min, empate y desempate |
 | 36 | Vidas HT y GT | C | C | C | C | C | I main.cpp, 3, 5 o 7 vidas y eliminados con jitomates |
 | 37 | Cinturón Zt, $p y vv | C | C | C | C | C | I main.cpp, posesión, robo, peso y segundos |

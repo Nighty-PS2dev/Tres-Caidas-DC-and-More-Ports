@@ -5,6 +5,15 @@ El port usa C++11, PSL1GHT y el compilador PPU. La entrada está en
 la interfaz de la cuenta están en profile y account. Los objetos y ejecutables antiguos de la raíz y de
 `src` quedan fuera de la compilación. El identificador es `TCPS30001`.
 
+## Versión 01.14
+
+Instalar FULL o aplicar PATCH sobre FULL 01.13 (10fa51e).
+El combate por software solapa el primer luchador con el escenario.
+SELECT muestra las fases de SALA, el hilo auxiliar y el arranque de la
+SPU solicitada con Cuadrado. Círculo mantiene PPU + DMA.
+[Pruebas y lectura del panel](validation/0114/README.md).
+La ejecución SPU, los FPS de consola y la salida RSX siguen sin validar.
+
 ## Versión 01.13
 
 Instalar FULL o aplicar PATCH sobre FULL 01.12 (9e5dc28). El parche añade
