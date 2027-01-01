@@ -9,7 +9,8 @@
 #include <unistd.h>
 
 asm(".section .rodata\n.balign 128\nscale_image:\n.incbin \"build/scale.elf\"\n.previous");
-extern "C" const char scale_image[];
+asm(".section .rodata\n.balign 128\nprobe_image:\n.incbin \"build/probe.elf\"\n.previous");
+extern "C" const char scale_image[],probe_image[];
 namespace {
 alignas(128) unsigned result[912*228];
 alignas(128) volatile unsigned ack[32];
@@ -56,19 +57,37 @@ void scale_start(){
     sysSpuThreadGroupAttribute ga={sizeof("TCscale"),"TCscale",0,{0}};
     sysSpuThreadArgument args={u64(ack),u64(r_fb()),u64(safePaper),u64(result)};
     if((u64(r_fb())|u64(safePaper)|u64(result)|u64(ack))&15){stage="EA";return;}
-    if(!check("INIT",sysSpuInitialize(6,0)) ||
-       !check("ELF",sysSpuImageImport(&image,scale_image,0)))return;
-    imported=true;
-    if(!check("GROUP",sysSpuThreadGroupCreate(&group,1,100,&ga)))return;
-    created=true;
-    if(!check("THREAD",sysSpuThreadInitialize(&thread,group,0,&image,&attr,&args)) ||
-       !check("CONFIG",sysSpuThreadSetConfiguration(thread,SPU_SIGNAL1_OVERWRITE|SPU_SIGNAL2_OVERWRITE)) ||
-       !check("START",sysSpuThreadGroupStart(group)))return;
-    started=true;
+    if(!check("INIT",sysSpuInitialize(6,0)))return;
+    // A separate image and group keep the smoke test independent of scale.
+    auto launch=[&](const char *elf,sysSpuThreadArgument &params,bool signals){
+        if(!check("ELF",sysSpuImageImport(&image,elf,0)))return false;
+        imported=true;
+        if(!check("GROUP",sysSpuThreadGroupCreate(&group,1,100,&ga)))return false;
+        created=true;
+        if(!check("THREAD",sysSpuThreadInitialize(&thread,group,0,&image,&attr,&params)))return false;
+        if(signals && !check("CONFIG",sysSpuThreadSetConfiguration(thread,SPU_SIGNAL1_OVERWRITE|SPU_SIGNAL2_OVERWRITE)))return false;
+        started=check("START",sysSpuThreadGroupStart(group));
+        return started;
+    };
+    sysSpuThreadArgument smoke={u64(ack),u64(result),0x116,0xace};
+    for(unsigned i=0;i<32;i++)result[i]=i+7;
+    __sync_synchronize();
+    if(!launch(probe_image,smoke,false) || !receive(0x116,2000000,"PROBE"))return;
+    u32 cause,status;
+    if(!check("JOIN",sysSpuThreadGroupJoin(group,&cause,&status)))return;
+    started=false;
+    if(!check("DESTROY",sysSpuThreadGroupDestroy(group)))return;
+    created=false;
+    if(!check("CLOSE",sysSpuImageClose(&image)))return;
+    imported=false;
+    for(unsigned i=1;i<32;i++)if(ack[i]!=((i+7)^0xace)){stage="GETPUT";return;}
+    ack[0]=0;
+    __sync_synchronize();
+    if(!launch(scale_image,args,true))return;
     if(!receive(1,2000000,"BOOT")){
         u64 probe=0;
         rc=sysSpuThreadReadLocalStorage(thread,0x30000,&probe,4);
-        if(rc)stage="LSREAD";
+        if(rc)stage="BOOT/LS";
         else {
             rc=unsigned(probe);
             stage=rc==0xbad?"ARGS":rc==0x116?"PUT":rc==0x117?"VIS":"ENTRY";

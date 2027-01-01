@@ -50,13 +50,13 @@ build/props.o: assets/season.bin
 build/music_data.o: assets/music.adpcm
 
 SPU_BIN := $(PS3DEV)/spu/bin
-build/scale.elf: spu/scale.cpp src/blend.h | build
-	$(SPU_BIN)/spu-g++ -std=gnu++0x -O3 -Isrc -I$(PS3DEV)/spu/include -fno-exceptions -fno-rtti -c $< -o build/scale.o
-	$(SPU_BIN)/spu-gcc -fno-use-linker-plugin build/scale.o -L$(PS3DEV)/spu/lib -lsputhread -o $@
+build/%.elf: spu/%.cpp src/blend.h | build
+	$(SPU_BIN)/spu-g++ -std=gnu++0x -O3 -Isrc -I$(PS3DEV)/spu/include -fno-exceptions -fno-rtti -c $< -o build/$*.o
+	$(SPU_BIN)/spu-gcc -fno-use-linker-plugin build/$*.o -L$(PS3DEV)/spu/lib -lsputhread -o $@
 	$(SPU_BIN)/spu-size $@
 	$(PS3DEV)/ppu/bin/ppu-readelf -l $@
 
-build/dispatch.o: build/scale.elf
+build/dispatch.o: build/scale.elf build/probe.elf
 $(TARGET).elf: $(OBJS)
 	$(PPU_CXX) $(OBJS) -o $@ $(LDFLAGS) $(LIBS)
 	$(PS3DEV)/ppu/bin/ppu-strip -s $@
@@ -117,7 +117,7 @@ assets/vest.bin: vest_pack.py $(wildcard assets/vest/*)
 pkg: build/pkg/USRDIR/EBOOT.BIN assets/ICON0.PNG assets/vest.bin
 	cp assets/*.argb assets/*.bin build/pkg/USRDIR/
 	cp assets/ICON0.PNG build/pkg/
-	sed 's/01[.]00/01.15/g' $(PS3DEV)/bin/sfo.xml > build/pkg.xml
+	sed 's/01[.]00/01.16/g' $(PS3DEV)/bin/sfo.xml > build/pkg.xml
 	$(PS3DEV)/bin/sfo --title "$(TITLE)" --appid "$(APPID)" -f build/pkg.xml build/pkg/PARAM.SFO
 	$(PS3DEV)/bin/pkg --contentid $(CONTENTID) build/pkg/ $(TARGET).pkg
 	$(PS3DEV)/bin/package_finalize $(TARGET).pkg
