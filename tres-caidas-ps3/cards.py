@@ -32,6 +32,21 @@ with sync_playwright() as pw:
     page.on('pageerror',lambda e:print(e))
     page.goto('https://game.invalid/index.html')
     page.wait_for_function('window.cards?.length===7',timeout=120000)
+    if '--wide' in sys.argv:
+        page.set_viewport_size(dict(width=1216,height=684))
+        page.wait_for_selector("body[data-s=menu]")
+        page.wait_for_timeout(4000)
+        page.screenshot(path="build/lobby-reference.png")
+        page.evaluate("""()=>{for(const c of cast)Object.defineProperty(c.group,"visible",{get(){return false},set(v){}})}""")
+        page.add_style_tag(content="#bar>*,#lvl,#bp-mini,#star,#slots,#roster,#go,#lobby-title-tag{visibility:hidden!important}")
+        page.wait_for_timeout(1800)
+        page.screenshot(path='build/lobby-wide.png')
+        from PIL import Image
+        wide=Image.open('build/lobby-wide.png').convert('RGBA')
+        assert wide.size==(1216,684)
+        Path('assets/wide.argb').write_bytes(Image.merge('RGBA',tuple(wide.getchannel(c) for c in 'ARGB')).tobytes())
+        browser.close()
+        sys.exit(0)
     if '--dom' in sys.argv:
         page.set_viewport_size(dict(width=912,height=684))
         page.wait_for_selector("body[data-s=menu]")

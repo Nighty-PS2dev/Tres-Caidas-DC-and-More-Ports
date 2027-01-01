@@ -37,6 +37,9 @@ replace("    while (!finished)", "        /* --- input", """
     const unsigned length=sizeof(script)/sizeof(int);
     const unsigned local=length+12+35+7*20;
     for(unsigned tick=0;tick<local+12;tick++){
+        using Clock=std::chrono::steady_clock;
+        auto frameStart=Clock::now(),stageStart=frameStart,crowdStart=frameStart,
+             crowdEnd=frameStart,actorStart=frameStart,hudStart=frameStart;
         int padStep=int(tick)-int(local);
         if(padStep==0){
             mode=M_LOBBY;
@@ -96,6 +99,20 @@ replace("        padInfo pinfo", "            ctrls[c].connected", """
             prev_btn[c]=0;
 """)
 replace("        ui_flush();", "    audio_shutdown();", """
+        if(tick>=length+47 && tick<local){
+            static unsigned frame[912*684];
+            auto scaleStart=Clock::now();
+            compat_safe(frame,false);
+            auto stop=Clock::now();
+            auto us=[](Clock::time_point a,Clock::time_point b){
+                return (int)std::chrono::duration_cast<std::chrono::microseconds>(b-a).count();
+            };
+            assert(mode==M_GAME && nply==3);
+            printf("combat %d %d %d %d %d %d %d %d %d %d\\n",stageIndex,
+                 int((tick-length-47)%20),us(frameStart,stageStart),us(stageStart,crowdStart),
+                 us(crowdStart,crowdEnd),us(crowdEnd,actorStart),us(actorStart,hudStart),
+                 us(hudStart,scaleStart),us(scaleStart,stop),us(frameStart,stop));
+        }
         if(padStep==6)assert(mode==M_LOBBY && slots[2].claimed==-1 && slots[2].ch==2);
         if(padStep==8){
             assert(mode==M_LOBBY);
@@ -121,6 +138,28 @@ replace("        ui_flush();", "    audio_shutdown();", """
             static unsigned screen[912*684];
             compat_safe(screen,lobby);
             if(tick==3){
+                assert(lobbyLayer);
+                FILE *wide=fopen("../wide113.bgra","wb");assert(wide);
+                for(int y=0;y<684;y++){
+                    fwrite(art::lobbySides+y*152,4,152,wide);
+                    fwrite(screen+y*912,4,912,wide);
+                    fwrite(art::lobbySides+(684+y)*152,4,152,wide);
+                }
+                fclose(wide);
+                static unsigned comparison[912*684],sides[2*152*684];
+                for(int star=0;star<6;star++)for(unsigned age=0;age<=700;age+=5){
+                    art::lobbyPlate(safePaper,screens::layers,screens::count,star,age,screens::skins,false);
+                    memcpy(sides,art::lobbySides,sizeof(sides));
+                    art::lobbyPlate(comparison,screens::layers,screens::count,star,age,screens::skins,true);
+                    assert(!memcmp(comparison,safePaper,sizeof(comparison)));
+                    assert(!memcmp(sides,art::lobbySides,sizeof(sides)));
+                }
+                for(int pass=0;pass<2;pass++){
+                    auto begin=std::chrono::steady_clock::now();
+                    for(int j=0;j<120;j++)
+                        art::lobbyPlate(safePaper,screens::layers,screens::count,j%6,j*6,screens::skins,!pass);
+                    printf("plate %d %.2f us/frame\\n",pass,std::chrono::duration<double,std::micro>(std::chrono::steady_clock::now()-begin).count()/120);
+                }
                 auto t0=std::chrono::steady_clock::now();
                 if(lobbyLayer){
                     // The real UI callback writes on the safe-output grid;
@@ -285,6 +324,7 @@ replace("        ui_flush();", "    audio_shutdown();", """
 """)
 replace("    audio_shutdown();", "    return 0;", "")
 source += """
+const char *scale_status(){return "PPU+DMA";}
 void font_init(){}
 void font_begin(){}
 void font_text(float x,float y,uint32_t,const char *s){
@@ -298,18 +338,35 @@ void audio_sfx(int,int,float){}
 void audio_effects(bool){}
 void audio_music(int,float){}
 void audio_crowd(float){}
-void drawProps(const World&){}
-void drawChair(const Node&){}
-void drawBelt(float,float,float,float){}
-void loadProps(){}
+
 """
+for anchor,mark in [("r_budget_begin(90000);","stageStart"),
+                    ("drawCrowd(stageIndex","crowdStart"),
+                    ("if(!lobby && !reduced && prefs.beams)","crowdEnd"),
+                    ("auto drawModel=compat_draw;","actorStart"),
+                    ("unsigned uiStart=meter.now();","hudStart")]:
+    assert source.count(anchor)==1
+    source=source.replace(anchor,mark+"=Clock::now();"+anchor)
+# Use the native props implementation, with the embedded words converted
+# to host byte order. Keep the fixture and any profile writes under build.
+import sys
+from array import array
+season=array("I",Path("assets/season.bin").read_bytes())
+if sys.byteorder=="little":
+    season.byteswap()
+Path("build/season113.bin").write_bytes(season.tobytes())
+props=Path("src/props.cpp").read_text(encoding="utf8").replace("assets/season.bin","build/season113.bin")
+props=props.replace(".section .rodata",".section .rdata$season")
 with TemporaryDirectory(dir="build") as temp:
     folder = Path(temp).resolve()
     cpp = folder / "session.cpp"
     cpp.write_text(source, encoding="utf8")
-    exe = folder / "session.exe"
+    exe = Path("build/session113.exe").resolve()
+    prop=folder/"props.cpp"
+    prop.write_text(props,encoding="utf8")
     libs = "account profile sim world cemetery math3d mesh arena rig tiles render compat crowd fx fighter ui canvas shop scenery"
-    subprocess.run(["g++", "-std=gnu++11", "-Isrc", "-O2", "-DTEST_SIMD", str(cpp),
+    if "--run" not in sys.argv:
+        subprocess.run(["g++", "-static", "-pthread", "-std=gnu++11", "-Isrc", "-O2", "-DTEST_SIMD", str(cpp), str(prop),
                     *["src/"+lib+".cpp" for lib in libs.split()], "-o", str(exe)], check=True)
     # Fixture loading is relative to the working directory. Isolate save slots.
     (folder / "build").mkdir()

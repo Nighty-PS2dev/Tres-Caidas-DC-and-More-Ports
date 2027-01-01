@@ -1,7 +1,7 @@
 #pragma once
 #include "fighter.h"
 extern void (*lobbyLayer)(uint32_t *);
-extern unsigned lobbyRevision;
+extern unsigned lobbyRevision,lobbyBase;
 extern uint32_t safePaper[912*684];
 void preparePaper(int star);
 bool compat_init();

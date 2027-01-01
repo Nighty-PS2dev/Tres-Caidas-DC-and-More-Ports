@@ -118,7 +118,7 @@ void gpu_reset_stage(){
         for(auto &pose:slot)pose.model=nullptr;
 
 }
-static unsigned revision[2];
+static unsigned revision[2],baseRevision[2];
 static void cacheColors(int idx,int skin){
     GpuMesh &g=meshes[idx];
     if(g.ready[skin])return;
@@ -183,7 +183,11 @@ void gpu_begin(u32 target,bool lobby,int star,int slot,u32 *pixels,u32 address){
     const bool room=lobby && star==-5;
     if(lobby && !room && (currentStar[slot]!=star || revision[slot]!=lobbyRevision)){
         preparePaper(star);
-        memcpy(pixels,safePaper,sizeof(safePaper));
+        if(lobbyLayer && currentStar[slot]>=0 && baseRevision[slot]==lobbyBase){
+            for(int y=80;y<232;y++)
+                memcpy(pixels+y*912+648,safePaper+y*912+648,264*4);
+        }else memcpy(pixels,safePaper,sizeof(safePaper));
+        baseRevision[slot]=lobbyBase;
         revision[slot]=lobbyRevision;
     }
     currentStar[slot]=lobby?star:-2;

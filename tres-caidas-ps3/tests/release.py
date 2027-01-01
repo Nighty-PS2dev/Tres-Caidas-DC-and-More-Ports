@@ -36,6 +36,7 @@ for n in (534, 930, 72, 1258, 262, 424, 108, 808, 1334, 172, 100, 3224, 552, 728
     assert struct.unpack_from(">I", season, pos)[0] == n <= 24 * 140
     pos += 4 + n * 40
 assert pos == len(season)
+assert (root/"assets/wide.argb").stat().st_size==1216*684*4
 jobs = []
 for kind, folder, suffix in [("FULL", "pkg", ""), ("PATCH", "patch", "-patch")]:
     stage = build / folder

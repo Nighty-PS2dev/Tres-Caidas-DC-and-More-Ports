@@ -67,6 +67,8 @@ $(TARGET).self: $(TARGET).elf
 HOST_CXX ?= g++
 HOST_SRCS := src/scenery.cpp src/crowd.cpp src/cemetery.cpp src/world.cpp  src/sim.cpp src/tiles.cpp src/mesh.cpp src/rig.cpp src/math3d.cpp src/render.cpp src/fx.cpp src/arena.cpp src/fighter.cpp
 test: assets/vest.bin assets/model.vpo assets/model.fpo assets/world.vpo | build
+	$(HOST_CXX) -O2 -std=gnu++11 -Isrc tests/spu113.cpp -o build/spu113.exe
+	./build/spu113.exe
 	python tests/wardrobe109.py
 	$(HOST_CXX) -O2 -std=gnu++11 -Isrc tests/presentation.cpp src/fighter.cpp src/math3d.cpp src/rig.cpp -o build/presentation.exe
 	$(HOST_CXX) -std=gnu++11 -Isrc tests/combat.cpp $(HOST_SRCS) -o build/combat_test.exe
@@ -94,7 +96,7 @@ endif
 	./build/geometry_test.exe
 	$(HOST_CXX) -O2 -std=gnu++11 -Isrc -DTEST_SIMD tests/room110.cpp src/compat.cpp $(HOST_SRCS) -o build/room110.exe
 	./build/room110.exe
-	$(HOST_CXX) -O2 -std=gnu++11 -Isrc -DTEST_SIMD -DCHECK_WIDE tests/view110.cpp src/compat.cpp src/account.cpp src/profile.cpp src/canvas.cpp src/shop.cpp src/ui.cpp $(HOST_SRCS) -o build/view110.exe
+	$(HOST_CXX) -O2 -std=gnu++11 -Isrc -DTEST_SIMD -DCHECK_WIDE -DSHADOW113 tests/view110.cpp src/compat.cpp src/account.cpp src/profile.cpp src/canvas.cpp src/shop.cpp src/ui.cpp $(HOST_SRCS) -o build/view110.exe
 	./build/view110.exe
 
 clean:

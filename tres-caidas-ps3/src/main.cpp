@@ -1128,7 +1128,7 @@ int main(int argc, char **argv) {
                     if(lf->skin!=account.data.skin[ch])fighter_build_ext(lf,ch,account.data.skin[ch]);
                     fighter_menu(lf, frame_dt, 0, -.2f - (s==featured?.1f:.26f)*(s-1),featured-s);
                     const float px[]={-1.309477f,.000809f,1.717523f};
-                    lf->nodes[N_ROOT].pos=v3(px[s],s==0?.03f:0,s==0?.35f:-1);
+                    lf->nodes[N_ROOT].pos=v3(px[s]*(!account.page && mode==M_LOBBY?4.f/3.f:1.f),s==0?.03f:0,s==0?.35f:-1);
                     rig_update(lf->nodes, F_NODE_COUNT);
                 }
             } else if (mode == M_CHARSEL) {
@@ -1307,6 +1307,8 @@ int main(int argc, char **argv) {
 #endif
         r_room_slot(curBuf,accelerated && vestidor);
         if(vestidor) r_dressing(account.dressChar,reduced?0.f:float(animationClock));
+        if(vestidor && !accelerated)
+            r_draw_shadow(vestPhoto.nodes,N_ROOT,.55f,0x58);
         if(!lobby) r_draw_sky(mode==M_GAME?stageIndex:0);
         if (mode == M_GAME) {
             r_draw_parts(arena.nodes, arena.parts, tiles.ropes?arena.nparts:arena.nparts-A_ROPES*A_SEGS);
@@ -1501,7 +1503,7 @@ int main(int argc, char **argv) {
             const unsigned *t=meter.avg;
             snprintf(line,sizeof(line),"us SALA %u SKIN %u LUZ %u RAST %u",t[0],t[1],t[2],t[3]);
             ui_text(12,51,0xff2ee66b,line);
-            snprintf(line,sizeof(line),"BORDE %u UI %u ESC %u DMA %u",t[4],t[5],t[6],t[7]);
+            snprintf(line,sizeof(line),"B %u UI %u ESC %u DMA %u SPU %u",t[4],t[5],t[6],t[7],t[8]);
             ui_text(12,74,0xff2ee66b,line);
         }
         ui_flush();
@@ -1531,18 +1533,30 @@ int main(int argc, char **argv) {
         static_assert(UiBytes>=640*480*4+64+2*sideBytes,"panorama staging");
 #endif
         static unsigned sideVersion[2]={};
-        if(accelerated)sideVersion[curBuf]=0;
+        const bool wideLobby=lobbyLayer!=nullptr;
+        static bool wasLobby[2]={};
+        if(accelerated && !wideLobby)sideVersion[curBuf]=0;
         static bool wide[2]={};
         static unsigned sideHud[2]={};
-        const bool panoramic=vestidor && !accelerated && layerSize>=4*1024*1024;
-        if((panoramic && !accelerated) || (!panoramic && wide[curBuf])){
+        const bool panoramic=wideLobby || (vestidor && !accelerated && layerSize>=4*1024*1024);
+        if(panoramic || wide[curBuf]){
             unsigned sideStart=meter.now();
             unsigned base=offset+layerSize-2*sideBytes;
             unsigned previous=sideVersion[curBuf];
             unsigned hud=arranged?vestSides().generation:0;
-            bool changed=hud!=sideHud[curBuf];
+            bool changed=hud!=sideHud[curBuf] || wasLobby[curBuf]!=wideLobby;
+            wasLobby[curBuf]=wideLobby;
             sideHud[curBuf]=hud;
-            if(panoramic){
+            static unsigned baseRevision[2];
+            const bool nameOnly=wideLobby && !changed && baseRevision[curBuf]==lobbyBase;
+            baseRevision[curBuf]=lobbyBase;
+            if(wideLobby){
+                sideVersion[curBuf]=lobbyRevision;
+                if(nameOnly && previous!=lobbyRevision)
+                    memcpy(staging+base+sideBytes+80*152*4,art::lobbySides+(684+80)*152,152*152*4);
+                else if(!nameOnly)
+                    memcpy(staging+base,art::lobbySides,sizeof(art::lobbySides));
+            }else if(panoramic){
                 unsigned *outer=(unsigned*)(staging+base);
                 sideVersion[curBuf]=r_room_wings(outer,changed?0:previous);
                 if(arranged && (changed || previous!=sideVersion[curBuf]))
@@ -1552,10 +1566,10 @@ int main(int argc, char **argv) {
                 sideVersion[curBuf]=0;
             }
             __asm__ volatile("sync" ::: "memory");
-            if(!panoramic || changed || previous!=sideVersion[curBuf])for(unsigned side=0;side<2;side++)
+            if(!panoramic || changed || previous!=sideVersion[curBuf])for(unsigned side=nameOnly?1:0;side<2;side++)
                 rsxSetTransferData(context,GCM_TRANSFER_MAIN_TO_LOCAL,
-                    colorOffset[curBuf]+(18*1280+32+side*1064)*4,width*4,
-                    sourceOffset+base+side*sideBytes,152*4,152*4,684);
+                    colorOffset[curBuf]+((nameOnly?98:18)*1280+32+side*1064)*4,width*4,
+                    sourceOffset+base+side*sideBytes+(nameOnly?80*152*4:0),152*4,152*4,nameOnly?152:684);
             meter.end(timing::Dma,sideStart);
         }
         wide[curBuf]=panoramic;

@@ -15,7 +15,7 @@ def convert(data, offset, length, kind):
     data[offset:offset+length] = a.tobytes()
     return offset + length
 
-for name in ["vest.bin","scenery.bin","atlas.bin", "shop.bin", "lobby.argb", "shop-lobby.argb", "shop-detail.argb", "patterns.argb", "stars.argb", "dress.bin", "roster.bin", "lod.bin"]:
+for name in ["wide.argb","vest.bin","scenery.bin","atlas.bin", "shop.bin", "lobby.argb", "shop-lobby.argb", "shop-detail.argb", "patterns.argb", "stars.argb", "dress.bin", "roster.bin", "lod.bin"]:
     data = bytearray((root / "assets" / name).read_bytes())
     if name == "vest.bin":
         import zlib

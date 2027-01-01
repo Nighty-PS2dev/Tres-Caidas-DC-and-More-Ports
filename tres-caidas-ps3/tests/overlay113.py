@@ -25,7 +25,7 @@ for folder, version in [(old,"01.12"),(full,"01.13"),(patch,"01.13")]:
     print(pkg.name, len(data), hashlib.sha256(data).hexdigest())
 before, overlay, target = files(old), files(patch), files(full)
 assert before | overlay == target
-assert {k for k in target if before.get(k)!=target[k]}=={"PARAM.SFO","USRDIR/EBOOT.BIN"}
+assert {k for k in target if before.get(k)!=target[k]}=={"PARAM.SFO","USRDIR/EBOOT.BIN","USRDIR/wide.argb"}
 print("Overlay OK",len(target),"files. Changed:",sorted(k for k in target if before.get(k)!=target[k]))
 # Confirm that the retained staging tree is exactly the one shipped on Desktop.
 if len(sys.argv)>2:

@@ -8,9 +8,9 @@ import sys
 
 ROOT = Path(__file__).resolve().parent
 CONTENT = b"UP0001-TCPS30001_00-TRESCAIDASPS3001"
-RESOURCES = {"vest.bin", "scenery.bin", "atlas.bin", "lobby.argb", "roster.bin", "lod.bin", "stars.argb", "patterns.argb", "dress.bin", "shop.bin", "shop-lobby.argb", "shop-detail.argb"}
-# Overlay the 01.11 (cab52f2).
-PATCH_RESOURCES = set()
+RESOURCES = {"wide.argb", "vest.bin", "scenery.bin", "atlas.bin", "lobby.argb", "roster.bin", "lod.bin", "stars.argb", "patterns.argb", "dress.bin", "shop.bin", "shop-lobby.argb", "shop-detail.argb"}
+# Overlay the 01.12 (9e5dc28).
+PATCH_RESOURCES = {"wide.argb"}
 PATCH_FILES = {"USRDIR/EBOOT.BIN", "PARAM.SFO", "ICON0.PNG"} | {"USRDIR/"+name for name in PATCH_RESOURCES}
 
 

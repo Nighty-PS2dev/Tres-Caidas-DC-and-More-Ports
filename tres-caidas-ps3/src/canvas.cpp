@@ -10,7 +10,18 @@ alignas(128) static unsigned pixels[bytes/4];
 static unsigned clockMs,burst;
 static bool calm;
 
+static unsigned wide[1216*684];
+unsigned lobbySides[2*152*684];
 bool load(){
+#ifdef __PS3__
+    FILE *plate=fopen("/dev_hdd0/game/TCPS30001/USRDIR/wide.argb","rb");
+#else
+    FILE *plate=fopen("build/fixtures/wide.argb","rb");
+#endif
+    if(!plate)return false;
+    bool complete=fread(wide,1,sizeof(wide),plate)==sizeof(wide);
+    fclose(plate);
+    if(!complete)return false;
 #ifdef __PS3__
     FILE *f=fopen("/dev_hdd0/game/TCPS30001/USRDIR/atlas.bin","rb");
 #else
@@ -38,6 +49,77 @@ static float ease(float t){
         if(3*v*v*u*.16f+3*v*u*u*.3f+u*u*u<t)lo=u;else hi=u;
     }
     return 3*(1-lo)*(1-lo)*lo*1.2f+3*(1-lo)*lo*lo+lo*lo*lo;
+}
+// A logical 1216-wide surface stored as three contiguous DMA sources.
+static unsigned &at(unsigned *dst,int x,int y){
+    if(x<152)return lobbySides[y*152+x];
+    if(x>=1064)return lobbySides[(684+y)*152+x-1064];
+    return dst[y*912+x-152];
+}
+static void stamp(unsigned *dst,int id,int x,int y,int w,int h,unsigned alpha=255){
+    const Sprite &s=sprites[id];
+    for(int j=0;j<h && y+j<684;j++){
+        const unsigned *p=pixels+s.offset+(j*s.h/h)*s.w;
+        for(int i=0;i<w && x+i<1216;i++){
+            unsigned c=p[i*s.w/w];
+            unsigned &v=at(dst,x+i,y+j);
+            v=blend_pixel(v,c,(c>>24)*alpha/255);
+        }
+    }
+}
+void lobbyPlate(unsigned *dst,const int *layers,int count,int star,unsigned age,
+                const int *skins,bool rebuild){
+    if(rebuild){
+        for(int y=0;y<684;y++){
+            const unsigned *p=wide+y*1216;
+            memcpy(&at(dst,0,y),p,152*4);
+            memcpy(&at(dst,152,y),p+152,912*4);
+            memcpy(&at(dst,1064,y),p+1064,152*4);
+        }
+        for(int n=0;n<count;n++){
+            int key=layers[n];
+            const Dom &d=dom[key];
+            const Sprite &s=sprites[d.id];
+            int x=d.x+152,y=d.y;
+            if(key==domBar || key==domBarAlt){
+                // Keep nav centred. Pin the title and balances to the edges.
+                for(int j=0;j<s.h;j++)for(int i=0;i<s.w;i++){
+                    unsigned c=pixels[s.offset+j*s.w+i];
+                    unsigned &v=at(dst,i+(i<180?6:i>702?296:152),j);
+                    v=blend_pixel(v,c,c>>24);
+                }
+                continue;
+            }
+            if((key>=domLevel && key<=domPassAlt) || key>=domBadge32){
+                x=d.x+11;y+=38;
+            }else if(key==domGo || key==domGoAlt)x=d.x+284;
+            else if(key>=domFace0 && key<domStar0)x=d.x+8;
+            stamp(dst,d.id,x,y,s.w,s.h);
+        }
+        const int order[]={0,3,1,4,5,2};
+        for(int i=0;i<6;i++){
+            int ch=order[i];
+            if(skins[ch])stamp(dst,portrait(ch,skins[ch]),32+64*(i%3),544+65*(i/3),52,52);
+        }
+    }else{
+        // The name enters from the right. Its maximum 1.9x seal and
+        // subtitle never overlap the bar or the lower navigation.
+        for(int y=80;y<232;y++){
+            memcpy(&at(dst,800,y),wide+y*1216+800,264*4);
+            memcpy(&at(dst,1064,y),wide+y*1216+1064,152*4);
+        }
+    }
+    const unsigned delays[]={0,80,200};
+    for(int i=0;i<3;i++){
+        if(age<=delays[i])continue;
+        const Dom &d=dom[domStar0+3*star+i];
+        const Sprite &s=sprites[d.id];
+        float t=age>=delays[i]+500?1.f:ease((age-delays[i])*.002f);
+        float scale=i==1?1+.9f*(1-t):1;
+        int w=int(s.w*scale+.5f),h=int(s.h*scale+.5f);
+        int x=d.x+287+(i==1?s.w-w:int(60*(1-t)));
+        stamp(dst,d.id,x,d.y+9+(s.h-h)/2,w,h,unsigned(255*std::min(1.f,t)));
+    }
 }
 void starLayer(unsigned *target,int star,unsigned age){
     const unsigned delays[]={0,80,200};

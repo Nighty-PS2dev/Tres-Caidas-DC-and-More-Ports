@@ -32,14 +32,15 @@ static V3 localDir(const Mat4 &m,V3 d){
 
 alignas(128) uint32_t safePaper[912*684];
 void (*lobbyLayer)(uint32_t *);
-unsigned lobbyRevision;
+unsigned lobbyRevision,lobbyBase;
 static bool solidPaper;
 void preparePaper(int star){
     solidPaper=star==-5 && !lobbyLayer;
     static int cached=-2;
     static unsigned revision=~0u;
     if(cached==star && revision==lobbyRevision)return;
-    if(star==-5){
+    if(lobbyLayer)lobbyLayer(safePaper);
+    else if(star==-5){
         std::fill_n(safePaper,912*684,0xff166a71u);
     }else if(star==-4){
         // The detail plate is already native 640x480. Sample it directly
@@ -56,7 +57,6 @@ void preparePaper(int star){
             for(int x=0;x<912;x++)safePaper[y*912+x]=row[(2*x+1)*960/1824];
         }
     }
-    if(lobbyLayer)lobbyLayer(safePaper);
     cached=star;
     revision=lobbyRevision;
 }
@@ -203,10 +203,18 @@ static int drawBody(const Fighter &f,float ghost,float rim,V3 eye,bool isolated)
     // qT specular response indexed by reflected view cosine. No powf
     // in the visible triangle loop. Shared by illuminated menu models.
     static unsigned char gloss[257];
+    static unsigned gain[257][3];
     if(preview && !gloss[256]){
         for(int i=0;i<=256;i++){
             float t=clampf((powf(i/256.f,26.f)-.35f)/.25f,0,1);
             gloss[i]=unsigned(107*t*t*(3-2*t)+.5f);
+            // GE mixes 74% smooth light with qT. Approximate the dot
+            // screen by its mean coverage on the software triangle path.
+            float u=i/256.f;
+            float mix=.26f*u+.74f*(.22f+.78f*u*u*(3-2*u));
+            const float shadeRGB[]={.42f,.25f,.44f};
+            for(int channel=0;channel<3;channel++)
+                gain[i][channel]=unsigned(256*powf(shadeRGB[channel]+(1-shadeRGB[channel])*mix,1/2.4f)+.5f);
         }
     }
     ScreenCache &cache=caches[f.idx];
@@ -266,9 +274,15 @@ static int drawBody(const Fighter &f,float ghost,float rim,V3 eye,bool isolated)
             float l=clampf(v3_dot(n,light),0,1);
             float lit=clampf((l-.02f)/.6f,0,1);
             lit=lit*lit*(3-2*lit);
-            unsigned k=preview?unsigned(174+82*lit):unsigned(157+98*l);
             Pixel c=m.colors[i];
-            c=0xff000000|((((c&0xff00ff)*k)>>8)&0xff00ff)|((((c&0xff00)*k)>>8)&0xff00);
+            if(preview){
+                const unsigned *g=gain[unsigned(lit*256)];
+                c=0xff000000|((((c>>16)&255)*g[0]>>8)<<16)|
+                  ((((c>>8)&255)*g[1]>>8)<<8)|((c&255)*g[2]>>8);
+            }else{
+                unsigned k=unsigned(157+98*l);
+                c=0xff000000|((((c&0xff00ff)*k)>>8)&0xff00ff)|((((c&0xff00)*k)>>8)&0xff00);
+            }
             if(shade)c=blend_pixel(c,0xff2a0a2c,shade);
             if(rim>0){
                 float facing=v3_dot(n,view);

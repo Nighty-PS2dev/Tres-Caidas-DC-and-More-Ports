@@ -18,14 +18,16 @@ if "--run" not in sys.argv:
         z.extractall(base)
     sources=re.search(r"HOST_SRCS := (.+)",(root/"Makefile").read_text())[1].split()
     sources.extend("src/compat.cpp src/account.cpp src/profile.cpp src/canvas.cpp src/shop.cpp src/ui.cpp".split())
-    for rev in (112,113):
+    for rev in ((113,) if "--refresh" in sys.argv else (112,113)):
         folder=base/'src' if rev==112 else root/"src"
-        run("g++","-O2","-std=gnu++11","-DTEST_SIMD","-pthread","-static","-DSCENES111","-DPAIR112",
+        run("g++","-O2","-std=gnu++11","-DTEST_SIMD","-pthread","-static","-DSCENES111","-DPAIR112",*(["-DSHADOW113"] if rev==113 else []),
             "-I"+str(folder),"-Isrc","tests/view110.cpp",
             *(folder/Path(p).name for p in sources),"-o",f"build/pair{rev}.exe")
+        if "--refresh" in sys.argv: continue
         run("g++","-O2","-std=gnu++11","-DTEST_SIMD","-pthread","-static",
             "-I"+str(folder),"tests/room110.cpp",
             *(folder/Path(p).name for p in sources[:-5]),"-o",f"build/switch{rev}.exe")
+if "--compile" in sys.argv: sys.exit()
 samples={112:[],113:[]}
 scenes={}
 for rev in [112,113,113,112]*2:
@@ -38,9 +40,11 @@ for rev in [112,113,113,112]*2:
     frame=[f.read_bytes() for f in sorted((root/"build").glob("pair112-*.raw"))]
     assert len(frame)==4 and all(len(f)==640*480*4 for f in frame)
     if rev==112: baseline=frame
-    else: assert frame==baseline
+    else: assert frame[3]==baseline[3] # game material is unchanged
     print(rev,line.strip(),flush=True)
-    samples[rev].append(list(map(int,re.findall(r"\d+",line))))
+    values=list(map(int,re.findall(r"\d+",line)))
+    if rev==113: del values[8] # SPU wait not available in 01.12
+    samples[rev].append(values)
 for rev,values in samples.items():
     print(rev,"median us (room skin light raster ink UI scale DMA body total)",
           *map(statistics.median,zip(*values)))
