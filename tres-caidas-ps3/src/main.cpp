@@ -652,8 +652,8 @@ int main(int argc, char **argv) {
             if(choosing){
                 if(press&CONT_SQUARE){selectRoute(false,false);scale_start();}
                 else if(press&CONT_CIRCLE)selectRoute(false,false);
-                else if(press&CONT_CROSS)selectRoute(true,true);
-                else if(press&CONT_TRIANGLE)selectRoute(true,false);
+                else if(press&CONT_CROSS)selectRoute(true,false);
+                else if(press&CONT_TRIANGLE)selectRoute(true,true);
                 prev_btn[c]=btn;
                 continue;
             }
@@ -1325,7 +1325,7 @@ int main(int argc, char **argv) {
         if(lobby && !accelerated)compat_begin(lobbyStage);
         u32 offset=curBuf*layerSize;
 #ifndef RSX_COMPAT
-        if(accelerated)gpu_scene(staging+offset,hybrid);
+        if(accelerated)gpu_scene(staging+offset,hybrid,mode==M_GAME);
 #endif
         r_room_slot(curBuf,accelerated && vestidor);
         if(vestidor) r_dressing(account.dressChar,reduced?0.f:float(animationClock));
@@ -1436,8 +1436,8 @@ int main(int argc, char **argv) {
         font_begin();
         if(choosing){
             art::card(72,100,496,280,art::ink);
-            art::label(90,116,460,"TRES CAÍDAS   01.17   /   VÍDEO",art::yellow,art::Display);
-            const char *routes[]={"X    PPU + RSX","TRIÁNGULO    RSX + SKINNING GPU","CÍRCULO    PPU + DMA"};
+            art::label(90,116,460,"TRES CAÍDAS   01.18   /   VÍDEO",art::yellow,art::Display);
+            const char *routes[]={"X    RSX + SKINNING GPU","TRIÁNGULO    PPU + RSX","CÍRCULO    PPU + DMA"};
             for(int i=0;i<3;i++){
                 art::card(100,170+51*i,440,40,i?UI_RO:art::pink);
                 art::label(115,180+51*i,410,routes[i],art::white,art::Slab);
@@ -1608,7 +1608,7 @@ int main(int argc, char **argv) {
         static bool wide[2]={};
         static unsigned sideHud[2]={};
         const bool panoramic=wideLobby || (vestidor && !accelerated && layerSize>=4*1024*1024);
-        if(panoramic || wide[curBuf]){
+        if((panoramic || wide[curBuf]) && !(accelerated && mode==M_GAME)){
             unsigned sideStart=meter.now();
             unsigned base=offset+layerSize-2*sideBytes;
             unsigned previous=sideVersion[curBuf];

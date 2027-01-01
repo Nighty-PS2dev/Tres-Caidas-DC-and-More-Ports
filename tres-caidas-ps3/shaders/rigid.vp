@@ -1,0 +1,13 @@
+void main(float3 p:ATTR0,float3 n:ATTR2,float3 rgb:ATTR3,
+          float4 row0:ATTR8,float4 row1:ATTR9,float4 row2:ATTR10,float4 tint:ATTR11,
+          uniform float4 vp[4],
+          out float4 clip:POSITION,out float4 color:COLOR0){
+    float4 a=float4(p,1);
+    float4 w=float4(dot(row0,a),dot(row1,a),dot(row2,a),1);
+    clip=float4(dot(vp[0],w),dot(vp[1],w),dot(vp[2],w),dot(vp[3],w));
+    float3 x=row0.xyz,y=row1.xyz,z=row2.xyz;
+    float3 N=float3(dot(n,cross(y,z)),dot(n,cross(z,x)),dot(n,cross(x,y)));
+    N*=rsqrt(max(dot(N,N),.00000001));
+    float l=saturate(dot(N,normalize(float3(5,19,11.5))));
+    color=float4(rgb*tint.xyz*(.6+.4*l*l*(3-2*l)),1);
+}

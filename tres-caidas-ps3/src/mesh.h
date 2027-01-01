@@ -31,6 +31,9 @@ typedef struct {
     /* bounds en espacio de malla (para culling por esfera, F7) */
     float bcx, bcy, bcz, br;
     int bok;
+#if defined(__PS3__) || defined(TEST_NATIVE)
+    unsigned localVB,localCount;
+#endif
     struct StaticFace *baked; // owned by the immutable district
 } Mesh;
 

@@ -44,7 +44,11 @@ assets/dressing.vpo: shaders/dressing.vp
 	$(RSX_CGC) -nostdlib -profile rsx_vp -bin -o $@ $<
 assets/dressing.fpo: shaders/dressing.fp
 	$(RSX_CGC) -profile rsx_fp -bin -o $@ $<
-build/gpu.o: assets/district.vpo assets/model.vpo assets/world.vpo assets/model.fpo assets/dressing.vpo assets/dressing.fpo $(wildcard assets/*po)
+assets/rigid.vpo assets/stands.vpo: assets/%.vpo: shaders/%.vp
+	$(RSX_CGC) -profile rsx_vp -bin -o $@ $<
+assets/stands.fpo: shaders/stands.fp
+	$(RSX_CGC) -profile rsx_fp -bin -o $@ $<
+build/gpu.o: assets/rigid.vpo assets/stands.vpo assets/stands.fpo assets/model.vpo assets/world.vpo assets/model.fpo assets/dressing.vpo assets/dressing.fpo $(wildcard assets/*po)
 build/font_data.o: assets/font.ttf
 build/props.o: assets/season.bin
 build/music_data.o: assets/music.adpcm

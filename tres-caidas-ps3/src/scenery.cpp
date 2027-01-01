@@ -1,3 +1,4 @@
+#include "native.h"
 #include "world.h"
 #include <cmath>
 #include <cstdio>
@@ -65,7 +66,9 @@ void drawScenery(int map,float time){
         node.rot.y=sinf(time*.25f)*.006f;
     }
     rig_update(&node,1);
-    if(map>=2)r_use_district(map);
+#if (defined(__PS3__) && !defined(RSX_COMPAT)) || defined(TEST_NATIVE)
+    if(r_native() && native::rigid(*d.parts[0].mesh,node.world,0xffffff,d.parts,d.count))return;
+#endif
     r_draw_parts(&node,d.parts,d.count);
-    r_use_district(0);
+
 }

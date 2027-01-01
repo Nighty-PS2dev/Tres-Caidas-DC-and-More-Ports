@@ -9,3 +9,7 @@ __pycache__/
 /assets/model.vpo
 /assets/world.vpo
 /assets/model.fpo
+
+/assets/rigid.vpo
+/assets/stands.vpo
+/assets/stands.fpo

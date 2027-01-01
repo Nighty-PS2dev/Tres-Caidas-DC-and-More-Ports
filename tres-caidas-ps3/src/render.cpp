@@ -1,3 +1,4 @@
+#include "native.h"
 #include "timing.h"
 #include "render.h"
 #include "resolve.h"
@@ -449,29 +450,11 @@ void r_draw_beams(float t) {
     }
 }
 
-namespace {
-struct DistrictBuffer {std::vector<FlatVertex> vertices;};
-DistrictBuffer geometry[7];
-bool resident;
-}
-bool r_use_district(int map){
-    resident=false;
-#if defined(__PS3__) && !defined(RSX_COMPAT)
-    if(batch && map>=2){
-        extern bool gpu_static_begin(int,const FlatVertex*,unsigned);
-        auto &v=geometry[map].vertices;
-        resident=gpu_static_begin(map,v.data(),v.size());
-    }
-#endif
-    return resident;
-}
-void r_bake_district(Part *parts,unsigned count,int map){
-    auto &vertices=geometry[map].vertices;
+bool r_native(){return batch!=nullptr;}
+void r_bake_district(Part *parts,unsigned count,int){
     for(unsigned k=0;k<count;k++){
         Mesh &m=*parts[k].mesh;
         m.baked=new StaticFace[m.nf];
-        int last[420];
-        std::fill_n(last,m.nv,-1);
         auto point=[&](int i){MVert p=m.v[i];return v3(p.x,p.y,p.z);};
         for(int j=0;j<m.nf;j++){
             MFace f=m.f[j];
@@ -483,17 +466,6 @@ void r_bake_district(Part *parts,unsigned count,int map){
             auto channel=[&](int shift){return unsigned(((f.rgb>>shift)&255)*shade);};
             unsigned r=channel(16),g=channel(8),blue=channel(0);
             b.color=0xff000000u|(r<<16)|(g<<8)|blue;
-            int n=0;
-            for(int i:{f.i0,f.i1,f.i2}){
-                int &id=last[i];
-                V3 p=point(i);
-                FlatVertex v={p.x,p.y,p.z,1,r/255.f,g/255.f,blue/255.f,1};
-                if(id<0 || memcmp(&vertices[id],&v,sizeof(v))){
-                    id=vertices.size();
-                    vertices.push_back(v);
-                }
-                b.index[n++]=id;
-            }
         }
     }
 }
@@ -517,6 +489,9 @@ int r_draw_parts(Node *nodes, Part *parts, int nparts) {
 
         Mat4 world, mvp;
         mat4_mul(&world, &nodes[pt->node].world, &pt->local);
+#if (defined(__PS3__) && !defined(RSX_COMPAT)) || defined(TEST_NATIVE)
+        if(batch && !m->baked && native::rigid(*m,world,pt->tint))continue;
+#endif
         mat4_mul(&mvp, &s_vp, &world);
 
         bool measure=meter.active && (++sample%31==0);
@@ -547,7 +522,7 @@ int r_draw_parts(Node *nodes, Part *parts, int nparts) {
             stamp=end;
         }
         if(rejected)continue;
-        if(!resident)for(int i=0;i<m->nv;i++){
+        for(int i=0;i<m->nv;i++){
             const MVert &v=m->v[i];
             auto dot=[&](const float *q){return q[0]*v.x+q[1]*v.y+q[2]*v.z+q[3];};
             if(!m->baked)for(int k=0;k<3;k++)s_wpos[i][k]=dot(world.m+4*k);
@@ -606,14 +581,6 @@ int r_draw_parts(Node *nodes, Part *parts, int nparts) {
             s_tris_total += (f->n == 4) ? 2 : 1;
             int node_faces = 0;
 
-#if defined(__PS3__) && !defined(RSX_COMPAT)
-            if(resident && m->baked){
-                extern void gpu_static_face(const uint32_t*);
-                gpu_static_face(m->baked[fi].index);
-                ++s_faces;
-                continue;
-            }
-#endif
             int nn = (f->n == 4) ? 4 : 3;
             const float *cw[4] = { s_clip[i0], s_clip[i1], s_clip[i2], s_clip[i3] };
             if(batch){

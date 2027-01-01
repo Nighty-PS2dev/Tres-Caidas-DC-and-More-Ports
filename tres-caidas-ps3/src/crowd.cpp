@@ -1,3 +1,4 @@
+#include "native.h"
 #include "render.h"
 #include <vector>
 #include <cmath>
@@ -75,6 +76,37 @@ int drawCrowd(int map,float time,float hype){
         }
         ready=true;
     }
+#if (defined(__PS3__) && !defined(RSX_COMPAT)) || defined(TEST_NATIVE)
+    if(r_native()){
+        static std::vector<native::Puppet> model;
+        static std::vector<native::Seat> records[7];
+        auto &data=records[map];
+        if(model.empty())native::puppet(model,parts,limbs[0]);
+        auto linear=[](unsigned c){
+            auto decode=[](float v){return v<=.04045f?v/12.92f:powf((v+.055f)/1.055f,2.4f);};
+            V3 v=native::rgb(c);
+            return v3(decode(v.x),decode(v.y),decode(v.z));
+        };
+        if(data.empty())for(const Fan &f:seats){
+            V3 c=linear(palette[map][f.tone<.36f?1:f.tone<.62f?4:f.tone<.85f?2:3]);
+            float t=clampf((f.dist-16)/30,0,1);
+            data.push_back({f.base.x,f.base.y,f.base.z,.82f*t*t*(3-2*t),
+                f.speed,f.phase,f.size,f.tone,f.angle,f.dist>=10?.9f:0.f,
+                cosf(f.angle),sinf(f.angle),c.x,c.y,c.z,0});
+        }
+        native::Show show={{time,hype,map==4?1.f:0.f,0},{},{}};
+        const int colors[]={3,0,5};
+        for(int i=0;i<3;i++){
+            const Ripple &r=waves[i];
+            float *p=show.ripple[i];
+            p[0]=r.x;p[1]=r.z;p[2]=r.t;
+            p[3]=r.t>=0 && time>r.t && time-r.t<5?1.f:0.f;
+            V3 v=linear(palette[map][colors[i]]);
+            p=show.palette[i];p[0]=v.x;p[1]=v.y;p[2]=v.z;
+        }
+        if(native::audience(map,model,data,show))return seats.size();
+    }
+#endif
     r_depth_begin();
     // Do not touch depth while the SPU reads the opaque pass.
     struct Pose {const Fan *fan;float x,y,iz,jump;};

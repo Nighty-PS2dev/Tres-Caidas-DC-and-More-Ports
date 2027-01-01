@@ -19,10 +19,10 @@ typedef struct {
 
 struct StaticFace {
     V3 normal;
-    uint32_t color,index[3];
+    uint32_t color;
 };
 void r_bake_district(Part *parts,unsigned count,int map);
-bool r_use_district(int map);
+bool r_native();
 // Homogeneous vertices retain near-plane clipping and perspective depth.
 struct FlatVertex { float x,y,z,w,r,g,b,a; };
 struct SceneBatch {
