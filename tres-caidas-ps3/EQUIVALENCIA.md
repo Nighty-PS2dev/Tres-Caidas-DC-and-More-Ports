@@ -1,4 +1,14 @@
-# Tres Caídas PS3 · Inventario 01.20
+# Tres Caídas PS3 · Inventario 01.21
+
+## 01.21
+
+41/56 completos (73,2 %). En 29 se contrastan 16.384 desplazamientos del shader Pv
+y 28 imágenes de los siete mapas contra el port anterior. En 31 se verifica
+la proyección por hueso en la simulación de la ruta Cell. En 43 se comparan
+las composiciones de texto con recorte. Las pruebas de materiales de 45
+cubren los atributos del binario RSXS, sin verificar iluminación final.
+No se cierra ningún sistema con una comparación que solo use el port de referencia.
+Véase el [informe](validation/0121/README.md).
 
 ## 01.20
 

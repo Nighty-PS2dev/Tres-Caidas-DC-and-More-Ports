@@ -56,13 +56,17 @@ assets/rigid.vpo assets/stands.vpo: assets/%.vpo: shaders/%.vp
 	$(RSX_CGC) -profile rsx_vp -bin -o $@ $<
 assets/stands.fpo: shaders/stands.fp
 	$(RSX_CGC) -profile rsx_fp -bin -o $@ $<
-build/gpu.o: assets/fabric.fpo assets/fabric_game.fpo assets/combat.fpo assets/canvas.fpo assets/rigid.vpo assets/stands.vpo assets/stands.fpo assets/model.vpo assets/world.vpo assets/model.fpo assets/dressing.vpo assets/dressing.fpo $(wildcard assets/*po)
+assets/flat.vpo assets/canvas.vpo: assets/%.vpo: shaders/%.vp
+	$(RSX_CGC) -profile rsx_vp -bin -o $@ $<
+assets/layer.fpo: shaders/layer.fp
+	$(RSX_CGC) -profile rsx_fp -bin -o $@ $<
+build/gpu.o: assets/flat.vpo assets/layer.fpo assets/canvas.vpo assets/fabric.fpo assets/fabric_game.fpo assets/combat.fpo assets/canvas.fpo assets/rigid.vpo assets/stands.vpo assets/stands.fpo assets/model.vpo assets/world.vpo assets/model.fpo assets/dressing.vpo assets/dressing.fpo $(wildcard assets/*po)
 build/font_data.o: assets/font.ttf
 build/props.o: assets/season.bin
 build/music_data.o: assets/music.adpcm
 
 SPU_BIN := $(PS3DEV)/spu/bin
-build/%.elf: spu/%.cpp src/blend.h src/boot.h src/sight.h | build
+build/%.elf: spu/%.cpp src/blend.h src/boot.h src/sight.h src/skin_dma.h | build
 	$(SPU_BIN)/spu-g++ -std=gnu++0x -O3 -Isrc -I$(PS3DEV)/spu/include -fno-exceptions -fno-rtti -c $< -o build/$*.o
 	$(SPU_BIN)/spu-gcc -fno-use-linker-plugin build/$*.o -L$(PS3DEV)/spu/lib -lsputhread -lm -o $@
 	$(SPU_BIN)/spu-size $@
@@ -84,6 +88,8 @@ HOST_SRCS := src/scenery.cpp src/crowd.cpp src/cemetery.cpp src/world.cpp  src/s
 test: assets/vest.bin assets/model.vpo assets/model.fpo assets/world.vpo | build
 	$(HOST_CXX) -O2 -std=gnu++11 -Isrc tests/spu113.cpp -o build/spu113.exe
 	./build/spu113.exe
+	$(HOST_CXX) -O2 -std=gnu++11 -Isrc tests/cell121.cpp -o build/cell121.exe
+	./build/cell121.exe
 	python tests/wardrobe109.py
 	$(HOST_CXX) -O2 -std=gnu++11 -Isrc tests/presentation.cpp src/fighter.cpp src/math3d.cpp src/rig.cpp -o build/presentation.exe
 	$(HOST_CXX) -std=gnu++11 -Isrc tests/combat.cpp $(HOST_SRCS) -o build/combat_test.exe

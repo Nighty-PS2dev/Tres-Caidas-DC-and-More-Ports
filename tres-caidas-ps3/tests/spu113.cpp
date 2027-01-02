@@ -99,4 +99,5 @@ int main(){
         printf("lobby=%d bytes=%u pixels=%u LS strips=%u\n",lobby,bytes,912*228,unsigned(sizeof(strips)));
     }
     }
+    return 0;
 }

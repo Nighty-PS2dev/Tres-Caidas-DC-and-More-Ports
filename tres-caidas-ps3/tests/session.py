@@ -6,6 +6,7 @@ import subprocess
 import sys
 revision=next((n for n in (114,115,116,117,118,119) if "--base"+str(n) in sys.argv),120)
 src=Path("src" if revision==120 else f"build/base{revision+1}/src")
+if "--base120" in sys.argv: src=Path("build/base121/src")
 source = (src/"main.cpp").read_text(encoding="utf8")
 if "--fixed-draw" in sys.argv and revision==120:
     # Hold the initial map constant across revisions for image comparison.
@@ -413,11 +414,38 @@ with TemporaryDirectory(dir="build") as temp:
     cpp = folder / "session.cpp"
     cpp.write_text(source, encoding="utf8")
     exe = Path({114:"build/ref115.exe",115:"build/ref116b.exe",116:"build/ref117c.exe",117:"build/ref118.exe",118:"build/ref119.exe",119:"build/ref120.exe",120:"build/session120.exe"}[revision]).resolve()
+    if "--base120" in sys.argv: exe=Path("build/session_base120.exe").resolve()
     control="--crowd118" in sys.argv
     if control:
         assert revision==120
         exe=Path("build/isolated119.exe").resolve()
+    simulate="--cell121" in sys.argv
+    if simulate:
+        exe=Path("build/session_cell121.exe").resolve()
+        # Select only the new projection block, keeping the host PPU worker.
+        body=(src/"compat.cpp").read_text()
+        key="#ifdef __PS3__\n    // Only the main producer"
+        assert key in body
+        body=body.replace(key,"#if 1\n    // Only the main producer")
+        (folder/"compat.cpp").write_text("""
+#include "skin_dma.h"
+#include <cstring>
+#include <cassert>
+static unsigned calls;
+struct Check { ~Check(){assert(calls>0);} } check;
+bool cell_skin_enabled(){return true;}
+bool cell_project(const skin::Point *v,unsigned count,const skin::Job &job,void *out){
+    ++calls;
+    for(unsigned i=0;i<count;i++){
+        auto p=skin::project(v[i],job.clip[v[i].bone]);
+        memcpy((char*)out+16*i,&p,16);
+    }
+    return true;
+}
+""" + body)
     def unit(lib):
+        if simulate and lib=="compat":return str(folder/"compat.cpp")
+        if simulate and lib=="crowd":return "tests/crowd121.cpp"
         base=Path("build/base119/src") if control and lib=="crowd" else src
         return str(base/(lib+".cpp"))
     prop=folder/"props.cpp"

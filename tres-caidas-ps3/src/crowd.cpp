@@ -2,6 +2,11 @@
 #include "render.h"
 #include <vector>
 #include <cmath>
+#ifdef __PS3__
+#include "sight.h"
+extern bool sight_submit(const sight::Row*,unsigned,const float*,const sight::Motion&);
+extern const unsigned *sight_collect(unsigned);
+#endif
 
 // scenarios.Av and Pv. Keep a private visual seed independent of Si and audio.
 namespace {
@@ -113,6 +118,30 @@ int drawCrowd(int map,float time,float hype){
     }
 #endif
     r_depth_begin();
+    const unsigned *jumps=nullptr;
+#ifdef __PS3__
+    // No planes here: keep the software camera tests and draw order.
+    alignas(128) static sight::Row rows[512];
+    static int packed=-1;
+    bool submitted=false;
+    unsigned count=(seats.size()+3)/4;
+    if(count<=512){
+        if(packed!=map){
+            for(unsigned i=0;i<seats.size();i++){
+                auto &r=rows[i/4];unsigned k=i%4;
+                const Fan &f=seats[i];
+                r.x[k]=f.base.x;r.y[k]=f.base.y;r.z[k]=f.base.z;
+                r.speed[k]=f.speed;r.phase[k]=f.phase;r.size[k]=f.size;
+                r.angle[k]=f.angle;r.wave[k]=f.dist>=10?.9f:0.f;
+            }
+            packed=map;
+        }
+        sight::Motion motion={time,hype,{}};
+        crowdMotion(motion.rip);
+        for(auto &p:motion.rip)if(p[2]<0)p[2]=-99;
+        submitted=sight_submit(rows,count,nullptr,motion);
+    }
+#endif
     // Do not touch depth while the SPU reads the opaque pass.
     struct Pose {const Fan *fan;float x,y,iz,jump;};
     static std::vector<Pose> visible;
@@ -122,6 +151,17 @@ int drawCrowd(int map,float time,float hype){
         if(!r_project_ex(f.base.x,f.base.y+1.4f,f.base.z,&x,&y,&iz))continue;
         float margin=5000*iz;
         if(x<-margin||x>640+margin||y<-margin||y>480+margin)continue;
+        visible.push_back({&f,x,y,iz,0});
+    }
+#ifdef __PS3__
+    if(submitted)jumps=sight_collect(count);
+#endif
+    for(Pose &pose:visible){
+        const Fan &f=*pose.fan;
+        if(jumps){
+            __builtin_memcpy(&pose.jump,jumps+(&f-seats.data()),4);
+            continue;
+        }
         float jump=fabsf(sinf(time*f.speed+f.phase))*(.1f+hype*(.5f+f.size));
         float wave=sinf(f.angle+1.1f*time);
         if(f.dist>=10 && wave>0){
@@ -135,7 +175,7 @@ int drawCrowd(int map,float time,float hype){
             float d=sqrtf(dx*dx+dz*dz)-t*11;
             jump+=expf(-d*d*.22f-t*1.1f)*2.6f;
         }
-        visible.push_back({&f,x,y,iz,jump});
+        pose.jump=jump;
     }
     r_depth_collect();
     for(const Pose &p:visible){

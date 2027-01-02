@@ -13,8 +13,8 @@ using namespace roster;
 #include <cstdio>
 #include <cstdlib>
 
-#define ASSET(name,path) extern const u8 name[]; \
-    __asm__(".section .rodata\n.balign 128\n.globl " #name "\n" #name ":\n.incbin \"assets/" path "\"\n.section .text\n")
+#define ASSET(name,path) extern const u8 name[], name##_end[]; \
+    __asm__(".section .rodata\n.balign 128\n.globl " #name "\n" #name ":\n.incbin \"assets/" path "\"\n.globl " #name "_end\n" #name "_end:\n.section .text\n")
 ASSET(world_vp,"world.vpo");
 ASSET(rigid_vp,"rigid.vpo");
 ASSET(stands_vp,"stands.vpo");
@@ -53,7 +53,22 @@ struct Program {
     rsxFragmentProgram fp;
     const u32 *v;
     u32 frag;
-    void init(const u8 *vertex,const u8 *fragment) {
+    static bool valid(const u8 *p,unsigned length,unsigned type){
+        if(length<64 || (u64(p)&3))return false;
+        const u32 *h=(const u32*)p;
+        if(h[0]!=0x52535853 || h[1]!=0x10000+type || h[2]!=length ||
+           h[3]<64 || (h[3]&15) || h[3]>length || !h[4] ||
+           (h[4]&15) || h[4]>length-h[3])return false;
+        if(type==2)return p[46]>=2 && p[46]<=48;
+        unsigned count=h[6]&65535;
+        if(!p[52] || p[52]>32 || h[4]>512*16)return false;
+        if(!count)return true;
+        if(h[7]<h[3]+h[4] || (h[7]&3) || h[7]>length || count>(length-h[7])/20)return false;
+        for(unsigned i=0;i<count;i++)if(h[h[7]/4+5*i]>=468)return false;
+        return true;
+    }
+    void init(const u8 *vertex,unsigned vs,const u8 *fragment,unsigned fs) {
+        if(failed || !valid(vertex,vs,1) || !valid(fragment,fs,2)){failed=true;return;}
         v=(const u32*)vertex;
         const u32 *f=(const u32*)fragment;
         vp.num_insn=v[4]/16;
@@ -307,6 +322,8 @@ unsigned gpu_draws,gpu_ui_lost;
 unsigned gpu_dropped(){return scene.dropped;}
 
 void gpu_reset_stage(){
+    // failed is sticky: addresses from a partial VRAM upload cannot be reused.
+    gpu_ui_lost=0;
     currentStar[0]=currentStar[1]=-2;
     for(auto &slot:poses)
         for(auto &pose:slot)pose.model=nullptr;
@@ -358,16 +375,17 @@ bool gpu_init(gcmContextData *context){
     static_assert(sizeof(Packed)==24 && sizeof(V3)==12,"RSX attribute layout");
     static_assert(3*32768*sizeof(WorldVertex)<=SkinBytes,"three player streams");
     static_assert(150000*sizeof(FlatVertex)<=SceneBytes,"scene budget");
-    world.init(world_vp,model_fp);
-    solid.init(rigid_vp,layer_fp);
-    stands.init(stands_vp,stands_fp);
-    flat.init(flat_vp,layer_fp);
-    dressingProgram.init(dressing_vp,dressing_fp);
-    fabric.init(model_vp,fabric_fp);
-    fabricGame.init(model_vp,fabric_game_fp);
-    battle.init(model_vp,combat_fp);
-    model.init(model_vp,model_fp);
-    layer.init(canvas_vp,canvas_fp);
+    world.init(world_vp,u64(world_vp_end)-u64(world_vp),model_fp,u64(model_fp_end)-u64(model_fp));
+    solid.init(rigid_vp,u64(rigid_vp_end)-u64(rigid_vp),layer_fp,u64(layer_fp_end)-u64(layer_fp));
+    stands.init(stands_vp,u64(stands_vp_end)-u64(stands_vp),stands_fp,u64(stands_fp_end)-u64(stands_fp));
+    flat.init(flat_vp,u64(flat_vp_end)-u64(flat_vp),layer_fp,u64(layer_fp_end)-u64(layer_fp));
+    dressingProgram.init(dressing_vp,u64(dressing_vp_end)-u64(dressing_vp),dressing_fp,u64(dressing_fp_end)-u64(dressing_fp));
+    fabric.init(model_vp,u64(model_vp_end)-u64(model_vp),fabric_fp,u64(fabric_fp_end)-u64(fabric_fp));
+    fabricGame.init(model_vp,u64(model_vp_end)-u64(model_vp),fabric_game_fp,u64(fabric_game_fp_end)-u64(fabric_game_fp));
+    battle.init(model_vp,u64(model_vp_end)-u64(model_vp),combat_fp,u64(combat_fp_end)-u64(combat_fp));
+    model.init(model_vp,u64(model_vp_end)-u64(model_vp),model_fp,u64(model_fp_end)-u64(model_fp));
+    layer.init(canvas_vp,u64(canvas_vp_end)-u64(canvas_vp),canvas_fp,u64(canvas_fp_end)-u64(canvas_fp));
+    if(failed)return false;
     depth=upload(nullptr,1280*720*4);
     for(int k=0;k<6;k++){
         Model &m=models[k];
@@ -613,6 +631,8 @@ int gpu_fighter(const Fighter &f,float ghost,float rim,V3 eye){
 // Each flip owns a linear ARGB surface in mapped Cell memory. The PPU
 // writes directly to that surface. No expansion into per-colour geometry.
 void gpu_ui(void *buffer,u32 address){
+    gpu_ui_lost=0;
+    if(!buffer || (address&127) || !ctx || !layer.v){++gpu_ui_lost;return;}
     if(fightWide){
         float scale[]={W*.5f,-H*.5f,.5f,0},bias[]={640,360,.5f,0};
         rsxSetViewport(ctx,X,Y,W,H,0,1,scale,bias);

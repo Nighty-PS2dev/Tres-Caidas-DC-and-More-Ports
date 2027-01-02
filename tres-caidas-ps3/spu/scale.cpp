@@ -143,6 +143,40 @@ static unsigned depthGrid(EA depth,EA output){
     waitTag(1);
     return 60*(20480+320);
 }
+#include "skin_dma.h"
+static unsigned projectBatch(EA output){
+    static skin::Job job;
+    static skin::Point input[2][128] __attribute__((aligned(128)));
+    static skin::Screen screen[2][128] __attribute__((aligned(128)));
+    mfc_get(&job,output,sizeof(job),0,0,0);
+    waitTag(0);
+    if(!job.source || (job.source&15) || !job.count || job.count>4096)return 0;
+    unsigned blocks=(job.count+127)/128;
+    bool valid=true;
+    for(unsigned b=0;b<=blocks;b++){
+        unsigned t=b&1;
+        if(b<blocks){
+            if(b>=2)waitTag(t);
+            unsigned n=job.count-b*128;
+            mfc_get(input[t],job.source+b*2048,n>128?2048:n*16,t,0,0);
+        }
+        if(!b)continue;
+        t^=1;
+        waitTag(t);
+        unsigned n=job.count-(b-1)*128;
+        if(n>128)n=128;
+        for(unsigned i=0;i<n;i++){
+            const skin::Point &p=input[t][i];
+            if(p.bone>=19){valid=false;break;}
+            screen[t][i]=skin::project(p,job.clip[p.bone]);
+        }
+        asm volatile("" ::: "memory");
+        if(valid)mfc_put(screen[t],output+(b-1)*2048,n*16,t,0,0);
+    }
+    waitTag(0);waitTag(1);
+    return valid?sizeof(job)+32*job.count:0;
+}
+
 #include "sight.h"
 static unsigned visibility(EA output){
     static sight::Job job;
@@ -208,6 +242,7 @@ int main(EA descriptor){
         }else{
             unsigned begin=spu_read_decrementer();
             if((ticket&3)==3)ack[1]=visibility(output);
+            else if((ticket&3)==2 && boot.key==0x121)ack[1]=projectBatch(output);
             else if((ticket&3)==2){
                 mfc_get(ack,output,128,0,0,0);
                 waitTag(0);

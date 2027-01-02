@@ -2,7 +2,7 @@
 #ifdef __PS3__
 #include "compat.h"
 #include "boot.h"
-#include "sight.h"
+#include "cell_queue.h"
 #include "timing.h"
 #include "render.h"
 #include <sys/spu.h>
@@ -27,7 +27,13 @@ bool verifyWord(const char *name,unsigned index,unsigned want,unsigned got){
 }
 sysSpuImage image;
 sys_spu_group_t group;
-sys_spu_thread_t thread;
+sys_spu_thread_t thread,workers[CellQueue::Width];
+CellQueue queue;
+static Launch launches[CellQueue::Width];
+unsigned submitted;
+bool sendWork(unsigned i,unsigned id){
+    return !sysSpuThreadWriteSignal(workers[i],0,id);
+}
 bool imported,created,started,enabled,attempted;
 unsigned ticket;
 unsigned clockUs(){
@@ -105,10 +111,21 @@ void scale_start(){
     auto launch=[&](const char *elf,sysSpuThreadArgument &params,bool signals){
         if(!check("ELF",sysSpuImageImport(&image,elf,0)))return false;
         imported=true;
-        if(!check("GROUP",sysSpuThreadGroupCreate(&group,1,100,&ga)))return false;
+        if(!check("GROUP",sysSpuThreadGroupCreate(&group,signals?1+CellQueue::Width:1,100,&ga)))return false;
         created=true;
         if(!check("THREAD",sysSpuThreadInitialize(&thread,group,0,&image,&attr,&params)))return false;
         if(signals && !check("CONFIG",sysSpuThreadSetConfiguration(thread,SPU_SIGNAL1_OVERWRITE|SPU_SIGNAL2_OVERWRITE)))return false;
+        if(signals)for(unsigned i=0;i<CellQueue::Width;i++){
+            auto &b=launches[i];
+            b=boot;b.key=0x121;
+            b.ack=unsigned(u64(queue.slot[i].ack));
+            b.result=unsigned(u64(queue.slot[i].output));
+            b.check=b.checksum();
+            sysSpuThreadArgument a={u64(&b),0,0,0};
+            if(!check("LANE",sysSpuThreadInitialize(&workers[i],group,i+1,&image,&attr,&a)) ||
+               !check("SNR",sysSpuThreadSetConfiguration(workers[i],SPU_SIGNAL1_OVERWRITE|SPU_SIGNAL2_OVERWRITE)))return false;
+        }
+        __sync_synchronize();
         started=check("START",sysSpuThreadGroupStart(group));
         return started;
     };
@@ -168,8 +185,8 @@ void scale_report(char *line,unsigned size){
 }
 void scale_work(char *line,unsigned size){
     if(mismatch){snprintf(line,size,"W%u EXP %08X GOT %08X",word,expected,actual);return;}
-    snprintf(line,size,"P%u W%u S%u L%u %uk",overlap,waited,
-             pending || !hz?0:unsigned(u64(ticks)*1000000/hz),late,hz/1000);
+    snprintf(line,size,"P%u W%u S%u L%u C%u E%u",overlap,waited,
+             pending || !hz?0:unsigned(u64(ticks)*1000000/hz),late+queue.late,queue.completed,queue.errors);
 }
 // One outstanding job. The PPU never consumes partial DMA output.
 bool scale_depth(const float *depth){
@@ -185,35 +202,52 @@ bool scale_depth(const float *depth){
     return true;
 }
 bool scale_collect(float *grid){
-    if(!collect("ZWAIT")){++replays;return false;}
+    if(!collect("ZWAIT") || dmaBytes!=1248000){++replays;return false;}
     ++done;
     memcpy(grid,result,80*60*4);
     stage="ZRUN";
     return true;
 }
 bool sight_submit(const sight::Row *rows,unsigned n,const float *vp,const sight::Motion &motion){
-    if(!available() || !n || n>512)return false;
-    sight::Job job={};
-    sight::planes(job,vp);
-    job.source=unsigned(u64(rows));
-    job.rows=n;
-    job.motion=motion;
-    memcpy(result,&job,sizeof(job));
-    ticket=((ticket&~3u)+4u)|3;
-    if(ticket<4)ticket+=4;
-    __sync_synchronize();
-    issued=clockUs();
-    if(!check("VSEND",sysSpuThreadWriteSignal(thread,0,ticket)))return false;
-    pending=true;
-    ++sent;
-    return true;
+    if(!enabled || !n || n>512 || queue.active)return false;
+    queue.points=nullptr;
+    queue.job={};
+    if(vp)sight::planes(queue.job,vp);
+    queue.job.motion=motion;
+    queue.source=rows;
+    queue.cursor=0;
+    queue.total=n;
+    queue.active=true;
+    submitted=clockUs();
+    return queue.pump(sendWork);
 }
 const unsigned *sight_collect(unsigned rows){
-    bool ok=collect("VWAIT");
-    if(!ok || ack[1]!=sizeof(sight::Job)+rows*(sizeof(sight::Row)+16)){++replays;return nullptr;}
-    ++done;
-    stage="VRUN";
-    return result;
+    if(!queue.active || rows!=queue.total){queue.retire();return nullptr;}
+    unsigned start=clockUs();
+    while(!queue.ready()){
+        if(!queue.pump(sendWork))return nullptr;
+        if(queue.ready())break;
+        if(clockUs()-submitted>150000){
+            queue.retire();++timeouts;return nullptr;
+        }
+        usleep(50);
+    }
+    if(timing::meter().active)timing::meter().sum[timing::SpuWait]+=clockUs()-start;
+    queue.active=false;
+    return queue.poses;
+}
+bool cell_skin_enabled(){return enabled && !queue.active;}
+bool cell_project(const skin::Point *points,unsigned count,const skin::Job &job,void *dest){
+    if(!cell_skin_enabled() || !count || count>32768 || !points)return false;
+    queue.projection=job;
+    queue.points=points;
+    queue.total=count;
+    queue.cursor=0;
+    queue.active=true;
+    submitted=clockUs();
+    if(!queue.pump(sendWork) || !sight_collect(count))return false;
+    memcpy(dest,queue.projected,count*16);
+    return true;
 }
 bool scale_submit(bool lobby){
     if(!available())return false;
@@ -237,7 +271,10 @@ bool scale_finish(uint32_t *out){
 void scale_stop(){
     if(started){
         u32 cause,status;
-        if(!enabled || pending || sysSpuThreadWriteSignal(thread,0,0)){
+        bool abort=!enabled || pending;
+        if(!abort)for(unsigned i=0;i<CellQueue::Width;i++)
+            if(queue.slot[i].busy || sysSpuThreadWriteSignal(workers[i],0,0))abort=true;
+        if(abort || sysSpuThreadWriteSignal(thread,0,0)){
             if(sysSpuThreadGroupTerminate(group,1))return;
         }
         if(sysSpuThreadGroupJoin(group,&cause,&status))return;

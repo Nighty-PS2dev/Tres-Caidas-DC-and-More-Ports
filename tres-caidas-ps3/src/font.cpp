@@ -15,6 +15,8 @@
 extern const unsigned char font_ttf[];
 extern const unsigned char font_ttf_end[];
 
+struct Span {unsigned char begin,end;};
+static Span spans[224][GLYPH_H];
 static uint16_t atlas[ATLAS_W * ATLAS_H];
 
 extern const unsigned char font_ttf[];
@@ -24,6 +26,7 @@ static FT_Library ftlib;
 static FT_Face ftface;
 
 void font_init(void) {
+    memset(spans,0,sizeof(spans));
     memset(atlas, 0, sizeof(atlas));
     if (FT_Init_FreeType(&ftlib) != 0) return;
     if (FT_New_Memory_Face(ftlib, font_ttf, (FT_Long)(font_ttf_end - font_ttf), 0, &ftface) != 0) return;
@@ -47,7 +50,14 @@ void font_init(void) {
                     int cx = xoff + (int)cc;
                     int cy = yoff + (int)r;
                     if (cx >= 0 && cx < CELL_W && cy >= 0 && cy < CELL_H)
+                    {
                         cell[cy * ATLAS_W + cx] = v;
+                        if(cy<GLYPH_H && cx<GLYPH_W){
+                            Span &span=spans[idx][cy];
+                            if(!span.end)span.begin=cx;
+                            span.end=cx+1;
+                        }
+                    }
                 }
             }
         }
@@ -66,7 +76,8 @@ void font_text(float x, float y, uint32_t argb, const char *s) {
         int col = (int)(idx & 15), row = (int)(idx >> 4);
         int sx0 = col * CELL_W, sy0 = row * CELL_H;
         for (int gy = 0; gy < GLYPH_H; gy++) {
-            for (int gx = 0; gx < GLYPH_W; gx++) {
+            Span span=spans[idx][gy];
+            for (int gx = span.begin; gx < span.end; gx++) {
                 uint16_t v = atlas[(sy0 + gy) * ATLAS_W + (sx0 + gx)];
                 if (v == 0) continue;
                 int px = ix + gx, py = iy + gy;

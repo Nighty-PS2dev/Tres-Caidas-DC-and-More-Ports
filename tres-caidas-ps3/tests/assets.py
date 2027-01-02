@@ -43,7 +43,7 @@ for model in range(6):
     print(model, count//3, size//3)
 assert off==len(raw) and low==len(lod)
 
-for name, mask in (("model",13),("layer",9),("world",13),("flat",9),("canvas",9)):
+for name, mask in (("model",61),("layer",9),("world",61),("flat",9),("canvas",9)):
     vp = (assets / (name+".vpo")).read_bytes()
     fp = (assets / ("model.fpo" if name in ("world","model") else "canvas.fpo" if name=="canvas" else "layer.fpo")).read_bytes()
     assert vp[:4]==fp[:4]==b"RSXS"

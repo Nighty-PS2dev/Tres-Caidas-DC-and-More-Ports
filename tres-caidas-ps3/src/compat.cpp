@@ -4,6 +4,9 @@
 #include <new>
 #ifdef __PS3__
 #include <sys/sem.h>
+#include "skin_dma.h"
+extern bool cell_skin_enabled();
+extern bool cell_project(const skin::Point*,unsigned,const skin::Job&,void*);
 #include <unistd.h>
 #include <sys/thread.h>
 #elif !defined(SERIAL_INK)
@@ -257,6 +260,35 @@ static int drawBody(const Fighter &f,float ghost,float rim,V3 eye,bool isolated)
     const bool outline=ghost<.5f;
     InkJob job={f,m,cache,index,count};
     if(outline && !isolated)job.start();
+#ifdef __PS3__
+    // Only the main producer can dispatch. The other PPU context may already
+    // be rasterizing ink or an independent actor. Keep sparse cache hits local.
+    if(!isolated && cell_skin_enabled() && m.first[19]<=32768){
+        static_assert(sizeof(Projected)==sizeof(skin::Screen),"screen ABI");
+        alignas(128) static skin::Point bind[6][32768];
+        static bool initialized[6];
+        skin::Job request={};
+        unsigned dirty=0;
+        for(unsigned j=0;j<19;j++){
+            Mat4 clip;
+            mat4_mul(&clip,&r_projection_view(),&f.nodes[boneNode[j]].world);
+            memcpy(request.clip[j],clip.m,64);
+            if(!cache.valid[j] || memcmp(clip.m,cache.clip[j].m,64))
+                dirty+=m.first[j+1]-m.first[j];
+            if(!initialized[f.idx])for(unsigned i=m.first[j];i<m.first[j+1];i++){
+                const V3 &v=m.vertices[i].p;
+                bind[f.idx][i]={v.x,v.y,v.z,j};
+            }
+        }
+        initialized[f.idx]=true;
+        if(dirty>m.first[19]/2 && cell_project(bind[f.idx],m.first[19],request,screen)){
+            for(int j=0;j<19;j++){
+                memcpy(cache.clip[j].m,request.clip[j],64);
+                cache.valid[j]=true;
+            }
+        }
+    }
+#endif
     timer.end(timing::Skin,prep);
     for(int j=0;j<19;j++){
         unsigned skinStart=timer.now();

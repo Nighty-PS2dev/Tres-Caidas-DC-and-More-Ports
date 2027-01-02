@@ -5,6 +5,15 @@ El port usa C++11, PSL1GHT y el compilador PPU. La entrada está en
 la interfaz de la cuenta están en profile y account. Los objetos y ejecutables antiguos de la raíz y de
 `src` quedan fuera de la compilación. El identificador es `TCPS30001`.
 
+## Versión 01.21
+
+FULL independiente o PATCH sobre 01.20 de TCPS30001. Cuadrado solicita
+cinco hilos SPU para profundidad, escalado, público y proyección de modelos.
+Círculo conserva la referencia PPU. X y Triángulo siguen siendo experimentales.
+No hay mediciones de 01.21 en RPCS3 ni en consola.
+
+[Informe de arquitectura, pruebas y límites](validation/0121/README.md).
+
 ## Versión 01.20
 
 FULL independiente o PATCH sobre FULL 01.19 del título TCPS30001.
@@ -318,12 +327,12 @@ el rendimiento ni prueban el juego en ejecución.
   las matrices por hueso, modelo, jugador y bloque antes de escribir.
   Los índices de 16 bits, las mallas de reposo y los colores por traje
   permanecen en memoria local del RSX. El programa híbrido usa ATTR0,
-  ATTR2 y ATTR3 en F32 y constantes c0 a c6. La ruta de skinning RSX usa esos mismos
+  ATTR2, ATTR3, ATTR4 y ATTR5 en F32 y constantes dinámicas c0 a c6. La ruta de skinning RSX usa esos mismos
   atributos y constantes c0 a c9. El coste adicional es un dibujo por
   hueso no vacío en cada pasada, con índices absolutos alineados a 128 bytes.
   La UI escribe 640 × 480 píxeles ARGB en memoria Cell mapeada.
   El shader canvas muestrea esa región con un cuadrilátero por cuadro.
-  El contador de tramos descartados queda en cero en esta arquitectura.
+  gpu_ui_lost señala una superficie inválida en el último envío de UI.
 - La PPU calcula visibilidad y luz plana de la arena. En modo acelerado
   envía cielo, arena, cuerdas, losas y cinturón en un lote de triángulos.
   RSX recorta las mallas en coordenadas homogéneas y comparte Z24S8 con
@@ -361,8 +370,10 @@ Edge, Pillow, fontTools y Brotli. EDGE indica el ejecutable. El HTML se
 instrumenta en memoria. Si cambian los tamaños, actualiza las validaciones
 en roster.h y gpu.cpp. Para recompilar los programas usa
 `python shaders.py RUTA_A_RSX-CGC`. Comprueba los registros de model.vp
-antes de cambiar de compilador. Los huesos usan c0–56, la cámara c57–61,
-el estilo c62 y el rebote c63.
+antes de cambiar de compilador. Cada dibujo de model.vp usa un hueso en c0–2, la matriz de cámara en c3–6,
+el ojo en c7, el estilo en c8 y el rebote en c9. Los literales ocupan c10–11.
+En world.vpo se omite el hueso y todos los demás índices bajan tres posiciones.
+La máscara de entrada de ambos programas es 0x3D. ATTR4 lleva UV y ATTR5 las máscaras.
 
 ### Medición en RPCS3
 
