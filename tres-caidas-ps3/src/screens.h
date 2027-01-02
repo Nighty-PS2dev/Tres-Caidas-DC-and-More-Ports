@@ -175,7 +175,7 @@ static void results(){
             label(218+j*92,y,76,text);
         }
     }
-    label(46,399,545,"START   Volver al lobby",yellow);
+    label(46,399,545,"X Revancha    Cuadrado Cambiar modo    START Luchadores",yellow);
 }
 
 static void hud(bool swap){

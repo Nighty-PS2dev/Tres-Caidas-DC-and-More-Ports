@@ -33,6 +33,7 @@ ASSET(layer_fp,"layer.fpo");
 
 extern const Mat4 &r_projection_view();
 extern const int boneNode[19];
+extern "C" s32 rsxContextCallback(gcmContextData*,u32);
 static gcmContextData *ctx;
 static u32 depth,roomGeometry,roomTexture;
 static bool roomReady;
@@ -192,10 +193,16 @@ static void stage(){
 }
 // Older PSL1GHT exposes the frequency field but lacks the method wrapper.
 // Reserve contiguous FIFO space through its normal refill callback.
-static void divider(unsigned mask){
-    rsxSetNopCommand(ctx,2);
-    ctx->current[-2]=(1u<<18)|0x1fc0u;
-    ctx->current[-1]=mask;
+static bool divider(unsigned mask){
+    if(ctx->end-ctx->current<2 &&
+       (rsxContextCallback(ctx,2)!=0 || ctx->end-ctx->current<2)){
+        failed=true;
+        return false;
+    }
+    ctx->current[0]=(1u<<18)|0x1fc0u;
+    ctx->current[1]=mask;
+    ctx->current+=2;
+    return true;
 }
 static void attribute(unsigned slot,unsigned rate,unsigned vb,unsigned stride,unsigned width,u8 loc){
     rsxBindVertexArrayAttrib(ctx,slot,rate,vb,stride,width,GCM_VERTEX_DATA_TYPE_F32,loc);
@@ -210,7 +217,7 @@ static void draw(){
     solid.use();
     rsxLoadVertexProgramParameterBlock(ctx,0,4,projection.m);
     unsigned src=frameAddress+IndexOffset;
-    divider(13); // ATTR0,2,3 modulo. ATTR8..11 divide.
+    if(!divider(13))return; // ATTR0,2,3 modulo. ATTR8..11 divide.
     for(unsigned k=0;k<numBins;k++){
         const Bin &b=bins[k];
         for(unsigned j=0;j<b.length;j+=60000){
@@ -230,7 +237,7 @@ static void draw(){
         rsxLoadVertexProgramParameterBlock(ctx,0,4,projection.m);
         rsxLoadVertexProgramParameterBlock(ctx,4,1,animation.clock);
         rsxLoadVertexProgramParameterBlock(ctx,5,3,animation.palette[0]);
-        divider(5);
+        if(!divider(5))return;
         attribute(0,period,puppetVB,32,4,GCM_LOCATION_RSX);
         attribute(2,period,puppetVB+16,32,4,GCM_LOCATION_RSX);
         // Limit each command stream to 256 blocks of 256 vertices.
@@ -243,7 +250,7 @@ static void draw(){
             ++gpu_draws;
         }
     }
-    divider(0);
+    if(!divider(0))return;
     for(unsigned i=8;i<12;i++)attribute(i,0,0,0,0,GCM_LOCATION_RSX);
     rsxSetCullFaceEnable(ctx,0);
     flat.use();

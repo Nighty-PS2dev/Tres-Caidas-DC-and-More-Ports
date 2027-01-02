@@ -7,6 +7,7 @@
 #include "render.h"
 #include <sys/spu.h>
 #include <sys/time.h>
+#include <sys/systime.h>
 #include <string.h>
 #include <unistd.h>
 
@@ -30,14 +31,25 @@ sys_spu_thread_t thread;
 bool imported,created,started,enabled,attempted;
 unsigned ticket;
 unsigned clockUs(){
-    timeval v;
-    gettimeofday(&v,nullptr);
-    return unsigned(v.tv_sec)*1000000u+v.tv_usec;
+    return unsigned(sysGetSystemTime());
 }
 }
 namespace {
 
 unsigned rc,sent,done,timeouts,replays,dmaBytes,ticks,lastAck;
+unsigned issued,overlap,waited,hz,late;
+bool pending;
+bool available(){
+    if(!enabled)return false;
+    if(pending){
+        if(ack[0]!=ticket)return false;
+        __sync_synchronize();
+        lastAck=ticket;
+        pending=false;
+        ++late;
+    }
+    return true;
+}
 bool check(const char *where,unsigned code){
     stage=where;
     rc=code;
@@ -50,7 +62,7 @@ bool receive(unsigned id,unsigned budget,const char *where){
         if(clockUs()-start>budget){
             ++timeouts;
             stage=where;
-            enabled=false;
+            if(!pending)enabled=false;
             return false;
         }
         usleep(50);
@@ -60,9 +72,26 @@ bool receive(unsigned id,unsigned budget,const char *where){
     return true;
 }
 }
+static bool collect(const char *where){
+    if(!pending)return false;
+    unsigned start=clockUs();
+    overlap=start-issued;
+    // Soft deadline from submission. Never overwrite an outstanding signal.
+    const unsigned budget=sent==1?500000:150000;
+    bool ok=receive(ticket,overlap<budget?budget-overlap:0,where);
+    waited=clockUs()-start;
+    if(timing::meter().active)timing::meter().sum[timing::SpuWait]+=waited;
+    if(ok){
+        pending=false;
+        dmaBytes=ack[1];
+        ticks=ack[2];
+    }
+    return ok;
+}
 void scale_start(){
     if(attempted)return;
     attempted=true;
+    hz=sysGetTimebaseFrequency();
     sysSpuThreadAttribute attr={"TCscale",sizeof("TCscale"),SPU_THREAD_ATTR_NONE};
     sysSpuThreadGroupAttribute ga={sizeof("TCscale"),"TCscale",0,{0}};
     static Launch boot;
@@ -132,35 +161,38 @@ void scale_start(){
     enabled=true;
 }
 const char *scale_status(){
-    return enabled?"SPU+DMA":attempted?"PPU FALLBACK":"PPU+DMA";
+    return pending?"PPU DRAIN":enabled?"SPU+DMA":attempted?"PPU FALLBACK":"PPU+DMA";
 }
 void scale_report(char *line,unsigned size){
     snprintf(line,size,"%s %08X J%u/%u A%u T%u R%u",stage,rc,done,sent,lastAck,timeouts,replays);
 }
 void scale_work(char *line,unsigned size){
     if(mismatch){snprintf(line,size,"W%u EXP %08X GOT %08X",word,expected,actual);return;}
-    snprintf(line,size,"DMA %u B  SPU %u ticks",dmaBytes,ticks);
+    snprintf(line,size,"P%u W%u S%u L%u %uk",overlap,waited,
+             pending || !hz?0:unsigned(u64(ticks)*1000000/hz),late,hz/1000);
 }
 // One outstanding job. The PPU never consumes partial DMA output.
 bool scale_depth(const float *depth){
-    if(!enabled)return false;
+    if(!available())return false;
     result[0]=unsigned(u64(depth));
     ticket=((ticket&~3u)+4u)|2u;
     if(ticket<4)ticket+=4;
     __sync_synchronize();
+    issued=clockUs();
     if(!check("ZSEND",sysSpuThreadWriteSignal(thread,0,ticket)))return false;
+    pending=true;
     ++sent;
     return true;
 }
 bool scale_collect(float *grid){
-    if(!receive(ticket,done?50000:500000,"ZWAIT")){++replays;return false;}
+    if(!collect("ZWAIT")){++replays;return false;}
     ++done;
     memcpy(grid,result,80*60*4);
     stage="ZRUN";
     return true;
 }
 bool sight_submit(const sight::Row *rows,unsigned n,const float *vp,const sight::Motion &motion){
-    if(!enabled || !n || n>512)return false;
+    if(!available() || !n || n>512)return false;
     sight::Job job={};
     sight::planes(job,vp);
     job.source=unsigned(u64(rows));
@@ -170,35 +202,33 @@ bool sight_submit(const sight::Row *rows,unsigned n,const float *vp,const sight:
     ticket=((ticket&~3u)+4u)|3;
     if(ticket<4)ticket+=4;
     __sync_synchronize();
+    issued=clockUs();
     if(!check("VSEND",sysSpuThreadWriteSignal(thread,0,ticket)))return false;
+    pending=true;
     ++sent;
     return true;
 }
 const unsigned *sight_collect(unsigned rows){
-    unsigned start=clockUs();
-    bool ok=receive(ticket,done?50000:500000,"VWAIT");
-    timing::meter().end(timing::SpuWait,start);
+    bool ok=collect("VWAIT");
     if(!ok || ack[1]!=sizeof(sight::Job)+rows*(sizeof(sight::Row)+16)){++replays;return nullptr;}
     ++done;
-    dmaBytes=ack[1];ticks=ack[2];stage="VRUN";
+    stage="VRUN";
     return result;
 }
 bool scale_submit(bool lobby){
-    if(!enabled)return false;
+    if(!available())return false;
     ticket=((ticket&~3u)+4u)|unsigned(lobby);
     if(ticket<4)ticket+=4;
     __sync_synchronize();
+    issued=clockUs();
     if(!check("SIGNAL",sysSpuThreadWriteSignal(thread,0,ticket))){++replays;return false;}
+    pending=true;
     ++sent;
     return true;
 }
 bool scale_finish(uint32_t *out){
-    unsigned start=clockUs();
-    bool ok=receive(ticket,done?50000:500000,"WAIT");
-    timing::meter().end(timing::SpuWait,start);
+    bool ok=collect("WAIT");
     if(!ok){++replays;return false;}
-    dmaBytes=ack[1];
-    ticks=ack[2];
     ++done;
     stage="RUN";
     memcpy(out,result,sizeof(result));
@@ -207,7 +237,7 @@ bool scale_finish(uint32_t *out){
 void scale_stop(){
     if(started){
         u32 cause,status;
-        if(!enabled || sysSpuThreadWriteSignal(thread,0,0)){
+        if(!enabled || pending || sysSpuThreadWriteSignal(thread,0,0)){
             if(sysSpuThreadGroupTerminate(group,1))return;
         }
         if(sysSpuThreadGroupJoin(group,&cause,&status))return;

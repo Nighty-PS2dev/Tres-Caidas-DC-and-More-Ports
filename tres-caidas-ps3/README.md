@@ -5,6 +5,16 @@ El port usa C++11, PSL1GHT y el compilador PPU. La entrada está en
 la interfaz de la cuenta están en profile y account. Los objetos y ejecutables antiguos de la raíz y de
 `src` quedan fuera de la compilación. El identificador es `TCPS30001`.
 
+## Versión 01.20
+
+FULL independiente o PATCH sobre FULL 01.19 del título TCPS30001.
+Con Intel HD 5500 y OpenGL, Círculo sirve de referencia y Cuadrado activa SPU.
+SELECT abre los tiempos. X y Triángulo conservan riesgo de cierre en ese entorno.
+Al terminar un combate, X pide revancha y Cuadrado cambia de modo con el
+mando que lo inició. START vuelve al lobby con cualquier mando conectado.
+
+[Investigación, pruebas y límites](validation/0120/README.md).
+
 ## Versión 01.19
 
 FULL independiente o PATCH sobre 01.18 del mismo título. Con Intel HD 5500

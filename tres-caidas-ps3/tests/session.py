@@ -4,9 +4,13 @@ from tempfile import TemporaryDirectory
 import subprocess
 
 import sys
-revision=next((n for n in (114,115,116,117,118) if "--base"+str(n) in sys.argv),119)
-src=Path("src" if revision==119 else f"build/base{revision+1}/src")
+revision=next((n for n in (114,115,116,117,118,119) if "--base"+str(n) in sys.argv),120)
+src=Path("src" if revision==120 else f"build/base{revision+1}/src")
 source = (src/"main.cpp").read_text(encoding="utf8")
+if "--fixed-draw" in sys.argv and revision==120:
+    # Hold the initial map constant across revisions for image comparison.
+    source=source.replace("if(press&CONT_TRIANGLE)stageIndex=(stageIndex+1+rand()%6)%7;",
+                          "if(press&CONT_TRIANGLE)stageIndex=rand()%7;")
 
 
 def replace(start, end, body):
@@ -40,6 +44,7 @@ replace("    while (!finished)", "        /* --- input", """
     };
     const unsigned length=sizeof(script)/sizeof(int)+32;
     const unsigned local=length+12+35+7*20;
+    int previousMap=-1;
     for(unsigned tick=0;tick<local+12;tick++){
         using Clock=std::chrono::steady_clock;
         auto frameStart=Clock::now(),stageStart=frameStart,crowdStart=frameStart,
@@ -75,6 +80,7 @@ replace("    while (!finished)", "        /* --- input", """
         }
         unsigned now=17+100*tick+(tick>=3?700:0);
         float frame_dt=.1f;
+        if(tick==65 && getenv("TC_RESULTS"))previousMap=stageIndex;
         if(tick==64){
             assert(round_over_t==0 && alive_left==3 && winner==-1);
             assert(plys[round_winner].wins==1);
@@ -104,9 +110,19 @@ replace("        padInfo pinfo", "            ctrls[c].connected", """
                     CONT_CROSS,CONT_DPAD_RIGHT,CONT_START,CONT_CROSS,CONT_CROSS,0,CONT_START,CONT_START};
                 btn=actor[padStep]==c?command[padStep]:0;
             }
+            if(tick==65 && c==starter_ctrl && getenv("TC_RESULTS")){
+                btn=*getenv("TC_RESULTS")=='x'?CONT_CROSS:CONT_SQUARE;
+            }
             prev_btn[c]=0;
 """)
 replace("        ui_flush();", "    audio_shutdown();", """
+        if(tick==65 && getenv("TC_RESULTS")){
+            bool replay=*getenv("TC_RESULTS")=='x';
+            assert(mode==M_MODESEL && draw.active==replay && ms_row==gm_mode);
+            assert(replay ? (stageIndex!=previousMap && unsigned(stageIndex)<7) : stageIndex==previousMap);
+            printf("Results OK: replay=%d, map %d -> %d\\n",replay,previousMap,stageIndex);
+            return 0;
+        }
         if(getenv("TC_COMPARE") && tick<length+47){
             static unsigned pixels[912*684];
             compat_safe(pixels,lobby);
@@ -396,10 +412,10 @@ with TemporaryDirectory(dir="build") as temp:
     folder = Path(temp).resolve()
     cpp = folder / "session.cpp"
     cpp.write_text(source, encoding="utf8")
-    exe = Path({114:"build/ref115.exe",115:"build/ref116b.exe",116:"build/ref117c.exe",117:"build/ref118.exe",118:"build/ref119.exe",119:"build/session119.exe"}[revision]).resolve()
+    exe = Path({114:"build/ref115.exe",115:"build/ref116b.exe",116:"build/ref117c.exe",117:"build/ref118.exe",118:"build/ref119.exe",119:"build/ref120.exe",120:"build/session120.exe"}[revision]).resolve()
     control="--crowd118" in sys.argv
     if control:
-        assert revision==119
+        assert revision==120
         exe=Path("build/isolated119.exe").resolve()
     def unit(lib):
         base=Path("build/base119/src") if control and lib=="crowd" else src

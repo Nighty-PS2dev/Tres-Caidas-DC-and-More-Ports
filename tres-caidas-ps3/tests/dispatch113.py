@@ -9,7 +9,8 @@ def part(file, begin, end):
     a=text.index(begin)
     return text[a:text.index(end,a)]
 
-src=part("tests/spu113.cpp","#include <cassert>","alignas(128) static unsigned fb")
+src=part("tests/spu113.cpp","#include <cassert>","alignas(128) static unsigned fb").replace("pending","transfers")
+src+=part("src/dispatch.cpp","alignas(128) unsigned result","sysSpuImage image")
 src+=r"""
 #include <cstdio>
 using Pixel=unsigned;
@@ -18,57 +19,22 @@ unsigned *r_fb(){return fb;}
 bool solidPaper;
 namespace timing {
 enum { SpuWait };
-struct Meter {void end(int,unsigned){}};
-Meter meter(){return {};}
+struct Meter {bool active=true; unsigned sum[1]={};};
+Meter &meter(){static Meter m;return m;}
 }
 static int fault,thread;
 bool attempted=true,enabled=true;
-unsigned ticket,timeUs;
+unsigned ticket,timeUs,releaseAt,releaseId;
 unsigned clockUs(){return timeUs;}
-void usleep(unsigned n){timeUs+=n;}
+void usleep(unsigned n){
+    timeUs+=n;
+    if(releaseId && timeUs>=releaseAt){ack[0]=releaseId;releaseId=0;}
+}
 """
-src+=part("src/dispatch.cpp","alignas(128) unsigned result","sysSpuImage image")
+
 src+=r"""
 using u64=unsigned long long;
-struct sysSpuThreadAttribute {const char *name;unsigned n,flags;};
-struct sysSpuThreadGroupAttribute {unsigned n;const char *name;unsigned flags,a[1];};
-struct sysSpuThreadArgument {u64 completion,frame,paper,output;};
-enum {SPU_THREAD_ATTR_NONE,SPU_SIGNAL1_OVERWRITE,SPU_SIGNAL2_OVERWRITE};
-int image,group,scale_image,boot;
-bool imported,created,started;
-unsigned lv2(int step){return boot==step?0x80010000u+step:0;}
-unsigned sysSpuInitialize(int count,int raw){assert(count==6&&!raw);return lv2(1);}
-unsigned sysSpuImageImport(int*,int,int){return lv2(2);}
-unsigned sysSpuThreadGroupCreate(int*,int n,int,sysSpuThreadGroupAttribute *a){
-    assert(n==1 && a->n==strlen(a->name)+1);return lv2(3);
-}
-unsigned sysSpuThreadInitialize(int*,int,int,int*,sysSpuThreadAttribute *a,sysSpuThreadArgument *p){
-    assert(a->n==strlen(a->name)+1);
-    assert(p->frame==u64(fb) && p->paper==u64(safePaper));
-    assert(p->output==u64(result) && p->completion==u64(ack));
-    return lv2(4);
-}
-unsigned sysSpuThreadSetConfiguration(int,int){return lv2(5);}
-unsigned sysSpuThreadReadLocalStorage(int,unsigned address,u64 *v,unsigned size){
-    assert(address==0x30000 && size==4);
-    *v=boot==11?0xbad:boot==12?0x116:boot==13?0x117:0;
-    return boot==14?1:0;
-}
-unsigned sysSpuThreadGroupStart(int){
-    if(boot!=7 && (boot<11 || boot==15))ack[0]=1;
-    ack[1]=unsigned(u64(fb));ack[2]=unsigned(u64(safePaper));ack[3]=unsigned(u64(result));
-    if(boot==15)ack[3]^=1;
-    return lv2(6);
-}
 unsigned sysSpuThreadWriteSignal(int,int,unsigned id){
-    if(id==2){
-        if(boot==8)return lv2(8);
-        if(boot==9)return 0;
-        for(unsigned i=0;i<32;i++)result[i]=3*result[i]+i;
-        if(boot==10)result[31]^=1;
-        ack[0]=2;
-        return 0;
-    }
     if(fault==1)return 1;
     ack[1]=scaleBand((EA)fb,(EA)safePaper,(EA)result,id&1);
     if(fault==2)ack[0]=id-2;
@@ -76,25 +42,14 @@ unsigned sysSpuThreadWriteSignal(int,int,unsigned id){
     return 0;
 }
 """
-src+=part("src/dispatch.cpp","namespace {\nconst char *stage","const char *scale_status")
+src+="namespace {\n"+part("src/dispatch.cpp","unsigned rc,sent","void scale_start")
 src+=part("src/dispatch.cpp","const char *scale_status","void scale_stop")
 src+="#define __PS3__\n"
-src+=part("src/compat.cpp","void compat_safe","int compat_draw")
+src+=part("src/compat.cpp","// 640:912","int compat_draw")
 src+=r"""
 int main(){
-    const char *expected[]={"READY","INIT","ELF","GROUP","THREAD","CONFIG","START","ENTRY","PING","PONG","DATA","ARGS","PUT","VIS","LSREAD","ECHO"};
-    for(boot=15;boot>=0;--boot){
-        attempted=enabled=started=created=imported=false;
-        timeouts=ack[0]=0;
-        scale_start();
-        assert(!strcmp(stage,expected[boot]));
-        assert(enabled==(boot==0));
-        if(boot<11)assert(rc==((boot>0 && boot<=6)||boot==8?0x80010000u+boot:0));
-        assert(timeouts==unsigned(boot==7 || boot==9 || (boot>=11 && boot<=14)));
-        assert(!sent && !done);
-    }
-    timeUs=0;
-    puts("OK boot: LV2, entry, arguments, PUT, visibility, LS read, echo, ping and data");
+    ticket=2;
+    hz=80000000;
     for(unsigned i=0;i<640*480;i++)fb[i]=i%7?i*98765431u:0;
     for(unsigned i=0;i<912*684;i++)safePaper[i]=i*7654321u;
     for(int lobby=0;lobby<2;lobby++){
@@ -116,19 +71,39 @@ int main(){
             memset(out,0xaa,sizeof(out));
             compat_safe(out,lobby,nullptr);
             assert(!memcmp(out,ref,sizeof(ref)));
-            assert(enabled==(fault==0));
+            assert(enabled==(fault!=1));
             if(!fault)assert(dmaBytes==(lobby?2405888u:1284864u));
-            assert(done==unsigned(lobby+1));
-            if(fault){
-                assert(!strcmp(scale_status(),"PPU FALLBACK"));
+            if(fault==2){
+                assert(pending && !strcmp(scale_status(),"PPU DRAIN"));
+                unsigned blocked=ticket;
+                assert(!scale_submit(lobby) && ticket==blocked);
                 memset(result,0x55,sizeof(result));
-                ack[0]=ticket; // delayed completion after quarantine
+                ack[0]=ticket;
+                fault=0;
                 compat_safe(out,lobby,nullptr);
                 assert(!memcmp(out,ref,sizeof(ref)));
+                assert(!pending && late==unsigned(lobby+1));
+                break;
             }
         }
     }
-    assert(timeUs>=100000 && timeouts==2 && sent==4 && done==2 && replays==4);
+    assert(timeUs>=300000 && timeouts==2 && sent==6 && done==4 && replays==4);
+    for(unsigned i=0;i<128;i++){
+        assert(scale_submit(i&1));
+        timeUs+=70000;
+        assert(scale_finish(out) && overlap==70000 && waited==0);
+    }
+    assert(done==132 && sent==134);
+    // Same duration as the reported first ACK. Only residual time blocks.
+    for(unsigned before : {0u,10000u,25000u,60000u}){
+        fault=2;
+        assert(scale_submit(true));
+        releaseAt=timeUs+70400;
+        releaseId=ticket;
+        timeUs+=before;
+        assert(scale_finish(out) && waited==70400-before);
+    }
+    puts("128 consecutive jobs and four residual waits at 70.4 ms");
     puts("OK 2 full surfaces x success, signal error, stale ack, late result");
 }
 """

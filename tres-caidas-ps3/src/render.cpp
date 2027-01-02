@@ -476,7 +476,7 @@ int r_draw_parts(Node *nodes, Part *parts, int nparts) {
     static Screen screen[420];
     static bool projected[420];
     static float s_wpos[420][3];
-    static float s_clip[420][4];
+    alignas(16) static float s_clip[420][4];
     s_faces_total += 0;
     int s_faces = 0;
     for (int pi = 0; pi < nparts; pi++) {
@@ -522,14 +522,33 @@ int r_draw_parts(Node *nodes, Part *parts, int nparts) {
             stamp=end;
         }
         if(rejected)continue;
-        for(int i=0;i<m->nv;i++){
+#if defined(__ALTIVEC__) || defined(TEST_SIMD)
+        // One VMX register per clip vertex. Transpose once per part.
+        typedef float Clip4 __attribute__((vector_size(16),may_alias));
+        const float *a=mvp.m;
+        Clip4 col[4];
+        for(int k=0;k<4;k++)col[k]=Clip4{a[k],a[k+4],a[k+8],a[k+12]};
+#endif
+        auto transform=[&](int i){
             const MVert &v=m->v[i];
             auto dot=[&](const float *q){return q[0]*v.x+q[1]*v.y+q[2]*v.z+q[3];};
             if(!m->baked)for(int k=0;k<3;k++)s_wpos[i][k]=dot(world.m+4*k);
             float *c=s_clip[i];
+#if defined(__ALTIVEC__) || defined(TEST_SIMD)
+            *(Clip4*)c=col[0]*v.x+col[1]*v.y+col[2]*v.z+col[3];
+#else
             for(int k=0;k<4;k++)c[k]=dot(mvp.m+4*k);
+#endif
             projected[i]=false;
-        }
+        };
+        // Static districts use world-space normals. Transform only vertices
+        // of front-facing faces, sharing clip coordinates across faces.
+        static unsigned char ready[420];
+        if(m->baked)memset(ready,0,m->nv);
+        else for(int i=0;i<m->nv;i++)transform(i);
+        auto prepare=[&](int i){
+            if(!ready[i]){transform(i);ready[i]=1;}
+        };
         auto project=[&](int i){
             if(projected[i])return;
             float *c=s_clip[i];
@@ -549,6 +568,8 @@ int r_draw_parts(Node *nodes, Part *parts, int nparts) {
                 const StaticFace &face=m->baked[fi];
                 const MVert &p=m->v[i0];
                 if(v3_dot(face.normal,v3_sub(s_eye,v3(p.x,p.y,p.z)))<=0)continue;
+                prepare(i0);prepare(i1);prepare(i2);
+                if(f->n==4)prepare(i3);
                 argb=face.color;
             }else{
                 V3 a = v3_sub(v3(s_wpos[i1][0], s_wpos[i1][1], s_wpos[i1][2]),

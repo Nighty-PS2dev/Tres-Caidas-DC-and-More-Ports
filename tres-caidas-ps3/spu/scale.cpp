@@ -1,3 +1,4 @@
+#define SCALE_RECIPROCAL
 #include "blend.h"
 #ifndef HOST_DMA
 #include <spu_intrinsics.h>
@@ -10,7 +11,32 @@ struct Strip {
     unsigned src[6*640],paper[4*912],dst[4*912];
 };
 static Strip strips[2] __attribute__((aligned(128)));
-static unsigned sx[912];
+typedef unsigned Pixels __attribute__((vector_size(16),may_alias));
+typedef unsigned char Mask __attribute__((vector_size(16)));
+static Mask masks[228];
+static unsigned startX[228];
+static bool initialized;
+static void initScale(){
+    for(unsigned d=1;d<=255;d++)reciprocal[d]=65536u/d;
+    for(int x=0;x<912;x+=4){
+        unsigned base=((2*x+1)*640/1824)&~3u;
+        if(base>632)base=632;
+        startX[x/4]=base;
+        for(int i=0;i<16;i++)
+            masks[x/4][i]=4*((2*(x+i/4)+1)*640/1824-base)+i%4;
+    }
+    initialized=true;
+}
+static inline Pixels expand(const unsigned *row,int k){
+    const Pixels *p=(const Pixels*)(row+startX[k]);
+#ifndef HOST_DMA
+    return spu_shuffle(p[0],p[1],masks[k]);
+#else
+    Pixels v;
+    for(int i=0;i<4;i++)v[i]=row[startX[k]+masks[k][i*4]/4];
+    return v;
+#endif
+}
 static void waitTag(unsigned t){
     mfc_write_tag_mask(1u<<t);
     mfc_read_tag_status_all();
@@ -19,7 +45,7 @@ static void waitTag(unsigned t){
 static int source(int y){return (2*y+1)*480/1368;}
 static unsigned scaleBand(EA frame,EA paper,EA output,bool lobby){
     unsigned bytes=57*14592*(1+unsigned(lobby));
-    for(int x=0;x<912;x++)sx[x]=(2*x+1)*640/1824;
+    if(!initialized)initScale();
     for(int n=0;n<=57;n++){
         int t=n&1,y=456+n*4;
         if(n<57){
@@ -40,20 +66,36 @@ static unsigned scaleBand(EA frame,EA paper,EA output,bool lobby){
         for(int j=0;j<4;j++){
             int sy=source(y-4+j);
             unsigned *row=b.src+(sy-first)*640,*dst=b.dst+j*912;
+            Pixels *target=(Pixels*)dst;
             if(!lobby){
-                for(int x=0;x<912;x++)dst[x]=row[sx[x]];
+                if(j && sy==source(y-5+j))__builtin_memcpy(dst,dst-912,3648);
+                else for(int k=0;k<228;k++)target[k]=expand(row,k);
                 continue;
             }
-            for(int x=0;x<912;x++){
-                int i=sx[x];
-                unsigned c=row[i],bg=b.paper[j*912+x];
-                if(c && (c>>24)<255)c=blend_pixel(bg,c,c>>24);
-                else if(!c){
-                    bool edge=(i && row[i-1]) || (i<639 && row[i+1]) ||
-                              row[i-640] || (sy<479 && row[i+640]);
-                    c=edge?0xff1d0b1f:bg;
+            // Outline in source space once per distinct scanline.
+            static unsigned ink[640] __attribute__((aligned(16)));
+            if(!j || sy!=source(y-5+j)){
+                for(int i=0;i<640;i+=4){
+                    Pixels c=*(Pixels*)(row+i);
+                    Pixels near=*(Pixels*)(row+i-640);
+                    if(sy<479)near|=*(Pixels*)(row+i+640);
+                    Pixels left,right;
+                    __builtin_memcpy(&left,row+i-(i?1:0),16);
+                    __builtin_memcpy(&right,row+i+(i<636?1:0),16);
+                    if(!i)left=Pixels{0,row[0],row[1],row[2]};
+                    if(i==636)right=Pixels{row[637],row[638],row[639],0};
+                    Pixels edge=(Pixels)((c==0)&((near|left|right)!=0));
+                    *(Pixels*)(ink+i)=c|(edge&0xff1d0b1fu);
                 }
-                dst[x]=c;
+            }
+            for(int k=0;k<228;k++){
+                Pixels c=expand(ink,k),bg=((Pixels*)(b.paper+j*912))[k];
+                Pixels alpha=c>>24;
+                Pixels mixed=(Pixels)((alpha!=0)&(alpha!=255));
+                Pixels v=(alpha==0)?bg:c;
+                if(mixed[0]|mixed[1]|mixed[2]|mixed[3])
+                    for(int i=0;i<4;i++)if(mixed[i])v[i]=blend_pixel(bg[i],c[i],alpha[i]);
+                target[k]=v;
             }
         }
         asm volatile("" ::: "memory");

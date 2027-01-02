@@ -2,6 +2,20 @@
 #include <cassert>
 #include <cstring>
 #include <vector>
+static unsigned referenceBlend(unsigned bg,unsigned c){
+    unsigned a=c>>24,da=bg>>24;
+    if(!a)return bg;
+    if(!bg || a==255)return c;
+    unsigned back=(da*(255-a)+127)/255,total=a+back;
+    unsigned out=total<<24;
+    for(int s=0;s<24;s+=8){
+        unsigned x=(c>>s)&255,y=(bg>>s)&255;
+        unsigned w=a+(a>>7);
+        unsigned channel=da==255?(x*w+y*(256-w))/256:(x*a+y*back+total/2)/total;
+        out|=channel<<s;
+    }
+    return out;
+}
 struct Transfer { void *to; const void *from; unsigned size; };
 static std::vector<Transfer> pending[2];
 static unsigned tag,bytes;
@@ -24,6 +38,9 @@ static void mfc_read_tag_status_all(){
 #include <cstdio>
 alignas(128) static unsigned fb[640*480],bg[912*684],out[912*228];
 int main(){
+    initScale();
+    for(unsigned d=1;d<=255;d++)for(unsigned v=0;v<=255*d+d/2;v++)
+        assert(quotient(v,d)==v/d);
     alignas(128) static sight::Row rows[512];
     mockRows=(const char*)rows;
     float vp[16]={1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1};
@@ -62,18 +79,24 @@ int main(){
         }
         assert(out[y*80+x]==m);
     }
+    for(unsigned sample=0;sample<4;sample++){
+    if(sample==1)for(unsigned &pixel:bg)pixel|=0xff000000;
+    if(sample==2)memset(fb,0,sizeof(fb));
+    if(sample==3)for(int y=0;y<480;y+=5)fb[y*640]=fb[y*640+639]=0xff225566;
     for(int lobby=0;lobby<2;lobby++){
         bytes=0;
-        scaleBand((EA)fb,(EA)bg,(EA)out,lobby);
+        unsigned moved=scaleBand((EA)fb,(EA)bg,(EA)out,lobby);
+        assert(moved==bytes);
         assert(pending[0].empty() && pending[1].empty());
         for(int y=456;y<684;y++)for(int x=0;x<912;x++){
             int i=(2*x+1)*640/1824,j=(2*y+1)*480/1368,k=j*640+i;
             unsigned v=fb[k],paper=bg[y*912+x];
             if(lobby && !v)v=((i && fb[k-1]) || (i<639 && fb[k+1]) ||
                 fb[k-640] || (j<479 && fb[k+640]))?0xff1d0b1f:paper;
-            else if(lobby && v>>24!=255)v=blend_pixel(paper,v,v>>24);
+            else if(lobby && v>>24!=255)v=referenceBlend(paper,v);
             assert(out[(y-456)*912+x]==v);
         }
         printf("lobby=%d bytes=%u pixels=%u LS strips=%u\n",lobby,bytes,912*228,unsigned(sizeof(strips)));
+    }
     }
 }

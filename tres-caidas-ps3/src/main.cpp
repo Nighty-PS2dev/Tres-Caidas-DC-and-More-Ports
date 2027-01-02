@@ -854,7 +854,7 @@ int main(int argc, char **argv) {
                     int count=0;
                     for (const Slot &slot : slots) if (slot.claimed>=0) ++count;
                     if (mode_vs_ai || count>=2){
-                        if(press&CONT_TRIANGLE)stageIndex=rand()%7;
+                        if(press&CONT_TRIANGLE)stageIndex=(stageIndex+1+rand()%6)%7;
                         draw.start(stageIndex,reduced || !(press&CONT_TRIANGLE));
                     }
                     else ms_row=5;
@@ -871,6 +871,19 @@ int main(int argc, char **argv) {
                         paused_inf = 0;
                     }
                     prev_btn[c] = btn;
+                    continue;
+                }
+                if(winner!=-1 && banner_t>.8f && c==starter_ctrl &&
+                   (press&(CONT_CROSS|CONT_SQUARE))){
+                    ms_row=gm_mode;
+                    mode=M_MODESEL;
+                    tiles_reset(&tiles);
+                    if(press&CONT_CROSS){
+                        // Original g0 draws another map, excluding the last one.
+                        stageIndex=(stageIndex+1+rand()%6)%7;
+                        draw.start(stageIndex,reduced);
+                    }
+                    prev_btn[c]=btn;
                     continue;
                 }
                 // A spare pad can take over a disconnected local player.
@@ -1437,7 +1450,7 @@ int main(int argc, char **argv) {
         font_begin();
         if(choosing){
             art::card(72,100,496,280,art::ink);
-            art::label(90,116,460,"TRES CAÍDAS   01.19   /   VÍDEO",art::yellow,art::Display);
+            art::label(90,116,460,"TRES CAÍDAS   01.20   /   VÍDEO",art::yellow,art::Display);
             const char *routes[]={"X    RSX + SPU + SKINNING GPU","TRIÁNGULO    PPU + RSX","CÍRCULO    PPU + DMA"};
             for(int i=0;i<3;i++){
                 art::card(100,170+51*i,440,40,i?UI_RO:art::pink);

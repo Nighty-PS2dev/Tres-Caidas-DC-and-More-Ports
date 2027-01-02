@@ -37,14 +37,20 @@ static unsigned upload(const void*,unsigned size){
     return base;
 }
 struct Program { void use(){} } flat,solid,stands;
-struct Context {unsigned fifo[2],*current=fifo+2;} context;
+struct Context {unsigned fifo[2],*current=fifo+2,*end=fifo+2;} context;
 static Context *ctx=&context;
 enum {GCM_FRONTFACE_CCW,GCM_CULL_BACK,GCM_TYPE_TRIANGLES,GCM_LOCATION_RSX,GCM_LOCATION_CELL,GCM_VERTEX_DATA_TYPE_F32};
 void rsxSetFrontFace(Context*,int){}
 void rsxSetCullFace(Context*,int){}
 void rsxSetCullFaceEnable(Context*,int){}
 void rsxLoadVertexProgramParameterBlock(Context*,int,int,const float*){}
-void rsxSetNopCommand(Context*,int){}
+static bool reject;
+int rsxContextCallback(Context *c,unsigned n){
+    assert(n==2);
+    if(reject)return -1;
+    c->current=c->fifo;
+    return 0;
+}
 static unsigned freq[16],submitted;
 void rsxBindVertexArrayAttrib(Context*,int slot,int rate,unsigned,int,int,int,int){freq[slot]=rate;}
 void rsxDrawVertexArray(Context*,int,int,unsigned count){
@@ -64,6 +70,14 @@ bool gpu_static_begin(int,const FlatVertex*,unsigned count){
 void gpu_static_face(const uint32_t*){indices+=3;}
 #endif
 int main(int argc,char**){
+#ifdef TEST_NATIVE
+    context.fifo[0]=17;context.fifo[1]=23;
+    reject=true;
+    assert(!native::divider(5) && failed);
+    assert(context.fifo[0]==17 && context.fifo[1]==23);
+    reject=failed=false;
+    assert(native::divider(13) && context.fifo[0]==0x41fc0 && context.fifo[1]==13);
+#endif
     r_init();assert(loadScenery());
     Arena arena;arena_build(&arena);
     Tiles ring;tiles_build(&ring);

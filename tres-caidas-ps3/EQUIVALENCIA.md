@@ -1,4 +1,16 @@
-# Tres Caídas PS3 · Inventario 01.19
+# Tres Caídas PS3 · Inventario 01.20
+
+## 01.20
+
+41/56 completos (73,2 %). Se mantienen 15 parciales. En 34, 39, 40 y 43
+se amplía el cierre de partida. El iniciador puede pedir revancha con X o
+cambiar modo con Cuadrado cuando aparece el panel. START vuelve al lobby.
+El sorteo evita repetir mapa. La prueba del original cubre las 42 parejas de
+mapas distintos y el umbral de 0,8 s. En el port se ensayan ambos destinos
+con mando simulado. Falta cotejar cierre, premios, cambios de conexión y
+secuencia audiovisual completos. En 29 se comprueba la conservación del
+escenario y público de 01.19, sin acreditar equivalencia visual con la web.
+[Informe y alcance por sistema](validation/0120/README.md).
 
 ## 01.19
 

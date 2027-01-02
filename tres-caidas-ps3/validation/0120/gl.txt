@@ -1,0 +1,7 @@
+b'Intel(R) HD Graphics 5500' b'4.4.0 - Build 20.19.15.5171'
+integer FAIL b''
+float OK b''
+tex0 FAIL b"ERROR: 0:5: 'tex00' : undeclared identifier \nERROR: 0:5: 'texture' : no matching overloaded function found (using implicit conversion) \nERROR: 0:5: 'assign' :  cannot convert from 'const highp float' to 'FragUserData 4-component vector of highp float'"
+tex1 OK b''
+r8 FAIL b"ERROR: 0:2: 'r8' : syntax error syntax error"
+temp8 OK b''

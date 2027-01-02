@@ -389,6 +389,14 @@ static int drawBody(const Fighter &f,float ghost,float rim,V3 eye,bool isolated)
     return count/3;
 }
 
+// 640:912 reduces to 40:57. Compile the offsets into load/store pairs.
+template<int N> static inline __attribute__((always_inline))
+void expandBlock(Pixel *dst,const Pixel *src){
+    expandBlock<N-1>(dst,src);
+    dst[N-1]=src[((2*N-1)*20)/57];
+}
+template<> inline void expandBlock<0>(Pixel*,const Pixel*){}
+
 // Same 4:3 safe area as RSX. Sample both layers directly without an
 // intermediate expanded frame or a second pass over the output.
 void compat_safe(Pixel *out,bool lobby,const bool *dirty){
@@ -404,48 +412,50 @@ void compat_safe(Pixel *out,bool lobby,const bool *dirty){
 #ifdef __PS3__
     if(!dirty && scale_submit(lobby))limit=456;
 #endif
-    for(int y=0;y<limit;y++){
-        int sy=(2*y+1)*480/1368;
-        if(dirty && !dirty[sy]){out+=912;continue;}
-        // In gameplay 204 scanlines repeat. Lobby paper has its own sampling grid.
-        if((!lobby || solidPaper) && y && sy==(2*y-1)*480/1368){
-            memcpy(out,out-912,912*sizeof(Pixel));
-            out+=912;
-            continue;
-        }
-        const Pixel *row=r_fb()+640*sy,*bg=safePaper+912*y;
-        if(lobby){
-            // Copy clear scanlines in bulk, including the outline neighbours.
-            static const Pixel zero[640*3]={};
-            if(!memcmp(row-(sy?640:0),zero,(sy && sy<479?3:2)*640*sizeof(Pixel))){
-                memcpy(out,bg,912*sizeof(Pixel));
+    auto rows=[&](int firstRow,int endRow){
+        for(int y=firstRow;y<endRow;y++){
+            int sy=(2*y+1)*480/1368;
+            if(dirty && !dirty[sy]){out+=912;continue;}
+            // In gameplay 204 scanlines repeat. Lobby paper has its own sampling grid.
+            if((!lobby || solidPaper) && y && sy==(2*y-1)*480/1368){
+                memcpy(out,out-912,912*sizeof(Pixel));
                 out+=912;
                 continue;
             }
-        }
-        // Game rows are opaque by contract.
-        // A fully covered row can skip alpha and neighbour reads.
-        if(!lobby){
-            for(int x=0;x<912;x++)out[x]=row[ix[x]];
-            out+=912;
-            continue;
-        }
-        for(int x=0;x<912;x++){
-            int i=ix[x];
-            Pixel c=row[i];
-            if(c && (c>>24)<255){
-                c=blend_pixel(bg[x],c,c>>24);
-            }else if(!c){
-                bool edge=(i && row[i-1]) || (i<639 && row[i+1]) ||
-                          (sy && row[i-640]) || (sy<479 && row[i+640]);
-                c=edge?0xff1d0b1f:bg[x];
+            const Pixel *row=r_fb()+640*sy,*bg=safePaper+912*y;
+            if(lobby){
+                // Copy clear scanlines in bulk, including the outline neighbours.
+                static const Pixel zero[640*3]={};
+                if(!memcmp(row-(sy?640:0),zero,(sy && sy<479?3:2)*640*sizeof(Pixel))){
+                    memcpy(out,bg,912*sizeof(Pixel));
+                    out+=912;
+                    continue;
+                }
             }
-            *out++=c;
+            // Game rows are opaque by contract.
+            // A fully covered row can skip alpha and neighbour reads.
+            if(!lobby){
+                for(int k=0;k<16;k++)expandBlock<57>(out+57*k,row+40*k);
+                out+=912;
+                continue;
+            }
+            for(int x=0;x<912;x++){
+                int i=ix[x];
+                Pixel c=row[i];
+                if(c && (c>>24)<255){
+                    c=blend_pixel(bg[x],c,c>>24);
+                }else if(!c){
+                    bool edge=(i && row[i-1]) || (i<639 && row[i+1]) ||
+                              (sy && row[i-640]) || (sy<479 && row[i+640]);
+                    c=edge?0xff1d0b1f:bg[x];
+                }
+                *out++=c;
+            }
         }
-    }
+    };
+    rows(0,limit);
 #ifdef __PS3__
-    // A timed-out DMA can only write the quarantined private buffer.
-    if(limit==456 && !scale_finish(out))compat_safe(out-456*912,lobby,nullptr);
+    if(limit==456 && !scale_finish(out))rows(456,684);
 #endif
 }
 
